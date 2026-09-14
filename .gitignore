@@ -825,3 +825,6 @@ nginx/
 *.log
 realtime*.log
 qr_screenshots/
+# ---- L4：本项目文档全部纳入版本管理 ----
+# 上游的 *.md + 逐条 ! 放行规则会漏掉自定义文档（如 BASELINE.md），这里统一放行。
+!*.md
