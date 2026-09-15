@@ -79,7 +79,8 @@
 | 两条安全断言 | ✅ 实测会拒绝（指向生产目录 / 目录名不含 rehearsal） |
 | 预检路径 | ✅ 实测通过（磁盘 780G 可用、端口判据 = docker 映射 0 条） |
 | 三条远端原语 | ✅ 逐个实测：① heredoc 写文件穿过 rsh ② `docker exec -i … python3 -` 喂 stdin ③ `docker run --rm -i -v … --entrypoint python3 -` |
-| **阶段 1/2/4/5（拷副本 → 覆盖代码 → 生成 compose → 起容器验迁移）** | ⚠️ **尚未真跑过** —— 需要你批准 `-Execute` 才第一次执行 |
+| **阶段 1/2（拷生产副本 → L4 加量覆盖）** | ✅ **已用合成目录做决定性实验**：10 条断言全过 —— 保护清单生效（`data/`、`browser_data/`、`static/uploads/`、`global_config.yml` 均未被覆盖）、**加量不删**（上游多余文件保留）、`docs/`+遗留调试脚本+`*.log` 未带入、同名文件正确覆盖 |
+| **阶段 3/4/5（cookie 处置 → 生成 compose → 起容器验迁移）** | ⚠️ **尚未真跑过** —— 需要你批准 `-Execute` 才第一次执行 |
 
 > 顺带记两个踩到的坑（都已修）：NAS 主机上**没有 `ss`/`netstat`，也没有 `python3`** ——
 > 早期两版分别因为"命令不存在"而**假通过**（端口判据报 free、cookie 处置静默失败）。
@@ -319,6 +320,37 @@ Copy-Item tools\deps_candidates.json Z:\_NAS\_config\xianyu-l4\tools\ -Force
 ---
 
 ## 4. 启动与观察
+
+### 4.0 启动前必须确认的两件事（本轮只读审计发现，**别跳过**）
+
+| 发现 | 事实（已核实） | 处置 |
+|---|---|---|
+| **镜像漂移** | 生产容器实际运行的是 `sha256:aac7abfa…`（= `xianyu-l4-base:prod`，构建于 **2026-07-21**），而 compose 里写的是 `image: xianyu-auto-reply-fix:latest` = `f5133389180e`（构建于 **2026-08-23**）⇒ `docker compose up -d` **会换成后者**，不是生产原来跑的那个镜像 | 启动前先跑下面的一次性检查，确认新镜像能 import L4 依赖；不行就把 compose 的 image 改回 `xianyu-l4-base:prod` |
+| **不能触发重建** | `Dockerfile-cn:5` 是 `FROM ${BASE_IMAGE}`，而 compose 的 `build:` 段**没有 `args`** ⇒ 任何触发重建的操作（`docker compose build` / `up --build`）都会失败 | **不要加 `--build`**。镜像已存在（`docker images` 可证），普通 `up -d` 不会重建 |
+
+```powershell
+# 镜像切换前的决定性检查：一次性容器（无挂载、无端口，几秒退出）
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "docker run --rm -i --entrypoint python3 xianyu-auto-reply-fix:latest - <<'PY'
+mods = 'fastapi uvicorn aiohttp loguru playwright websockets PIL cryptography pandas openpyxl qrcode psutil yaml DrissionPage aiohttp_socks python_socks'.split()
+bad = []
+for m in mods:
+    try:
+        __import__(m)
+    except Exception as e:
+        bad.append((m, type(e).__name__, str(e)[:60]))
+print('checked', len(mods), 'fail', len(bad))
+for row in bad:
+    print('  FAIL', row)
+PY"
+```
+
+> 另两个已核实的事实：compose 是 **`network_mode: host`** + **`restart: unless-stopped`**
+> ⇒ 重建后的容器会直接占用宿主 8090/8092（与测试容器的 8095/8097 不冲突），并且会**自动重启**；
+> 镜像自带 `HEALTHCHECK curl -f http://localhost:8090/health`（与 §4.3 的探针一致）。
+> `docker compose config` 已实测 **exit=0**（渲染无错，`Dockerfile-cn` 的 BASE_IMAGE 只在真正 build 时才需要）。
+>
+> ⚠️ `.dockerignore` 排除了 `data/` `backups/` `logs/`，但**没排除 `browser_data/`** —— 万一将来真要重建镜像，
+> 构建上下文会多带 348MB（慢，但不致命）。
 
 ```powershell
 # 4.1 启动（用生产自己的工程名与 compose 文件）
