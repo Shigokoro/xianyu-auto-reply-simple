@@ -19,6 +19,23 @@ import hashlib
 from urllib.parse import urlparse
 
 from utils.image_utils import image_manager
+from conn.session import TaskRegistry
+
+
+# ★ C-13/C-15 接线（第 2 处）：扫码登录的两个后台任务改由 TaskRegistry 按名字管理。
+#
+#   旧实现的两个真实缺陷：
+#     · 监控任务（generate_qr_code 里起的 _monitor_qr_status）**连引用都没存** ——
+#       会话被 cleanup_expired_sessions 删掉之后，它还要继续轮询二维码接口最多 5 分钟；
+#     · verification_task 的"只启动一次"是靠**字段判活**（if task and not task.done()），
+#       而该字段会被 _launch_verification_page 的收尾置 None，并发路径下可能重复起。
+#
+#   接线后：命名约定 qr:<session_id>:<kind>，于是
+#     ① ensure 按名字幂等（不看字段）；
+#     ② 清理时一次 cancel_prefix("qr:<sid>:") 把该会话的**全部**任务收干净；
+#     ③ 两个任务的异常都进 on_error，不再只靠协程体内部自己 try。
+def _on_qr_task_error(name: str, exc: BaseException) -> None:
+    logger.error(f"扫码登录后台任务 {name} 异常退出: {exc!r}")
 
 
 def generate_headers():
@@ -79,6 +96,8 @@ class QRLoginManager:
     def __init__(self):
         self.sessions: Dict[str, QRLoginSession] = {}
         self.headers = generate_headers()
+        # ★ C-13/C-15：本管理器名下全部后台任务（按 qr:<sid>:<kind> 命名）
+        self._tasks = TaskRegistry(on_error=_on_qr_task_error, logger=logger)
         self.host = "https://passport.goofish.com"
         self.api_mini_login = f"{self.host}/mini_login.htm"
         self.api_generate_qr = f"{self.host}/newlogin/qrcode/generate.do"
@@ -352,18 +371,29 @@ class QRLoginManager:
 
             logger.info(f"扫码登录验证页面已关闭: {session_id}")
 
+    # ---------------- 任务命名（C-13/C-15） ----------------
+    @staticmethod
+    def _task_prefix(session_id: str) -> str:
+        return "qr:%s:" % session_id
+
+    @classmethod
+    def _task_name(cls, session_id: str, kind: str) -> str:
+        return cls._task_prefix(session_id) + kind
+
     def _ensure_verification_task(self, session: QRLoginSession):
-        """确保风控验证页面任务只启动一次"""
-        task = session.verification_task
-        if task and not task.done():
-            return
-        session.verification_task = asyncio.create_task(self._launch_verification_page(session.session_id))
+        """确保风控验证页面任务只启动一次（★ 按名字幂等，不再依赖字段判活）"""
+        session.verification_task = self._tasks.ensure(
+            self._task_name(session.session_id, "verify"),
+            lambda: self._launch_verification_page(session.session_id),
+        )
 
     def _cleanup_session_assets(self, session: QRLoginSession):
-        """清理会话关联的截图和后台任务"""
-        task = session.verification_task
-        if task and not task.done():
-            task.cancel()
+        """清理会话关联的截图和**全部后台任务**（监控 + 验证页）
+
+        ★ 旧实现只 cancel 了 verification_task；监控任务是裸 create_task，
+          引用都没存，会话删掉后仍会继续轮询最长 5 分钟（C-15 同族）。
+        """
+        self._tasks.cancel_prefix_sync(self._task_prefix(session.session_id))
         session.verification_task = None
 
         if session.screenshot_path:
@@ -537,8 +567,11 @@ class QRLoginManager:
                     # 保存会话
                     self.sessions[session_id] = session
 
-                    # 启动状态检查任务
-                    asyncio.create_task(self._monitor_qr_status(session_id))
+                    # 启动状态检查任务（★ C-15：登记进 registry，会话清理时一并取消）
+                    self._tasks.ensure(
+                        self._task_name(session_id, "monitor"),
+                        lambda: self._monitor_qr_status(session_id),
+                    )
 
                     logger.info(f"二维码生成成功: {session_id}")
                     return {
