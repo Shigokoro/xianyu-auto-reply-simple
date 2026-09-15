@@ -80,7 +80,7 @@
 | 预检路径 | ✅ 实测通过（磁盘 780G 可用、端口判据 = docker 映射 0 条） |
 | 三条远端原语 | ✅ 逐个实测：① heredoc 写文件穿过 rsh ② `docker exec -i … python3 -` 喂 stdin ③ `docker run --rm -i -v … --entrypoint python3 -` |
 | **阶段 1/2（拷生产副本 → L4 加量覆盖）** | ✅ **已用合成目录做决定性实验**：10 条断言全过 —— 保护清单生效（`data/`、`browser_data/`、`static/uploads/`、`global_config.yml` 均未被覆盖）、**加量不删**（上游多余文件保留）、`docs/`+遗留调试脚本+`*.log` 未带入、同名文件正确覆盖 |
-| **阶段 3/4/5（cookie 处置 → 生成 compose → 起容器验迁移）** | ⚠️ **尚未真跑过** —— 需要你批准 `-Execute` 才第一次执行 |
+| **阶段 3/4/5（cookie 处置 → 生成 compose → 起容器验迁移）** | 🟡 已离线验证 3、4：cookie SQL 在**数据库副本**上实测（行数 1→1、value 长度 124→0）；compose 用**脚本里的真实内容**写到临时目录后 `docker compose config` **渲染成功**。起容器那步（阶段 5）仍需你批准 |
 
 > 顺带记两个踩到的坑（都已修）：NAS 主机上**没有 `ss`/`netstat`，也没有 `python3`** ——
 > 早期两版分别因为"命令不存在"而**假通过**（端口判据报 free、cookie 处置静默失败）。

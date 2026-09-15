@@ -145,7 +145,7 @@ if ($KeepCookies) {
 import sqlite3
 c = sqlite3.connect('/data/xianyu_data.db')
 n = c.execute('SELECT COUNT(*) FROM cookies').fetchone()[0]
-c.execute("UPDATE cookies SET value = ''")
+c.execute('UPDATE cookies SET value = ?', ('',))
 c.commit()
 print('cookies rows=%d, cleared lengths=%s' % (n, [r[0] for r in c.execute('SELECT LENGTH(value) FROM cookies')]))
 "@
@@ -160,13 +160,16 @@ services:
   xianyu-l4-rehearsal:
     image: xianyu-l4-base:prod
     container_name: xianyu-l4-rehearsal
-    restart: "no"
+    restart: 'no'
     init: true
-    user: "0:0"
-    entrypoint: ["/bin/bash", "-c", "dos2unix /app/entrypoint.sh 2>/dev/null || true; bash /app/entrypoint.sh"]
+    user: '0:0'
+    entrypoint:
+      - /bin/bash
+      - '-c'
+      - dos2unix /app/entrypoint.sh 2>/dev/null || true; bash /app/entrypoint.sh
     ports:
-      - "$WebPort:8090"
-      - "$VncPort:8092"
+      - '$WebPort:8090'
+      - '$VncPort:8092'
     volumes:
       - ./data:/app/data:rw
       - ./logs:/app/logs:rw
@@ -196,7 +199,11 @@ services:
       - AUTO_DELIVERY_ENABLED=false
       - AI_REPLY_ENABLED=false
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8090/health"]
+      test:
+        - CMD
+        - curl
+        - '-f'
+        - http://localhost:8090/health
       interval: 30s
       timeout: 10s
       retries: 3
@@ -213,13 +220,13 @@ Invoke-Rsh "docker logs xianyu-l4-rehearsal 2>&1 | grep -E 'db_version|1\.8|noti
 Step '5.2 迁移后库状态（在演练容器内只读复核）'
 $check = @'
 import sqlite3
-c = sqlite3.connect("file:/app/data/xianyu_data.db?mode=ro", uri=True)
-ddl = (c.execute("SELECT sql FROM sqlite_master WHERE name='notification_channels'").fetchone() or [""])[0]
-print("db_version:", c.execute("SELECT value FROM system_settings WHERE key='db_version'").fetchone())
-print("CHECK 含 serverchan3:", "serverchan3" in ddl)
-print("channels:", c.execute("SELECT id, name, type FROM notification_channels").fetchall())
-print("bindings:", c.execute("SELECT count(*) FROM message_notifications").fetchone())
-print("orders:", c.execute("SELECT count(*) FROM orders").fetchone())
+c = sqlite3.connect('file:/app/data/xianyu_data.db?mode=ro', uri=True)
+ddl = (c.execute('SELECT sql FROM sqlite_master WHERE name=?', ('notification_channels',)).fetchone() or [''])[0]
+print('db_version:', c.execute('SELECT value FROM system_settings WHERE key=?', ('db_version',)).fetchone())
+print('CHECK has serverchan3:', 'serverchan3' in ddl)
+print('channels:', c.execute('SELECT id, name, type FROM notification_channels').fetchall())
+print('bindings:', c.execute('SELECT count(*) FROM message_notifications').fetchone())
+print('orders:', c.execute('SELECT count(*) FROM orders').fetchone())
 '@
 Invoke-Rsh ("docker exec -i xianyu-l4-rehearsal python3 - <<'PY_EOF'`n$check`nPY_EOF") | Write-Host
 Step '5.3 健康检查'

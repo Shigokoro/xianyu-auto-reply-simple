@@ -340,7 +340,7 @@ WS 已「建立成功」、但未注册、无心跳、不消费消息，账号�
 | 4 | `tar --exclude=…` | BusyBox tar **不支持 `--exclude`**，只有 `-X 排除文件` | `tar -cf - -X /tmp/_ex.txt . \| tar -C <dst> -xf -`（含反向验证：不排除时会带上） |
 | 5 | `comm` / `diff` 做集合差 | NAS 上**两者都没有**（`md5sum`/`cmp` 有） | `grep -vxF -f A B` |
 | 6 | `rsh.ps1 -TimeoutSec 1800` 形同摆设 | 该参数**从未转发**给 `ssh_run.py`（后者写死 `timeout=120`）→ 超过 120 秒必 `PipeTimeout`（备份必踩） | **已修复**：转发为第 5 参数 + `$Cmd` 加引号；双向验证（3 秒截断 / 25 秒成功） |
-| 7 | 远端命令里的 `$(...)`、`<`、双引号 | PowerShell→ssh 传输会**切分参数 / 吃掉双引号**（`argv[5]` 变成命令片段） | 只写单引号；计数用 `wc -l 文件`、`grep -c 模式 文件` 的文件参数形式，本机解析 |
+| 7 | 远端命令里的 `$(...)`、`<`、双引号 | PowerShell→ssh 传输会**切分参数 / 吃掉双引号**（`argv[5]` 变成命令片段） | 只写单引号；计数用 `wc -l 文件`、`grep -c 模式 文件` 的文件参数形式，本机解析。<br>**heredoc 体里也绝对不能有双引号** —— 实测 `entrypoint: ["/bin/bash", …]` 这种 JSON 风格会让整条命令被切碎（`argv[5]` = `"hi]…`）。YAML 改用单引号 + 块列表；SQL 里的空串改用参数绑定 `?` |
 | 8 | 依赖扫描用正则 `import x` | 把**文档字符串里的示例代码**也当成依赖 → 报出 258 个假包名 | 用 `ast` 解析（`tools/p7_deps_check.py`） |
 
 **结论性提醒**：NAS 侧能用的是 `tar`(BusyBox) / `cp` / `find` / `grep` / `sed` / `awk` / `md5sum` / `cmp` /
