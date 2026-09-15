@@ -157,8 +157,65 @@ def diff(cur, base):
     return problems
 
 
+RUNTIME_BASELINE = os.path.join(ROOT, "docs", "api-contract-runtime.json")
+_SKIP_PREFIX = ("/docs", "/redoc", "/openapi.json")
+
+
+def runtime_routes():
+    """★ 运行时路由表：直接读 FastAPI 上真正注册的路由。
+
+    为什么必须有这一路：方案 C2 之后部分路由由工厂（api/crud.py）在运行时注册，
+    AST 里根本没有 @app. 装饰器 —— 只靠源码扫描会把这些路由误判成"消失"。
+    运行时路由表是 HTTP 面上的**权威事实**，容器内执行（需要 fastapi）。
+    """
+    # 按路径执行脚本时 sys.path[0] 是 tools/，项目根不在里面 —— 显式补上
+    for p in (ROOT, os.getcwd()):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    import reply_server                                    # noqa: F401
+    app = reply_server.app
+    out = {}
+    for r in app.routes:
+        path = getattr(r, "path", None)
+        methods = getattr(r, "methods", None) or set()
+        if not path or not methods or path.startswith(_SKIP_PREFIX):
+            continue
+        for m in sorted(methods):
+            if m in ("HEAD", "OPTIONS"):
+                continue
+            out["%s %s" % (m, path)] = {"name": getattr(r, "name", "")}
+    return out
+
+
+def runtime_main(mode):
+    cur = runtime_routes()
+    if mode == "runtime-snapshot":
+        io.open(RUNTIME_BASELINE, "w", encoding="utf-8", newline="").write(
+            json.dumps(cur, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
+        print("已写入运行时基线: %s（%d 条）" % (RUNTIME_BASELINE, len(cur)))
+        return 0
+    if not os.path.exists(RUNTIME_BASELINE):
+        print("没有运行时基线，先跑 runtime-snapshot")
+        return 2
+    base = json.load(io.open(RUNTIME_BASELINE, encoding="utf-8"))
+    missing = sorted(set(base) - set(cur))
+    added = sorted(set(cur) - set(base))
+    print("运行时基线 %d 条 / 当前 %d 条" % (len(base), len(cur)))
+    if missing:
+        print("路由消失 %d 条:" % len(missing))
+        for k in missing[:40]:
+            print("  - " + k)
+    if added:
+        print("新增路由 %d 条（不算违规，但要人工确认）:" % len(added))
+        for k in added[:20]:
+            print("  + " + k)
+    return 1 if missing else 0
+
+
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "check"
+    if mode in ("runtime-snapshot", "runtime-check"):
+        return runtime_main(mode)
     cur = snapshot()
     if mode == "snapshot":
         src_path = sys.argv[2] if len(sys.argv) > 2 else None

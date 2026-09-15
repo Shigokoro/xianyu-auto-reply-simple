@@ -7167,76 +7167,15 @@ def clear_default_reply_records(cid: str, current_user: Dict[str, Any] = Depends
 
 
 # ------------------------- 通知渠道管理接口 -------------------------
-
-@app.get('/notification-channels')
-def get_notification_channels(current_user: Dict[str, Any] = Depends(get_current_user)):
-    """获取所有通知渠道"""
-    from db_manager import db_manager
-    user_id = current_user['user_id']
-    return db_manager.get_notification_channels(user_id)
-
-
-@app.post('/notification-channels')
-def create_notification_channel(channel_data: NotificationChannelIn, current_user: Dict[str, Any] = Depends(get_current_user)):
-    """创建通知渠道"""
-    from db_manager import db_manager
-    try:
-        user_id = current_user['user_id']
-        channel_id = db_manager.create_notification_channel(
-            channel_data.name,
-            channel_data.type,
-            channel_data.config,
-            user_id
-        )
-        return {'msg': 'notification channel created', 'id': channel_id}
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-
-@app.get('/notification-channels/{channel_id}')
-def get_notification_channel(channel_id: int, current_user: Dict[str, Any] = Depends(get_current_user)):
-    """获取指定通知渠道"""
-    from db_manager import db_manager
-    user_id = current_user['user_id']
-    channel = db_manager.get_notification_channel(channel_id, user_id=user_id)
-    if not channel:
-        raise HTTPException(status_code=404, detail='通知渠道不存在')
-    return channel
-
-
-@app.put('/notification-channels/{channel_id}')
-def update_notification_channel(channel_id: int, channel_data: NotificationChannelUpdate, current_user: Dict[str, Any] = Depends(get_current_user)):
-    """更新通知渠道"""
-    from db_manager import db_manager
-    try:
-        user_id = current_user['user_id']
-        success = db_manager.update_notification_channel(
-            channel_id,
-            channel_data.name,
-            channel_data.config,
-            channel_data.enabled,
-            user_id=user_id
-        )
-        if success:
-            return {'msg': 'notification channel updated'}
-        else:
-            raise HTTPException(status_code=404, detail='通知渠道不存在')
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-
-@app.delete('/notification-channels/{channel_id}')
-def delete_notification_channel(channel_id: int, current_user: Dict[str, Any] = Depends(get_current_user)):
-    """删除通知渠道"""
-    from db_manager import db_manager
-    user_id = current_user['user_id']
-    success = db_manager.delete_notification_channel(channel_id, user_id=user_id)
-    if success:
-        return {'msg': 'notification channel deleted'}
-    else:
-        raise HTTPException(status_code=404, detail='通知渠道不存在')
+# ★ 方案 C2：这 5 条路由改由 api/crud.py 的工厂注册（响应形状逐字面不变）。
+try:
+    from api import routes_notifications as _routes_notifications
+    _NOTIFICATION_ROUTES = _routes_notifications.register(
+        app, get_current_user, db_manager, NotificationChannelIn, NotificationChannelUpdate,
+    )
+except Exception as _notification_routes_error:      # 注册失败不能让服务起不来
+    _NOTIFICATION_ROUTES = []
+    logger.error(f"通知渠道路由注册失败: {_notification_routes_error}")
 
 
 # ------------------------- 消息通知配置接口 -------------------------

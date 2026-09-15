@@ -1,0 +1,650 @@
+{
+ "DELETE /admin/data/{table_name}": {
+  "name": "clear_table_data"
+ },
+ "DELETE /admin/data/{table_name}/{record_id}": {
+  "name": "delete_table_record"
+ },
+ "DELETE /admin/risk-control-logs/{log_id}": {
+  "name": "delete_risk_control_log"
+ },
+ "DELETE /admin/users/{user_id}": {
+  "name": "delete_user"
+ },
+ "DELETE /ai-config-presets/{preset_id}": {
+  "name": "delete_ai_config_preset"
+ },
+ "DELETE /api/blacklist/personal/{record_id}": {
+  "name": "delete_personal_blacklist"
+ },
+ "DELETE /api/message-filters/{rule_id}": {
+  "name": "delete_message_filter"
+ },
+ "DELETE /api/orders/{order_id}": {
+  "name": "delete_user_order"
+ },
+ "DELETE /cards/{card_id}": {
+  "name": "delete_card"
+ },
+ "DELETE /cookies/{cid}": {
+  "name": "remove_cookie"
+ },
+ "DELETE /cookies/{cid}/comment-templates/{template_id}": {
+  "name": "delete_comment_template"
+ },
+ "DELETE /default-replies/{cid}": {
+  "name": "delete_default_reply"
+ },
+ "DELETE /delivery-rules/{rule_id}": {
+  "name": "delete_delivery_rule"
+ },
+ "DELETE /face-verification/screenshot/{account_id}": {
+  "name": "delete_account_face_verification_screenshot"
+ },
+ "DELETE /item-reply/batch": {
+  "name": "batch_delete_item_reply"
+ },
+ "DELETE /item-reply/{cookie_id}/{item_id}": {
+  "name": "delete_item_reply"
+ },
+ "DELETE /items/batch": {
+  "name": "batch_delete_items"
+ },
+ "DELETE /items/{cookie_id}/{item_id}": {
+  "name": "delete_item_info"
+ },
+ "DELETE /keywords/{cid}/{index}": {
+  "name": "delete_keyword_by_index"
+ },
+ "DELETE /message-notifications/account/{cid}": {
+  "name": "delete_account_notifications"
+ },
+ "DELETE /message-notifications/{notification_id}": {
+  "name": "delete_message_notification"
+ },
+ "DELETE /notification-channels/{channel_id}": {
+  "name": "delete_notification_channel"
+ },
+ "DELETE /product-materials/{material_id}": {
+  "name": "delete_product_material"
+ },
+ "DELETE /scheduled-tasks/{task_id}": {
+  "name": "delete_scheduled_task"
+ },
+ "GET /": {
+  "name": "root"
+ },
+ "GET /admin": {
+  "name": "admin_page"
+ },
+ "GET /admin/backup/download": {
+  "name": "download_database_backup"
+ },
+ "GET /admin/cookies": {
+  "name": "get_admin_cookies"
+ },
+ "GET /admin/data/{table_name}": {
+  "name": "get_table_data"
+ },
+ "GET /admin/data/{table_name}/export": {
+  "name": "export_table_data"
+ },
+ "GET /admin/log-files": {
+  "name": "list_log_files"
+ },
+ "GET /admin/logs": {
+  "name": "get_system_logs"
+ },
+ "GET /admin/logs/export": {
+  "name": "export_log_file"
+ },
+ "GET /admin/risk-control-logs": {
+  "name": "get_admin_risk_control_logs"
+ },
+ "GET /admin/slider-verification-stats": {
+  "name": "get_slider_verification_stats"
+ },
+ "GET /admin/users": {
+  "name": "get_all_users"
+ },
+ "GET /ai-config-presets": {
+  "name": "list_ai_config_presets"
+ },
+ "GET /ai-reply-settings": {
+  "name": "get_all_ai_reply_settings"
+ },
+ "GET /ai-reply-settings/{cookie_id}": {
+  "name": "get_ai_reply_settings"
+ },
+ "GET /api/announcement": {
+  "name": "get_dashboard_announcement"
+ },
+ "GET /api/blacklist/personal": {
+  "name": "get_personal_blacklist"
+ },
+ "GET /api/blacklist/personal/export": {
+  "name": "export_personal_blacklist"
+ },
+ "GET /api/chat/accounts": {
+  "name": "get_chat_accounts"
+ },
+ "GET /api/chat/blacklist-status": {
+  "name": "get_chat_blacklist_status"
+ },
+ "GET /api/chat/items/{cid}": {
+  "name": "get_account_items"
+ },
+ "GET /api/chat/keywords/{cid}/item/{item_id}": {
+  "name": "get_item_keywords"
+ },
+ "GET /api/chat/messages": {
+  "name": "get_chat_messages"
+ },
+ "GET /api/chat/sessions": {
+  "name": "get_chat_sessions"
+ },
+ "GET /api/chat/stream": {
+  "name": "stream_chat_messages"
+ },
+ "GET /api/login-captcha-enabled": {
+  "name": "get_login_captcha_enabled"
+ },
+ "GET /api/message-filters": {
+  "name": "get_message_filters"
+ },
+ "GET /api/orders": {
+  "name": "get_user_orders"
+ },
+ "GET /api/orders/history-sync/{job_id}": {
+  "name": "get_order_history_sync_status"
+ },
+ "GET /api/orders/stream": {
+  "name": "stream_user_orders"
+ },
+ "GET /api/sales": {
+  "name": "get_sales_data"
+ },
+ "GET /api/sales/summary": {
+  "name": "get_sales_summary"
+ },
+ "GET /api/task-logs": {
+  "name": "get_task_logs"
+ },
+ "GET /backup/export": {
+  "name": "export_backup"
+ },
+ "GET /captcha/check-required": {
+  "name": "check_captcha_required"
+ },
+ "GET /captcha/generate": {
+  "name": "generate_captcha"
+ },
+ "GET /cards": {
+  "name": "get_cards"
+ },
+ "GET /cards/{card_id}": {
+  "name": "get_card"
+ },
+ "GET /cookie/{cid}/details": {
+  "name": "get_cookie_account_details"
+ },
+ "GET /cookie/{cid}/proxy": {
+  "name": "get_cookie_proxy_config"
+ },
+ "GET /cookies": {
+  "name": "list_cookies"
+ },
+ "GET /cookies/check": {
+  "name": "check_valid_cookies"
+ },
+ "GET /cookies/details": {
+  "name": "get_cookies_details"
+ },
+ "GET /cookies/{cid}/auto-comment": {
+  "name": "get_auto_comment"
+ },
+ "GET /cookies/{cid}/auto-confirm": {
+  "name": "get_auto_confirm"
+ },
+ "GET /cookies/{cid}/auto-red-flower": {
+  "name": "get_auto_red_flower"
+ },
+ "GET /cookies/{cid}/comment-templates": {
+  "name": "get_comment_templates"
+ },
+ "GET /cookies/{cid}/conversations/{conversation_id}/history": {
+  "name": "get_conversation_history"
+ },
+ "GET /cookies/{cid}/pause-duration": {
+  "name": "get_cookie_pause_duration"
+ },
+ "GET /cookies/{cid}/remark": {
+  "name": "get_cookie_remark"
+ },
+ "GET /cookies/{cid}/runtime-status": {
+  "name": "get_cookie_runtime_status"
+ },
+ "GET /default-replies": {
+  "name": "get_all_default_replies"
+ },
+ "GET /default-replies/{cid}": {
+  "name": "get_default_reply"
+ },
+ "GET /delivery-logs/recent": {
+  "name": "get_recent_delivery_logs"
+ },
+ "GET /delivery-rules": {
+  "name": "get_delivery_rules"
+ },
+ "GET /delivery-rules/stats": {
+  "name": "get_delivery_stats"
+ },
+ "GET /delivery-rules/{rule_id}": {
+  "name": "get_delivery_rule"
+ },
+ "GET /face-verification/screenshot/{account_id}": {
+  "name": "get_account_face_verification_screenshot"
+ },
+ "GET /health": {
+  "name": "health_check"
+ },
+ "GET /item-reply/{cookie_id}/{item_id}": {
+  "name": "get_item_reply"
+ },
+ "GET /itemReplays": {
+  "name": "get_all_items"
+ },
+ "GET /itemReplays/cookie/{cookie_id}": {
+  "name": "get_items_by_cookie"
+ },
+ "GET /items": {
+  "name": "get_all_items"
+ },
+ "GET /items/cookie/{cookie_id}": {
+  "name": "get_items_by_cookie"
+ },
+ "GET /items/{cid}": {
+  "name": "get_items_list"
+ },
+ "GET /items/{cookie_id}/{item_id}": {
+  "name": "get_item_detail"
+ },
+ "GET /keywords-export/{cid}": {
+  "name": "export_keywords"
+ },
+ "GET /keywords-with-item-id/{cid}": {
+  "name": "get_keywords_with_item_id"
+ },
+ "GET /keywords/{cid}": {
+  "name": "get_keywords"
+ },
+ "GET /login-captcha-settings": {
+  "name": "get_login_captcha_settings"
+ },
+ "GET /login-info-status": {
+  "name": "get_login_info_status"
+ },
+ "GET /login.html": {
+  "name": "login_page"
+ },
+ "GET /logs": {
+  "name": "get_logs"
+ },
+ "GET /logs/stats": {
+  "name": "get_log_stats"
+ },
+ "GET /manual-cookie-import/check/{session_id}": {
+  "name": "check_manual_cookie_import_status"
+ },
+ "GET /message-notifications": {
+  "name": "get_all_message_notifications"
+ },
+ "GET /message-notifications/{cid}": {
+  "name": "get_account_notifications"
+ },
+ "GET /notification-channels": {
+  "name": "get_notification_channels"
+ },
+ "GET /notification-channels/{channel_id}": {
+  "name": "get_notification_channel"
+ },
+ "GET /notification-templates": {
+  "name": "get_notification_templates"
+ },
+ "GET /notification-templates/{template_type}": {
+  "name": "get_notification_template"
+ },
+ "GET /notification-templates/{template_type}/default": {
+  "name": "get_default_notification_template"
+ },
+ "GET /password-login/check/{session_id}": {
+  "name": "check_password_login_status"
+ },
+ "GET /product-materials": {
+  "name": "list_product_materials"
+ },
+ "GET /product-materials/{material_id}": {
+  "name": "get_product_material"
+ },
+ "GET /publish-logs": {
+  "name": "list_publish_logs"
+ },
+ "GET /qr-login-lite/check/{session_id}": {
+  "name": "check_qr_code_status_lite"
+ },
+ "GET /qr-login/check/{session_id}": {
+  "name": "check_qr_code_status"
+ },
+ "GET /qr-login/cooldown-status/{cookie_id}": {
+  "name": "get_qr_cookie_refresh_cooldown_status"
+ },
+ "GET /registration-status": {
+  "name": "get_registration_status"
+ },
+ "GET /risk-control-logs": {
+  "name": "get_risk_control_logs"
+ },
+ "GET /scheduled-tasks": {
+  "name": "list_scheduled_tasks"
+ },
+ "GET /system-settings": {
+  "name": "get_system_settings"
+ },
+ "GET /user-settings": {
+  "name": "get_user_settings"
+ },
+ "GET /user-settings/{key}": {
+  "name": "get_user_setting"
+ },
+ "GET /verify": {
+  "name": "verify"
+ },
+ "PATCH /api/blacklist/personal/{record_id}/toggle": {
+  "name": "toggle_personal_blacklist"
+ },
+ "PATCH /api/message-filters/{rule_id}/toggle": {
+  "name": "toggle_message_filter"
+ },
+ "POST /accounts/{cid}/polish-items": {
+  "name": "polish_account_items"
+ },
+ "POST /admin/backup/upload": {
+  "name": "upload_database_backup"
+ },
+ "POST /ai-config-presets": {
+  "name": "save_ai_config_preset"
+ },
+ "POST /ai-reply-test/{cookie_id}": {
+  "name": "test_ai_reply"
+ },
+ "POST /api/auto-comment/batch-rate": {
+  "name": "batch_rate_historical_orders"
+ },
+ "POST /api/auto-red-flower/run-once": {
+  "name": "run_auto_red_flower_once"
+ },
+ "POST /api/blacklist/personal": {
+  "name": "create_personal_blacklist"
+ },
+ "POST /api/blacklist/personal/batch-delete": {
+  "name": "batch_delete_personal_blacklist"
+ },
+ "POST /api/blacklist/personal/import": {
+  "name": "import_personal_blacklist"
+ },
+ "POST /api/chat/avatars": {
+  "name": "get_chat_avatar_infos"
+ },
+ "POST /api/chat/blacklist-toggle": {
+  "name": "toggle_chat_blacklist"
+ },
+ "POST /api/chat/connect/{cid}": {
+  "name": "connect_chat_account"
+ },
+ "POST /api/chat/disconnect/{cid}": {
+  "name": "disconnect_chat_account"
+ },
+ "POST /api/chat/keywords/{cid}/copy": {
+  "name": "copy_item_keywords"
+ },
+ "POST /api/chat/keywords/{cid}/item/{item_id}": {
+  "name": "save_item_keywords"
+ },
+ "POST /api/chat/send": {
+  "name": "chat_send_message"
+ },
+ "POST /api/message-filters": {
+  "name": "create_message_filter"
+ },
+ "POST /api/orders/history-sync": {
+  "name": "start_order_history_sync"
+ },
+ "POST /api/orders/history-sync/{job_id}/cancel": {
+  "name": "cancel_order_history_sync"
+ },
+ "POST /api/orders/recover": {
+  "name": "recover_order_by_id"
+ },
+ "POST /api/orders/{order_id}/confirm-retry": {
+  "name": "retry_order_platform_confirm"
+ },
+ "POST /api/orders/{order_id}/deliver": {
+  "name": "manual_deliver_order"
+ },
+ "POST /api/orders/{order_id}/refresh": {
+  "name": "refresh_order_status"
+ },
+ "POST /api/update/restart": {
+  "name": "restart_application"
+ },
+ "POST /backup/import": {
+  "name": "import_backup"
+ },
+ "POST /cards": {
+  "name": "create_card"
+ },
+ "POST /change-admin-password": {
+  "name": "change_admin_password"
+ },
+ "POST /cookie/{cid}/account-info": {
+  "name": "update_cookie_account_info"
+ },
+ "POST /cookie/{cid}/proxy": {
+  "name": "update_cookie_proxy_config"
+ },
+ "POST /cookies": {
+  "name": "add_cookie"
+ },
+ "POST /cookies/{cid}/comment-templates": {
+  "name": "add_comment_template"
+ },
+ "POST /cookies/{cid}/session-keepalive": {
+  "name": "trigger_session_keepalive"
+ },
+ "POST /default-replies/{cid}/clear-records": {
+  "name": "clear_default_reply_records"
+ },
+ "POST /delivery-rules": {
+  "name": "create_delivery_rule"
+ },
+ "POST /generate-captcha": {
+  "name": "generate_captcha"
+ },
+ "POST /item-publish": {
+  "name": "publish_item"
+ },
+ "POST /items/get-all-from-account": {
+  "name": "get_all_items_from_account"
+ },
+ "POST /items/get-by-page": {
+  "name": "get_items_by_page"
+ },
+ "POST /items/search": {
+  "name": "search_items"
+ },
+ "POST /items/search_multiple": {
+  "name": "search_multiple_pages"
+ },
+ "POST /keywords-import/{cid}": {
+  "name": "import_keywords"
+ },
+ "POST /keywords-with-item-id/{cid}": {
+  "name": "update_keywords_with_item_id"
+ },
+ "POST /keywords/{cid}": {
+  "name": "update_keywords"
+ },
+ "POST /keywords/{cid}/image": {
+  "name": "add_image_keyword"
+ },
+ "POST /keywords/{cid}/image-batch": {
+  "name": "add_image_keyword_batch"
+ },
+ "POST /login": {
+  "name": "login"
+ },
+ "POST /logout": {
+  "name": "logout"
+ },
+ "POST /logs/clear": {
+  "name": "clear_logs"
+ },
+ "POST /manual-cookie-import": {
+  "name": "manual_cookie_import"
+ },
+ "POST /message-notifications/{cid}": {
+  "name": "set_message_notification"
+ },
+ "POST /notification-channels": {
+  "name": "create_notification_channel"
+ },
+ "POST /notification-templates/test": {
+  "name": "test_notification_template"
+ },
+ "POST /notification-templates/{template_type}/reset": {
+  "name": "reset_notification_template"
+ },
+ "POST /password-login": {
+  "name": "password_login"
+ },
+ "POST /password-login/cancel/{session_id}": {
+  "name": "cancel_password_login"
+ },
+ "POST /product-materials": {
+  "name": "create_product_material"
+ },
+ "POST /product-publish": {
+  "name": "publish_product_json"
+ },
+ "POST /qr-login-lite/generate": {
+  "name": "generate_qr_code_lite"
+ },
+ "POST /qr-login/generate": {
+  "name": "generate_qr_code"
+ },
+ "POST /qr-login/refresh-cookies": {
+  "name": "refresh_cookies_from_qr_login"
+ },
+ "POST /qr-login/reset-cooldown/{cookie_id}": {
+  "name": "reset_qr_cookie_refresh_cooldown"
+ },
+ "POST /scheduled-tasks": {
+  "name": "create_scheduled_task"
+ },
+ "POST /send-message": {
+  "name": "send_message_api"
+ },
+ "POST /system/reload-cache": {
+  "name": "reload_cache"
+ },
+ "POST /upload-image": {
+  "name": "upload_image"
+ },
+ "POST /verify-captcha": {
+  "name": "verify_captcha"
+ },
+ "PUT /admin/users/{user_id}/admin-status": {
+  "name": "update_user_admin_status"
+ },
+ "PUT /ai-reply-settings/{cookie_id}": {
+  "name": "update_ai_reply_settings"
+ },
+ "PUT /api/message-filters/{rule_id}": {
+  "name": "update_message_filter"
+ },
+ "PUT /cards/{card_id}": {
+  "name": "update_card"
+ },
+ "PUT /cards/{card_id}/image": {
+  "name": "update_card_with_image"
+ },
+ "PUT /cookies/{cid}": {
+  "name": "update_cookie"
+ },
+ "PUT /cookies/{cid}/auto-comment": {
+  "name": "update_auto_comment"
+ },
+ "PUT /cookies/{cid}/auto-confirm": {
+  "name": "update_auto_confirm"
+ },
+ "PUT /cookies/{cid}/auto-red-flower": {
+  "name": "update_auto_red_flower"
+ },
+ "PUT /cookies/{cid}/comment-templates/{template_id}": {
+  "name": "update_comment_template"
+ },
+ "PUT /cookies/{cid}/comment-templates/{template_id}/activate": {
+  "name": "activate_comment_template"
+ },
+ "PUT /cookies/{cid}/pause-duration": {
+  "name": "update_cookie_pause_duration"
+ },
+ "PUT /cookies/{cid}/remark": {
+  "name": "update_cookie_remark"
+ },
+ "PUT /cookies/{cid}/status": {
+  "name": "update_cookie_status"
+ },
+ "PUT /default-replies/{cid}": {
+  "name": "update_default_reply"
+ },
+ "PUT /delivery-rules/{rule_id}": {
+  "name": "update_delivery_rule"
+ },
+ "PUT /item-reply/{cookie_id}/{item_id}": {
+  "name": "update_item_reply"
+ },
+ "PUT /items/{cookie_id}/{item_id}": {
+  "name": "update_item_detail"
+ },
+ "PUT /items/{cookie_id}/{item_id}/multi-quantity-delivery": {
+  "name": "update_item_multi_quantity_delivery"
+ },
+ "PUT /items/{cookie_id}/{item_id}/multi-spec": {
+  "name": "update_item_multi_spec"
+ },
+ "PUT /login-captcha-settings": {
+  "name": "update_login_captcha_settings"
+ },
+ "PUT /login-info-settings": {
+  "name": "update_login_info_settings"
+ },
+ "PUT /notification-channels/{channel_id}": {
+  "name": "update_notification_channel"
+ },
+ "PUT /notification-templates/{template_type}": {
+  "name": "update_notification_template"
+ },
+ "PUT /product-materials/{material_id}": {
+  "name": "update_product_material"
+ },
+ "PUT /scheduled-tasks/{task_id}": {
+  "name": "update_scheduled_task"
+ },
+ "PUT /system-settings/{key}": {
+  "name": "update_system_setting"
+ },
+ "PUT /user-settings/{key}": {
+  "name": "update_user_setting"
+ }
+}
