@@ -2205,6 +2205,11 @@ class XianyuLive:
         self.delivery_sent_orders = set()  # 记录已发货的订单ID，防止重复发货
         self.last_delivery_landed = None  # 最近一次发送是否收到落会话回执（None=未知）
         self._conversation_cid_cache = {}  # peer_uid -> 会话cid（由主连接报文缓存）
+        # ★ F-3 残留窗口：记录哪些 peer 的 cid 是"被权威证据确认过"的
+        #   （_learn_conversation_cid 的三类证据）。落地校验失败时只作废**未确认过**的，
+        #   已确认的保留 —— 落地回执偶发丢帧时删掉好 cid 会让下次走 create_chat 另建会话，
+        #   那正是 F-3 要修的原始病灶。
+        self._conversation_cid_trusted = set()
 
         self.session = None  # 用于API调用的aiohttp session
 
@@ -7172,6 +7177,11 @@ class XianyuLive:
                                 f'XY_DELIVERY_LANDING_REQUIRED=false -> 仍打标记（行为不变），'
                                 f'结论已记入 last_delivery_landed'
                             )
+
+                        if not _landed and _probe_verifiable:
+                            # ★ F-3 残留窗口：探针可校验却没落地 —— 作废"从未被确认过"的会话ID
+                            #   （纯图片卡券 _probe_verifiable=False 属"无法校验"，不作废）
+                            self._invalidate_untrusted_conversation_cid(send_user_id)
 
                         if _landed or not self._delivery_landing_required or not _probe_verifiable:
                             for prepared_unit in group_units:
@@ -14068,8 +14078,10 @@ class XianyuLive:
         if not peer or not cid:
             return False
         if self._conversation_cid_cache.get(peer) == cid:
+            self._conversation_cid_trusted.add(peer)
             return True
         self._conversation_cid_cache[peer] = cid
+        self._conversation_cid_trusted.add(peer)
         try:
             from db_manager import db_manager as _db_for_cid
             _db_for_cid.save_conversation_cid(self.cookie_id, peer, cid)
@@ -14077,6 +14089,36 @@ class XianyuLive:
             logger.debug(f"【{self.cookie_id}】持久化会话ID失败: {self._safe_str(learn_error)}")
         logger.warning(
             f"【{self.cookie_id}】学习到可信会话ID: peer={peer}, cid={cid}（证据: {source}）"
+        )
+        return True
+
+    def _invalidate_untrusted_conversation_cid(self, peer_uid) -> bool:
+        """★ F-3 残留窗口：发送未被回执确认时，作废"从未被权威证据确认过"的会话ID。
+
+        判据是**证据**而不是时间：
+          · 已确认过（platform_conversation_frame / inbound_chat_message / *_landed）→ 保留。
+            落地回执偶尔会丢帧，把好 cid 删掉会让下次发送走 create_chat，那正是
+            "为已有会话新建了另一个会话"的老病灶（F-3 docstring 里记着）。
+          · 从未确认过（升级前旧代码落库的行、聊天记录兜底值）→ 一旦发送未落地就作废，
+            让自愈从"等下一封买家消息覆盖"提前到"第一次发错就失效"。
+        """
+        peer = str(peer_uid or '').split('@')[0].strip()
+        if not peer:
+            return False
+        if peer in self._conversation_cid_trusted:
+            logger.info(
+                f"【{self.cookie_id}】会话ID未获落地回执但此前已被权威证据确认过，保留: peer={peer}"
+            )
+            return False
+        stale_cid = self._conversation_cid_cache.pop(peer, None)
+        try:
+            from db_manager import db_manager as _db_for_cid_drop
+            _db_for_cid_drop.delete_conversation_cid(self.cookie_id, peer)
+        except Exception as drop_error:
+            logger.debug(f"【{self.cookie_id}】清理会话ID缓存失败: {self._safe_str(drop_error)}")
+        logger.warning(
+            f"【{self.cookie_id}】发送未获落地回执，作废未经确认的会话ID: "
+            f"peer={peer}, cid={stale_cid}（下次发送将重新推导）"
         )
         return True
 
@@ -16282,6 +16324,8 @@ class XianyuLive:
             logger.warning(
                 f"【{self.cookie_id}】单次发送发货步骤: 帧已被平台接受，但未收到落会话回执"
             )
+            # ★ F-3 残留窗口：这次没落地 —— 若该 cid 从未被权威证据确认过就立刻作废
+            self._invalidate_untrusted_conversation_cid(toid)
         return True
 
     async def fetch_conversation_last_message(self, toid, item_id, timeout: float = 25.0):
@@ -16399,6 +16443,8 @@ class XianyuLive:
             persisted_cid = db_manager.get_conversation_cid(self.cookie_id, toid_text)
             if persisted_cid:
                 self._conversation_cid_cache[toid_text] = persisted_cid
+                # ★ F-3：持久化行不携带证据，先按"未确认"对待（可能是升级前落库的旧值）
+                self._conversation_cid_trusted.discard(toid_text)
                 logger.warning(
                     f"【{self.cookie_id}】从持久化缓存获取到会话ID: peer={toid_text}, cid={persisted_cid}"
                 )
@@ -16412,6 +16458,8 @@ class XianyuLive:
             db_chat_id = db_manager.get_chat_id_by_buyer(self.cookie_id, toid_text)
             if db_chat_id:
                 self._conversation_cid_cache[toid_text] = db_chat_id
+                # ★ F-3：聊天记录兜底值同样没有权威证据，按"未确认"对待
+                self._conversation_cid_trusted.discard(toid_text)
                 logger.warning(
                     f"【{self.cookie_id}】从聊天记录获取到会话ID: peer={toid_text}, cid={db_chat_id}"
                 )

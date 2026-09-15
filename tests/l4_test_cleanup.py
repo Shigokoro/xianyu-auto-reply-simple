@@ -38,6 +38,9 @@ TEST_TABLES: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("scheduled_tasks", ("name", "account_id")),
     ("ai_config_presets", ("name",)),
     ("user_settings", ("key",)),
+    # ★ S3/F-3：会话ID缓存也要纳入残留扫描（旧行一旦被测试写入而没清掉，
+    #   会影响后续"从持久化缓存取会话ID"的行为，比别的残留更危险）
+    ("conversation_cid_cache", ("cookie_id", "peer_uid")),
 )
 
 

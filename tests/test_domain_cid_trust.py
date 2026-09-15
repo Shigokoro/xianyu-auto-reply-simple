@@ -104,6 +104,105 @@ class TestConversationCidTrust(unittest.TestCase):
         self.assertGreater(learn, 0)
         self.assertLess(landed, learn, "自动发货同样必须先确认落会话再学习")
 
+    # ---------------- ★ S3 / F-3 残留窗口：未落地即作废"未确认过"的 cid ----------------
+
+    def test_invalidation_helper_exists(self):
+        body = function_body(self.app, "def _invalidate_untrusted_conversation_cid(self, peer_uid)")
+        self.assertTrue(body, "应当有作废助手")
+        self.assertIn("_conversation_cid_trusted", body, "判据必须是「有没有被证据确认过」")
+        self.assertIn("delete_conversation_cid", body, "作废必须连带清持久化行")
+        self.assertIn("_conversation_cid_cache.pop", body)
+
+    def test_learned_cid_is_marked_trusted(self):
+        body = function_body(self.app, "def _learn_conversation_cid(self, peer_uid, cid_text, *, source: str)")
+        self.assertTrue(body)
+        self.assertIn("_conversation_cid_trusted.add(peer)", body,
+                      "被权威证据确认过的 cid 必须标记为可信（否则落地失败时会把好 cid 删掉）")
+
+    def test_unverified_reads_are_not_trusted(self):
+        body = function_body(self.app, "async def request_conversation_cid(self, toid, item_id")
+        self.assertTrue(body)
+        self.assertGreaterEqual(
+            body.count("_conversation_cid_trusted.discard(toid_text)"), 2,
+            "持久化行与聊天记录兜底值都必须按「未确认」对待（升级前落库的旧行就在这里被兜住）",
+        )
+
+    def test_both_landing_failure_paths_invalidate(self):
+        manual = function_body(self.app, "async def _send_delivery_steps_once(self")
+        if not manual:
+            manual = function_body(self.app, "async def send_delivery_steps_once(self")
+        marker_body = self.app
+        auto = function_body(self.app, "async def _handle_auto_delivery(self, websocket, message: dict")
+        self.assertGreater(
+            marker_body.count("_invalidate_untrusted_conversation_cid("), 2,
+            "两个落地失败分支都要调用作废助手（定义 1 次 + 调用 ≥2 次）",
+        )
+        self.assertIn("_invalidate_untrusted_conversation_cid", auto,
+                      "自动发货路径的落地失败分支也必须作废")
+        self.assertIn("_probe_verifiable", auto,
+                      "纯图片卡券属「无法校验」，不能误判成未落地")
+
+
+@unittest.skipUnless(
+    __import__("importlib").util.find_spec("loguru") is not None,
+    "需要容器环境（loguru）",
+)
+class TestCidInvalidationRuntime(unittest.TestCase):
+    """运行时验证：未确认的 cid 在落地失败时被作废，已确认的必须保留。"""
+
+    COOKIE = "TEST-F3-COOKIE"
+    PEER = "TEST-F3-PEER"
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib
+        cls.mod = importlib.import_module("XianyuAutoAsync")
+        cls.db = importlib.import_module("db_manager").db_manager
+
+    def setUp(self):
+        self.db.delete_conversation_cid(self.COOKIE, self.PEER)
+
+    def tearDown(self):
+        self.db.delete_conversation_cid(self.COOKIE, self.PEER)
+
+    def _fake_instance(self, trusted=False, cid="cid-from-old-row"):
+        inst = object.__new__(self.mod.XianyuLive)
+        inst.cookie_id = self.COOKIE
+        inst._conversation_cid_cache = {self.PEER: cid}
+        inst._conversation_cid_trusted = {self.PEER} if trusted else set()
+        return inst
+
+    def _seed_row(self, cid="cid-from-old-row"):
+        self.assertTrue(self.db.save_conversation_cid(self.COOKIE, self.PEER, cid))
+        self.assertEqual(self.db.get_conversation_cid(self.COOKIE, self.PEER), cid)
+
+    def test_untrusted_cid_is_dropped_on_failed_landing(self):
+        self._seed_row()
+        inst = self._fake_instance(trusted=False)
+
+        self.assertTrue(inst._invalidate_untrusted_conversation_cid(self.PEER))
+        self.assertNotIn(self.PEER, inst._conversation_cid_cache, "内存缓存必须清掉")
+        self.assertIsNone(
+            self.db.get_conversation_cid(self.COOKIE, self.PEER),
+            "★ 升级前落库的未确认行必须被作废（这正是 F-3 的残留窗口）",
+        )
+
+    def test_trusted_cid_is_kept_on_failed_landing(self):
+        self._seed_row(cid="cid-verified")
+        inst = self._fake_instance(trusted=True, cid="cid-verified")
+
+        self.assertFalse(
+            inst._invalidate_untrusted_conversation_cid(self.PEER),
+            "已确认过的 cid 不得因一次丢帧就作废（否则下次 create_chat 会另建会话）",
+        )
+        self.assertEqual(inst._conversation_cid_cache.get(self.PEER), "cid-verified")
+        self.assertEqual(self.db.get_conversation_cid(self.COOKIE, self.PEER), "cid-verified")
+
+    def test_empty_peer_is_noop(self):
+        inst = self._fake_instance()
+        self.assertFalse(inst._invalidate_untrusted_conversation_cid(""))
+        self.assertFalse(inst._invalidate_untrusted_conversation_cid(None))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

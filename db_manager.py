@@ -7485,6 +7485,29 @@ Cookie数量: {cookie_count}
                 logger.debug(f"读取会话ID缓存失败: cookie_id={cookie_id}, peer={peer_uid}, error={e}")
         return None
 
+    def delete_conversation_cid(self, cookie_id: str, peer_uid: str) -> bool:
+        """删除持久化的会话ID缓存（★ F-3 残留窗口：作废未经权威证据确认的旧行）。
+
+        只删「(账号, 买家)」这一行，不动别的买家 —— 删除后下次发送会重新推导
+        （走主连接 create_chat 等平台回填），而不是继续拿一个错 cid 反复发。
+        """
+        cookie_text = str(cookie_id or '').strip()
+        peer_text = str(peer_uid or '').strip()
+        if not cookie_text or not peer_text:
+            return False
+        with self.lock:
+            try:
+                cursor = self.conn.cursor()
+                self._execute_sql(cursor, '''
+                    DELETE FROM conversation_cid_cache
+                    WHERE cookie_id = ? AND peer_uid = ?
+                ''', (cookie_text, peer_text))
+                self.conn.commit()
+                return True
+            except Exception as e:
+                logger.debug(f"删除会话ID缓存失败: cookie_id={cookie_id}, peer={peer_uid}, error={e}")
+                return False
+
     def get_chat_id_by_buyer(self, cookie_id: str, buyer_id: str):
         """从聊天记录里查该买家最近一次会话ID（chat_id 即会话 cid）。
 
