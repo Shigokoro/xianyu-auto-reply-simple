@@ -186,3 +186,84 @@
 ### 测试数据清理
 
 所有测试产生的卡券与规则已删除，`GET /cards` 与 `GET /delivery-rules` 均返回 `[]`。
+## 第 5 轮（2026-09-15 续）· 系统设置 / 菜单设置链路
+
+### 结论：功能正常，**本轮未发现产品缺陷**
+
+但产出两条**测试方法论教训**，都是我自己踩的坑，记下来避免后续重复。
+
+### 教材 1：不要用 JS 强改**禁用控件** —— 会造出假缺陷
+
+我一度以为发现了缺陷：给 `#menu-about` 置 `checked=false` 并保存，菜单没变化，
+于是怀疑「保存时忽略了 required 项」。
+
+核对渲染代码后发现是**我错了**：
+
+```js
+${item.required ? '<span class="badge bg-secondary">必选</span>' : ''}
+<input type="checkbox" id="menu-${item.id}"
+    ${item.required ? 'checked disabled' : (menuSettings[item.id] !== false ? 'checked' : '')}>
+```
+
+required 项本来就是 **`checked disabled`** + 「必选」徽章 —— 真实用户**点不动**。
+实测确认：
+
+```
+menu-dashboard       => checked=true disabled=true    ← 必选
+menu-accounts        => checked=true disabled=false   ← 可编辑
+menu-about           => checked=true disabled=true    ← 必选
+menu-system-settings => checked=true disabled=true    ← 必选
+```
+
+**规则：交互测试必须先看 `disabled`，再动手。**
+
+### 教材 2：断言可见性，别断言 DOM 存在性
+
+接着我用**可编辑**的 `#menu-accounts` 跑真链路：复选框 `true→false` ✓、
+`PUT /user-settings/menu_visibility` 200 ✓、存储值 `{"accounts":false}` ✓，
+但重新加载后我断言「菜单里还有 accounts」→ 又以为有缺陷。
+
+再核对 `applyMenuSettings()`：
+
+```js
+if (!item.required) {
+    const isVisible = menuSettings[item.id] !== false;
+    menuItem.style.display = isVisible ? '' : 'none';   // ← CSS 隐藏，元素仍在 DOM
+}
+```
+
+**菜单项是 CSS 隐藏、元素仍在 DOM 里**，
+而我的断言用的是 `querySelectorAll('[onclick*=showSection]')` —— 查的是 DOM 存在性。
+改成计算样式后：
+
+```
+隐藏时: {"total":20,"hidden":["accounts"]}     ✓ 只有 accounts 被隐藏
+恢复后: {"total":20,"hidden":[]}               ✓ 全部可见
+```
+
+**规则：可见性断言用 `offsetParent !== null && getComputedStyle(el).display !== 'none'`。**
+
+### 链路验证记录（系统设置）
+
+| 操作 | 结果 |
+|---|---|
+| 切换 `#menu-accounts` + `saveMenuSettings()` | `PUT /user-settings/menu_visibility` **200**、`PUT /user-settings/menu_order` **200** |
+| 存储值回读 | `{"keys":13,"accounts":false}` ✓ |
+| 重新加载后 | `accounts` 被隐藏、其余 19 项正常 ✓ |
+| 恢复 | `hidden: []` ✓ |
+
+### 顺带发现（供 D4 使用）
+
+设置页有 3 个**登录相关开关**，其中 `registrationEnabled`（默认 `true`）
+正是计划 D4「多用户登录入口移除」要处理的对象：
+
+```
+registrationEnabled   = true    ← 注册入口（D4 移除目标）
+showDefaultLoginInfo  = true
+loginCaptchaEnabled   = false   ← 测试容器关掉它才能用 admin/admin123 登录
+```
+
+### 工具改进
+
+给 `_webtest/l4cdp.js` 加了 `evalfile <js文件>` 命令 ——
+复杂表达式写文件再执行，彻底摆脱 PowerShell 嵌套引号的反复失败。
