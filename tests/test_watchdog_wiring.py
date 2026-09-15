@@ -116,14 +116,25 @@ class TestHeartbeatSingleEntry(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = code_only(APP)
+        with open(APP, "r", encoding="utf-8") as _fh:
+            cls.raw = _fh.read()
 
     def test_only_one_raw_creation_site(self):
-        """除了 ensure_heartbeat 内部，任何地方都不应直接 create_task(heartbeat_loop)。"""
-        occurrences = self.app.count("asyncio . create_task ( self . heartbeat_loop")
-        self.assertEqual(
-            occurrences, 1,
-            "create_task(self.heartbeat_loop(...)) 出现了 %d 次，应当只有 ensure_heartbeat 内部那 1 次" % occurrences,
-        )
+        """★ 本意：心跳只能有**一个**创建入口。
+
+        原断言数的是 "asyncio.create_task(self.heartbeat_loop" 出现 1 次；
+        C-13/C-15 接线后该入口改为 self._registry.ensure("heartbeat", ...)，
+        裸 create_task 归零 —— 于是把守卫改成"数入口"，比数旧写法更贴近本意：
+          · 裸 create_task(self.heartbeat_loop 必须为 0（任何地方都不许再直接起心跳）；
+          · registry.ensure("heartbeat" 必须恰好 1 处（唯一入口仍只有一个）。
+        """
+        bare = self.app.count("asyncio . create_task ( self . heartbeat_loop")
+        self.assertEqual(bare, 0,
+                         "不允许再裸 create_task(self.heartbeat_loop(...))，实际 %d 处" % bare)
+        # ★ 数入口必须用**原始源码**：code_only() 会剥掉字符串字面量，任务名就查不到了
+        entry = len(re.findall(r'_registry\.ensure\(\s*"heartbeat"', self.raw))
+        self.assertEqual(entry, 1,
+                         "心跳的唯一入口 registry.ensure(\"heartbeat\") 应恰好 1 处，实际 %d 处" % entry)
 
     def test_ensure_heartbeat_exists_and_is_used(self):
         self.assertIn("ensure_heartbeat", self.app)

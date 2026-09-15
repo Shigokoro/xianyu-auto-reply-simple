@@ -25,8 +25,14 @@ from conn.session import (
     LivenessProbe,
     LivenessVerdict,
     SessionMetrics,
+    TaskRegistry,          # ★ C-13/C-15 接线：常驻循环按名字管理（异常不丢、幂等重启）
     liveness_watchdog_loop,
 )
+
+
+def _on_live_task_error(name: str, exc: BaseException) -> None:
+    """XianyuLive 常驻任务的统一异常出口（C-13）。"""
+    logger.error(f"账号常驻任务 {name} 异常退出: {exc!r}")
 from kernel.xianyu_utils import (
     decrypt, generate_mid, generate_uuid, trans_cookies,
     generate_device_id, generate_sign
@@ -2090,6 +2096,16 @@ class XianyuLive:
         #   拿不到连接时 require() 抛 NoActiveConnection ——
         #   **宁可抛异常也绝不悄悄新建连接**（新建正是平台回"被挤爆啦"的根因）。
         self._connection_guard = ConnectionGuard()
+        # ★ C-13/C-15 接线（第 5 处）：本账号的常驻后台任务按名字管理。
+        #   名字都是**常量**（heartbeat / token_refresh / cleanup / cookie_refresh /
+        #   stream_watchdog / cookie_refresh_exec），所以不存在"名字随会话堆积"的问题。
+        #   ★ 与 _reset_background_tasks 的关系：那个方法只重置**心跳**（其余循环不依赖
+        #     WebSocket、刻意继续跑），本 registry 不参与它的判定 —— 语义原样保留。
+        self._registry = TaskRegistry(
+            on_error=lambda name, exc: _on_live_task_error("%s/%s" % (self.cookie_id, name), exc),
+            logger=logger,
+        )
+        self.tracked_task_errors = 0
         # F-1: 主循环收到的会话快照缓存（peer_uid -> {text, modify_time, at}）。
         #   fetch_conversation_last_message 靠它应答，不再为读一条会话额外建连。
         self._conversation_snapshot_cache = {}
@@ -2667,11 +2683,33 @@ class XianyuLive:
         cls.release_auth_recovery_lock(cookie_id, owner)
     
     def _create_tracked_task(self, coro):
-        """创建并追踪后台任务，确保异常不会被静默忽略"""
+        """创建并追踪后台任务，确保异常不会被静默忽略。
+
+        ★ C-13 点名的就是这里：旧写法用 background_tasks.discard 当 done 回调，
+          只把任务从集合里摘掉，**从不取 task.exception()** —— 协程里未捕获的异常
+          既没进日志也没进任何计数，线上表现为"任务悄悄没了"。
+          现在 done 回调改成 _on_tracked_task_done：摘引用之外还取异常并记录。
+        """
         task = asyncio.create_task(coro)
         self.background_tasks.add(task)
-        task.add_done_callback(self.background_tasks.discard)
+        task.add_done_callback(self._on_tracked_task_done)
         return task
+
+    def _on_tracked_task_done(self, task: asyncio.Task) -> None:
+        """追踪任务的收尾：摘引用 + 取异常（C-13）。"""
+        self.background_tasks.discard(task)
+        if task.cancelled():
+            return
+        try:
+            exc = task.exception()
+        except Exception:
+            return
+        if exc is None:
+            return
+        self.tracked_task_errors += 1
+        logger.error(
+            f"【{self.cookie_id}】后台任务异常退出（已追踪 {self.tracked_task_errors} 次）: {exc!r}"
+        )
 
     def _sanitize_buyer_nick(self, candidate: Any, *, source: str = "unknown",
                              message_meta: Dict[str, Any] = None, log_prefix: str = "") -> Optional[str]:
@@ -14059,7 +14097,11 @@ class XianyuLive:
                 pass
         self.heartbeat_task = None
 
-        task = asyncio.create_task(self.heartbeat_loop(target_ws))
+        # ★ C-13/C-15：心跳也登记进 registry（旧任务已在上面 cancel + await 过，
+        #   这里 restart=True 只是保证 registry 里的名字指向最新那一个）
+        task = self._registry.ensure(
+            "heartbeat", lambda: self.heartbeat_loop(target_ws), restart=True
+        )
         self.heartbeat_task = task
         logger.info(f"【{self.cookie_id}】心跳任务已启动（唯一入口 ensure_heartbeat）")
         return task
@@ -14410,8 +14452,15 @@ class XianyuLive:
                                 logger.info(f"【{self.cookie_id}】开始执行Cookie刷新任务...")
                                 # 在独立的任务中执行Cookie刷新，避免阻塞主循环
                                 try:
-                                    self.cookie_refresh_exec_task = asyncio.create_task(
-                                        self._execute_cookie_refresh(current_time, refresh_token=refresh_token)
+                                    # ★ C-13/C-15：子任务按名字起（异常进 on_error）。
+                                    #   原有的 try/except 保留 —— create_task 本身失败
+                                    #   （事件循环正在关闭）时仍要立刻归还刷新权。
+                                    self.cookie_refresh_exec_task = self._registry.ensure(
+                                        "cookie_refresh_exec",
+                                        lambda: self._execute_cookie_refresh(
+                                            current_time, refresh_token=refresh_token
+                                        ),
+                                        restart=True,
                                     )
                                     self.cookie_refresh_exec_task.add_done_callback(
                                         self._on_cookie_refresh_exec_done
@@ -17886,28 +17935,37 @@ class XianyuLive:
                             
                             if not self.token_refresh_task or self.token_refresh_task.done():
                                 logger.info(f"【{self.cookie_id}】启动会话保活任务...")
-                                self.token_refresh_task = asyncio.create_task(self.token_refresh_loop())
+                                # ★ C-13/C-15：按名字起（同名幂等 + 异常进 on_error）
+                                self.token_refresh_task = self._registry.ensure(
+                                    "token_refresh", self.token_refresh_loop
+                                )
                                 tasks_started.append("会话保活")
                             else:
                                 logger.info(f"【{self.cookie_id}】Token刷新任务已在运行，跳过启动")
 
                             if not self.cleanup_task or self.cleanup_task.done():
                                 logger.info(f"【{self.cookie_id}】启动暂停记录清理任务...")
-                                self.cleanup_task = asyncio.create_task(self.pause_cleanup_loop())
+                                self.cleanup_task = self._registry.ensure(
+                                    "cleanup", self.pause_cleanup_loop
+                                )
                                 tasks_started.append("暂停清理")
                             else:
                                 logger.info(f"【{self.cookie_id}】暂停记录清理任务已在运行，跳过启动")
 
                             if not self.cookie_refresh_task or self.cookie_refresh_task.done():
                                 logger.info(f"【{self.cookie_id}】启动Cookie刷新任务...")
-                                self.cookie_refresh_task = asyncio.create_task(self.cookie_refresh_loop())
+                                self.cookie_refresh_task = self._registry.ensure(
+                                    "cookie_refresh", self.cookie_refresh_loop
+                                )
                                 tasks_started.append("Cookie刷新")
                             else:
                                 logger.info(f"【{self.cookie_id}】Cookie刷新任务已在运行，跳过启动")
 
                             if not self.stream_watchdog_task or self.stream_watchdog_task.done():
                                 logger.info(f"【{self.cookie_id}】启动业务流看门狗任务...")
-                                self.stream_watchdog_task = asyncio.create_task(self.message_stream_watchdog_loop())
+                                self.stream_watchdog_task = self._registry.ensure(
+                                    "stream_watchdog", self.message_stream_watchdog_loop
+                                )
                                 tasks_started.append("业务流看门狗")
                             else:
                                 logger.info(f"【{self.cookie_id}】业务流看门狗任务已在运行，跳过启动")

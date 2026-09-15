@@ -73,7 +73,10 @@ class TestAutoRefreshMutexContract(unittest.TestCase):
     def test_dispatch_keeps_the_task_reference(self):
         self.assertNotIn("asyncio.create_task(self._execute_cookie_refresh(current_time))", self.app,
                          "fire-and-forget 的写法必须消失（引用丢失 = 取消不到）")
-        self.assertIn("self.cookie_refresh_exec_task = asyncio.create_task(", self.app)
+        # ★ 本意：刷新子任务必须**存进字段**（否则取消不到）。
+        #   C-13/C-15 接线后创建方式从裸 create_task 改为 registry.ensure，
+        #   字段引用这一点不变。
+        self.assertIn("self.cookie_refresh_exec_task = self._registry.ensure(", self.app)
         self.assertIn("add_done_callback(", self.app)
         idx = self.app.find("async def _cancel_background_tasks")
         self.assertGreater(idx, 0)
