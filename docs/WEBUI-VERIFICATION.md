@@ -45,3 +45,51 @@
 | **D4 多用户登录入口** | 登录页有「邮箱/密码」「邮箱/验证码」两个 tab 与「还没有账号？立即注册」；对应后端路由仍在。删除需**前后端同步** |
 | **热更新 UI 残留** | `app.js` 约 21111 行起仍有 `HOT_UPDATE_STORAGE_KEYS` / `remoteVersionInfo` / `getHotUpdateTargetVersion` 等；`/api/update/*` 还有 3 条活路由被前端调用。机制上已改为本地，代码尚未清干净 |
 | **其余页面** | 账号管理 / 订单管理 / 自动发货 / 卡券管理 / 系统设置 等尚未逐页验证 |
+## 第 2 轮（2026-09-15 续）
+
+### 全页面巡检
+
+脚本 `_webtest/l4sweep.js`：对左侧菜单全部 20 个 section 依次 `showSection` → 截图 →
+收集 `Runtime.consoleAPICalled`(error/warning) 与 `Runtime.exceptionThrown`。
+
+**结果：20/20 渲染成功，console 错误 = 0。**
+
+| section | 内容高度 | 备注 |
+|---|---|---|
+| dashboard | 1848 | |
+| accounts | 2537 | |
+| item-publish | 1382 | |
+| items | 714 | |
+| orders | 834 | |
+| auto-reply | 409 | 偏小，待细看 |
+| message-filters | 1244 | |
+| items-reply | 579 | |
+| cards | 557 | |
+| auto-delivery | 557 | |
+| notification-channels | 1256 | |
+| message-notifications | 1206 | |
+| online-im | 1000 | |
+| blacklist | 1027 | |
+| system-settings | 3770 | |
+| user-management | 713 | |
+| logs | 1472 | |
+| risk-control-logs | 793 | |
+| data-management | 779 | |
+| ~~about~~ | ~~175~~ → **573** | **已修复**（见下） |
+
+### 已修复：关于页是空壳
+
+`about-section` 的内容区高度 0，DOM 里 `<div class="content-body">` 完全空白。
+
+**根因**：pre-L4 的 `about-section` 内容区里**只有那张作者打赏卡**
+（`about-donate-card` + 两个 base64 收款码图片）。移除收款码后整个 `content-body` 就空了 ——
+菜单里留了一个点进去什么都没有的死项。
+
+**修复**：填入项目简介 / 运行信息 / 使用说明三张卡片（不含任何作者信息）。
+
+**验证**：`offsetHeight` 0 → 573，识图确认三张卡片渲染正常。
+
+### 下一轮待看
+
+- `auto-reply` 只有 409px，需确认是内容精简还是缺失
+- `cards` 与 `auto-delivery` 都是 557px，需确认是否正常

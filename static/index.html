@@ -4088,7 +4088,48 @@
         <p class="text-muted mb-0">关于本项目</p>
       </div>
       <div class="content-body">
-
+        <div class="row g-3">
+          <div class="col-lg-8">
+            <div class="card h-100">
+              <div class="card-body">
+                <h5 class="card-title mb-3"><i class="bi bi-box-seam me-2"></i>项目简介</h5>
+                <p class="mb-2">闲鱼自动发货助手（独立版）：面向闲鱼卖家的本地化订单与发货管理系统。</p>
+                <ul class="mb-0 small text-muted">
+                  <li>自动匹配发货规则并发送卡券（文本 / 图片 / 多步骤）</li>
+                  <li>订单状态同步、发货收尾与平台确认发货</li>
+                  <li>关键词自动回复、指定商品回复（AI / 黑白名单 / 消息过滤模块默认不启用）</li>
+                  <li>多闲鱼账号管理、卡券库存与通知渠道</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="col-lg-4">
+            <div class="card h-100">
+              <div class="card-body">
+                <h5 class="card-title mb-3"><i class="bi bi-cpu me-2"></i>运行信息</h5>
+                <dl class="row mb-0 small">
+                  <dt class="col-5 text-muted fw-normal">Web 框架</dt>
+                  <dd class="col-7 mb-1">FastAPI + Uvicorn</dd>
+                  <dt class="col-5 text-muted fw-normal">数据存储</dt>
+                  <dd class="col-7 mb-1">SQLite</dd>
+                  <dt class="col-5 text-muted fw-normal">浏览器自动化</dt>
+                  <dd class="col-7 mb-0">Playwright / DrissionPage</dd>
+                </dl>
+              </div>
+            </div>
+          </div>
+          <div class="col-12">
+            <div class="card">
+              <div class="card-body">
+                <h5 class="card-title mb-3"><i class="bi bi-shield-check me-2"></i>使用说明</h5>
+                <p class="small text-muted mb-0">
+                  本系统为本地部署工具，账号凭据与订单数据均保存在你自己的运行环境中，不上传至任何第三方服务。
+                  请遵守闲鱼平台规则并自行承担使用风险；建议定期备份 <code>data</code> 目录。
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 
