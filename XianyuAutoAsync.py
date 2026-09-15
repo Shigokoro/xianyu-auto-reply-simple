@@ -13,6 +13,7 @@ from enum import Enum
 from urllib.parse import parse_qs, urlparse
 from loguru import logger
 import websockets
+from conn.queue import BoundedMessageQueue, Priority, classify
 from conn.session import (
     LivenessPolicy,
     LivenessProbe,
@@ -2225,7 +2226,19 @@ class XianyuLive:
         
         # 消息优先级队列（使用优先级队列实现高优先级消息先处理）
         # 优先级: 0=最高（心跳/ACK）, 1=高（订单消息）, 2=中（聊天消息）, 3=低（其他）
-        self.message_queue = asyncio.PriorityQueue(maxsize=self.message_queue_max_size)
+        # ★ S1-P3：用 conn.queue.BoundedMessageQueue 取代裸 asyncio.PriorityQueue。
+        #   它带来三件事，分别对应一条审计发现：
+        #     C-10 先 base64 解码再判优先级（旧实现对着 base64 文本匹配关键词，恒为 P3）
+        #     C-11 老化：等待越久有效优先级越高，低优先级消息不会饥饿
+        #     C-04 满队列时落盘而不是静默丢弃；业务消息（订单/聊天）永不过期
+        self.message_queue = BoundedMessageQueue(
+            maxsize=self.message_queue_max_size,
+            aging_seconds=float(os.environ.get("XY_MESSAGE_QUEUE_AGING_SECONDS", "15") or 15),
+            max_promotion=3,
+            expire_seconds=self.message_expire_seconds,
+            on_spill=self._spill_message,
+            queue_name="messages",
+        )
         self.message_queue_counter = 0  # 用于保证FIFO顺序的计数器
         self.message_queue_lock = asyncio.Lock()
         
@@ -2238,7 +2251,8 @@ class XianyuLive:
             'received': 0,        # 收到的消息总数
             'processed': 0,       # 处理的消息数
             'dropped_full': 0,    # 因队列满而丢弃的消息数
-            'dropped_expired': 0, # 因过期而丢弃的消息数
+            'dropped_expired': 0,
+            'dropped_stale_ws': 0, # 因过期而丢弃的消息数
             'errors': 0,          # 处理错误数
             'last_stats_time': time.time(),  # 上次统计时间
         }
@@ -3090,205 +3104,152 @@ class XianyuLive:
     # ============ 高性能消息队列系统方法 ============
     
     def _get_message_priority(self, message_data: dict) -> int:
-        """
-        根据消息类型确定优先级
-        
-        优先级定义:
-        - 0: 最高优先级（心跳响应、ACK确认）- 立即处理
-        - 1: 高优先级（订单相关消息）- 优先处理
-        - 2: 中优先级（普通聊天消息）- 正常处理
-        - 3: 低优先级（系统通知、其他）- 延后处理
-        
-        Returns:
-            int: 优先级值，越小优先级越高
+        """判定消息优先级。
+
+        ★ C-10 修复：委托给 conn.queue.classify —— 它先把 syncPushPackage 的
+        data[0].data 从 base64 还原成内部 JSON，再匹配关键词。
+        旧实现直接对 base64 文本做 str(...) 匹配，因此**永远匹配不上**，
+        优先级恒为 3（最低）；叠加优先级队列无老化，订单类消息在持续负载下会饥饿。
         """
         try:
-            # 检查是否是心跳响应
-            if isinstance(message_data, dict):
-                # 心跳响应
-                if message_data.get("code") == 200 and "body" not in message_data:
-                    return 0
-                
-                # 检查消息体
-                body = message_data.get("body", {})
-                
-                # 同步包消息需要进一步分析
-                if "syncPushPackage" in body:
-                    try:
-                        sync_data = body["syncPushPackage"].get("data", [])
-                        if sync_data and isinstance(sync_data, list) and len(sync_data) > 0:
-                            first_data = sync_data[0]
-                            # 检查是否包含订单相关关键词
-                            data_str = str(first_data).lower()
-                            if any(kw in data_str for kw in ['orderid', 'order_id', 'bizorderid', 'paysucc', 'paid']):
-                                return 1  # 订单消息 - 高优先级
-                            if 'message' in data_str or 'chat' in data_str:
-                                return 2  # 聊天消息 - 中优先级
-                    except Exception:
-                        pass
-                
-                # ACK确认消息
-                if message_data.get("code") == 200:
-                    return 0
-            
-            return 3  # 默认低优先级
+            return int(classify(message_data))
         except Exception as e:
-            logger.debug(f"【{self.cookie_id}】解析消息优先级失败: {e}")
-            return 3
-    
+            logger.debug(f"【{self.cookie_id}】解析消息优先级失败: {self._safe_str(e)}")
+            return int(Priority.SYSTEM)
+
+    def _spill_message(self, item, reason: str) -> None:
+        """队列溢出时的兜底：把消息落盘，**绝不静默丢弃业务消息**（★ C-04）。
+
+        旧实现在 QueueFull 时只打一行 warning 就 return False，调用方还忽略返回值 ——
+        买家消息就这么没了。现在溢出走这里，落成 JSONL 便于事后补发。
+        落盘失败会抛出，由 conn.queue 记入 spill_errors 并如实返回 False。
+        """
+        row = {
+            "ts": time.time(),
+            "cookie_id": self.cookie_id,
+            "msg_id": getattr(item, "msg_id", "unknown"),
+            "priority": int(getattr(item, "priority", 3)),
+            "reason": reason,
+            "data": getattr(item, "data", None),
+        }
+        os.makedirs("logs", exist_ok=True)
+        path = os.path.join("logs", "queue_spill.jsonl")
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+        logger.error(
+            f"【{self.cookie_id}】⚠️ 消息队列已满({self.message_queue.maxsize})，"
+            f"消息[ID:{row['msg_id']}] 已落盘 logs/queue_spill.jsonl 避免丢失"
+        )
+
     async def _enqueue_message(self, message_data: dict, websocket, msg_id: str = "unknown") -> bool:
-        """
-        将消息放入优先级队列
-        
-        Args:
-            message_data: 消息数据
-            websocket: WebSocket连接
-            msg_id: 消息ID
-            
-        Returns:
-            bool: 是否成功入队
-        """
+        """入队。返回值**必须**被调用方检查（★ C-04）。"""
         try:
-            # 获取消息优先级
-            priority = self._get_message_priority(message_data)
-            
-            # 创建消息包装对象
-            async with self.message_queue_lock:
-                self.message_queue_counter += 1
-                counter = self.message_queue_counter
-            
-            message_item = {
-                'data': message_data,
-                'websocket': websocket,
-                'msg_id': msg_id,
-                'enqueue_time': time.time(),
-                'priority': priority,
-            }
-            
-            # 尝试非阻塞入队
-            try:
-                self.message_queue.put_nowait((priority, counter, message_item))
-                self.queue_stats['received'] += 1
-                
-                # 高优先级消息日志
-                if priority <= 1:
-                    logger.info(f"【{self.cookie_id}】📥 高优先级消息入队 [P{priority}][ID:{msg_id}] 队列大小: {self.message_queue.qsize()}")
+            priority = int(classify(message_data))
+            ok = await self.message_queue.put(
+                message_data, priority=priority, websocket=websocket, msg_id=msg_id
+            )
+            if ok:
+                self.queue_stats["received"] += 1
+                if priority <= int(Priority.ORDER):
+                    logger.info(
+                        f"【{self.cookie_id}】📥 高优先级消息入队 [P{priority}][ID:{msg_id}] "
+                        f"队列大小: {self.message_queue.qsize()}"
+                    )
                 else:
-                    logger.debug(f"【{self.cookie_id}】📥 消息入队 [P{priority}][ID:{msg_id}] 队列大小: {self.message_queue.qsize()}")
-                
-                return True
-            except asyncio.QueueFull:
-                # 队列满时，尝试丢弃最低优先级的旧消息
-                self.queue_stats['dropped_full'] += 1
-                logger.warning(f"【{self.cookie_id}】⚠️ 消息队列已满({self.message_queue_max_size})，消息[ID:{msg_id}]被丢弃")
-                return False
-                
+                    logger.debug(
+                        f"【{self.cookie_id}】📥 消息入队 [P{priority}][ID:{msg_id}] "
+                        f"队列大小: {self.message_queue.qsize()}"
+                    )
+            else:
+                self.queue_stats["dropped_full"] += 1
+                logger.error(f"【{self.cookie_id}】❌ 消息[ID:{msg_id}]入队失败且落盘失败")
+            return ok
         except Exception as e:
             logger.error(f"【{self.cookie_id}】消息入队失败: {self._safe_str(e)}")
             return False
-    
+
     async def _message_worker(self, worker_id: int):
-        """
-        消息处理工作协程
-        
-        从队列中取出消息并处理，支持并发处理多个消息
-        
-        Args:
-            worker_id: 工作协程ID
-        """
+        """消息处理工作协程。"""
         logger.info(f"【{self.cookie_id}】🔧 消息处理工作协程 #{worker_id} 启动")
-        
         while self.message_queue_running:
             try:
-                # 设置超时获取，避免无限等待
-                try:
-                    priority, counter, message_item = await asyncio.wait_for(
-                        self.message_queue.get(), 
-                        timeout=5.0
+                item = await self.message_queue.get(timeout=5.0)
+                if item is None:
+                    continue
+
+                msg_id = item.msg_id
+                age = item.waited()
+
+                # ★ C-05：重连之后队列里的残留项带着**已关闭的 websocket**，
+                #   用它发送只会让买家永久收不到回复。这里比对当前连接，不一致就丢弃。
+                current_ws = self.ws
+                if item.websocket is not None and current_ws is not None and item.websocket is not current_ws:
+                    self.queue_stats["dropped_stale_ws"] += 1
+                    logger.warning(
+                        f"【{self.cookie_id}】🗑️ 工作协程#{worker_id} 丢弃属于旧连接的残留消息 "
+                        f"[ID:{msg_id}]（重连前入队，已等待{age:.1f}秒）"
                     )
-                except asyncio.TimeoutError:
-                    # 超时没有消息，继续循环
                     continue
-                
-                # 检查消息是否过期
-                enqueue_time = message_item['enqueue_time']
-                age = time.time() - enqueue_time
-                if age > self.message_expire_seconds:
-                    self.queue_stats['dropped_expired'] += 1
-                    logger.warning(f"【{self.cookie_id}】⏰ 工作协程#{worker_id} 丢弃过期消息 [ID:{message_item['msg_id']}] 已等待{age:.1f}秒")
-                    self.message_queue.task_done()
-                    continue
-                
-                # 处理消息
-                msg_id = message_item['msg_id']
+
                 try:
-                    logger.debug(f"【{self.cookie_id}】🔄 工作协程#{worker_id} 开始处理消息 [P{priority}][ID:{msg_id}] 等待{age:.2f}秒")
-                    
-                    # 使用信号量控制并发
+                    logger.debug(
+                        f"【{self.cookie_id}】🔄 工作协程#{worker_id} 开始处理消息 "
+                        f"[P{int(item.priority)}][ID:{msg_id}] 等待{age:.2f}秒"
+                    )
                     async with self.message_semaphore:
                         self.active_message_tasks += 1
                         try:
-                            await self.handle_message(
-                                message_item['data'],
-                                message_item['websocket'],
-                                msg_id
-                            )
-                            self.queue_stats['processed'] += 1
+                            await self.handle_message(item.data, item.websocket, msg_id)
+                            self.queue_stats["processed"] += 1
                         finally:
                             self.active_message_tasks -= 1
-                    
                     logger.debug(f"【{self.cookie_id}】✅ 工作协程#{worker_id} 完成消息处理 [ID:{msg_id}]")
-                    
                 except Exception as e:
-                    self.queue_stats['errors'] += 1
-                    logger.error(f"【{self.cookie_id}】❌ 工作协程#{worker_id} 处理消息失败 [ID:{msg_id}]: {self._safe_str(e)}")
-                finally:
-                    self.message_queue.task_done()
-                    
+                    self.queue_stats["errors"] += 1
+                    logger.error(
+                        f"【{self.cookie_id}】❌ 工作协程#{worker_id} 处理消息失败 "
+                        f"[ID:{msg_id}]: {self._safe_str(e)}"
+                    )
+
             except asyncio.CancelledError:
                 logger.info(f"【{self.cookie_id}】🛑 消息处理工作协程 #{worker_id} 被取消")
                 break
             except Exception as e:
                 logger.error(f"【{self.cookie_id}】工作协程#{worker_id} 异常: {self._safe_str(e)}")
-                await asyncio.sleep(1)  # 出错后短暂休息
-        
+                await asyncio.sleep(1)
         logger.info(f"【{self.cookie_id}】🔧 消息处理工作协程 #{worker_id} 已停止")
-    
+
     async def _start_message_queue_workers(self):
-        """启动消息队列工作协程"""
+        """启动消息队列工作协程。"""
         if not self.message_queue_enabled:
             logger.info(f"【{self.cookie_id}】消息队列系统已禁用，使用传统处理模式")
             return
-        
+
+        # ★ C-05：新连接不带旧连接的残留消息
+        cleared = self.message_queue.clear("reconnect")
+        if cleared:
+            logger.warning(f"【{self.cookie_id}】🧹 启动工作协程前排空队列，丢弃 {cleared} 条旧连接的残留消息")
+
         self.message_queue_running = True
         self.message_workers = []
-        
-        # 创建多个工作协程
         for i in range(self.message_queue_workers):
             worker_task = self._create_tracked_task(self._message_worker(i))
             self.message_workers.append(worker_task)
-        
-        # 启动队列监控任务
         self._create_tracked_task(self._queue_stats_monitor())
-        
         logger.info(f"【{self.cookie_id}】🚀 消息队列系统已启动，{self.message_queue_workers}个工作协程")
-    
+
     async def _stop_message_queue_workers(self):
-        """停止消息队列工作协程"""
+        """停止消息队列工作协程，并把队列排空（★ C-05）。"""
         self.message_queue_running = False
-        
-        # 取消所有工作协程
         for worker_task in self.message_workers:
             if not worker_task.done():
                 worker_task.cancel()
-        
-        # 等待所有工作协程结束
         if self.message_workers:
             await asyncio.gather(*self.message_workers, return_exceptions=True)
-        
         self.message_workers = []
-        logger.info(f"【{self.cookie_id}】🛑 消息队列系统已停止")
-    
+        cleared = self.message_queue.clear("stop")
+        logger.info(f"【{self.cookie_id}】🛑 消息队列系统已停止（排空 {cleared} 条残留消息）")
+
     async def _queue_stats_monitor(self):
         """定期输出队列统计信息"""
         while self.message_queue_running:
@@ -3300,6 +3261,8 @@ class XianyuLive:
                 
                 # 计算统计
                 stats = self.queue_stats
+                qsnap = self.message_queue.snapshot()
+                stats['dropped_expired'] = qsnap.get('expired', 0)
                 elapsed = time.time() - stats['last_stats_time']
                 
                 if stats['received'] > 0:
@@ -3308,7 +3271,7 @@ class XianyuLive:
                     
                     logger.info(
                         f"【{self.cookie_id}】📊 消息队列统计 - "
-                        f"队列大小: {self.message_queue.qsize()}/{self.message_queue_max_size} | "
+                        f"队列大小: {qsnap.get('qsize', 0)}/{self.message_queue_max_size} | "
                         f"收到: {stats['received']} | "
                         f"处理: {stats['processed']} | "
                         f"丢弃(满): {stats['dropped_full']} | "
