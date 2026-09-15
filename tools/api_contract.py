@@ -23,6 +23,25 @@ BASELINE = os.path.join(ROOT, "docs", "api-contract-baseline.json")
 
 METHODS = ("get", "post", "put", "patch", "delete")
 
+# 复用剥离工具的判定，保证「什么算通用 500 样板」只有一处定义
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    from strip_500_boilerplate import safe_try as _safe_try
+except Exception:                                     # pragma: no cover
+    _safe_try = None
+
+
+def _generic500_wrapped(func) -> bool:
+    """该路由是否带「try 包全身 + except 抛 500」样板。
+
+    ★ 方案 C1 之后这类样板会被剥掉，于是 raises 里的 '500' 会消失 ——
+      但那不是能力丢失：500 现在由 api/errors.py 的全局处理器提供，
+      响应体逐字节相同。所以比对时对这类路由**豁免 500**，其余错误码照旧严格。
+    """
+    if _safe_try is None:
+        return False
+    return any(isinstance(n, ast.Try) and _safe_try(n) for n in ast.walk(func))
+
 
 def _route_of(func):
     for d in func.decorator_list:
@@ -80,8 +99,8 @@ def _raises(func):
     return sorted(codes)
 
 
-def snapshot():
-    src = io.open(SERVER, encoding="utf-8", newline="").read()
+def snapshot(path: str = None):
+    src = io.open(path or SERVER, encoding="utf-8", newline="").read()
     tree = ast.parse(src)
     out = {}
     for node in ast.walk(tree):
@@ -101,6 +120,7 @@ def snapshot():
             "response_model": response_model,
             "response_keys": _response_keys(node),
             "raises": _raises(node),
+            "generic500_wrapped": _generic500_wrapped(node),
         }
     return out
 
@@ -127,7 +147,11 @@ def diff(cur, base):
         lost = set(b["response_keys"]) - set(c["response_keys"])
         if lost:
             problems.append("响应键丢失: %s (少了 %s)" % (key, sorted(lost)))
-        lost_codes = set(b["raises"]) - set(c["raises"])
+        expected_codes = set(b["raises"])
+        if b.get("generic500_wrapped"):
+            # 通用 500 样板被剥离是**预期**的：500 由全局处理器提供，响应体不变
+            expected_codes.discard("500")
+        lost_codes = expected_codes - set(c["raises"])
         if lost_codes:
             problems.append("错误码丢失: %s (少了 %s)" % (key, sorted(lost_codes)))
     return problems
@@ -137,10 +161,12 @@ def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "check"
     cur = snapshot()
     if mode == "snapshot":
+        src_path = sys.argv[2] if len(sys.argv) > 2 else None
+        base = snapshot(src_path) if src_path else cur
         io.open(BASELINE, "w", encoding="utf-8", newline="").write(
-            json.dumps(cur, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
-        print("已写入基线: %s" % BASELINE)
-        print("路由数: %d" % len(cur))
+            json.dumps(base, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
+        print("已写入基线: %s（来源 %s）" % (BASELINE, src_path or SERVER))
+        print("路由数: %d" % len(base))
         return 0
     base = load_baseline()
     if not base:

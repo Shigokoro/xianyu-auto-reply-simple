@@ -2,8 +2,9 @@
  "DELETE /admin/data/{table_name}": {
   "auth": true,
   "body_lines": 39,
+  "generic500_wrapped": false,
   "handler": "clear_table_data",
-  "line": 11918,
+  "line": 11931,
   "raises": [
    "400",
    "500"
@@ -18,8 +19,9 @@
  "DELETE /admin/data/{table_name}/{record_id}": {
   "auth": true,
   "body_lines": 38,
+  "generic500_wrapped": false,
   "handler": "delete_table_record",
-  "line": 11878,
+  "line": 11891,
   "raises": [
    "400",
    "500"
@@ -34,8 +36,9 @@
  "DELETE /admin/risk-control-logs/{log_id}": {
   "auth": true,
   "body_lines": 20,
+  "generic500_wrapped": false,
   "handler": "delete_risk_control_log",
-  "line": 10896,
+  "line": 10909,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -47,8 +50,9 @@
  "DELETE /admin/users/{user_id}": {
   "auth": true,
   "body_lines": 30,
+  "generic500_wrapped": false,
   "handler": "delete_user",
-  "line": 11139,
+  "line": 11152,
   "raises": [
    "400",
    "404",
@@ -63,8 +67,9 @@
  "DELETE /ai-config-presets/{preset_id}": {
   "auth": true,
   "body_lines": 17,
+  "generic500_wrapped": false,
   "handler": "delete_ai_config_preset",
-  "line": 10683,
+  "line": 10696,
   "raises": [
    "404",
    "500"
@@ -78,8 +83,9 @@
  "DELETE /api/blacklist/personal/{record_id}": {
   "auth": true,
   "body_lines": 14,
+  "generic500_wrapped": false,
   "handler": "delete_personal_blacklist",
-  "line": 2380,
+  "line": 2393,
   "raises": [
    "404",
    "500"
@@ -94,8 +100,9 @@
  "DELETE /api/message-filters/{rule_id}": {
   "auth": true,
   "body_lines": 14,
+  "generic500_wrapped": false,
   "handler": "delete_message_filter",
-  "line": 2274,
+  "line": 2287,
   "raises": [
    "404",
    "500"
@@ -110,8 +117,9 @@
  "DELETE /api/orders/{order_id}": {
   "auth": true,
   "body_lines": 26,
+  "generic500_wrapped": false,
   "handler": "delete_user_order",
-  "line": 13715,
+  "line": 13728,
   "raises": [
    "400",
    "403",
@@ -128,8 +136,9 @@
  "DELETE /cards/{card_id}": {
   "auth": true,
   "body_lines": 14,
+  "generic500_wrapped": true,
   "handler": "delete_card",
-  "line": 9451,
+  "line": 9464,
   "raises": [
    "404",
    "500"
@@ -143,8 +152,9 @@
  "DELETE /cookies/{cid}": {
   "auth": true,
   "body_lines": 18,
+  "generic500_wrapped": false,
   "handler": "remove_cookie",
-  "line": 7920,
+  "line": 7933,
   "raises": [
    "400",
    "403",
@@ -159,8 +169,9 @@
  "DELETE /cookies/{cid}/comment-templates/{template_id}": {
   "auth": true,
   "body_lines": 25,
+  "generic500_wrapped": true,
   "handler": "delete_comment_template",
-  "line": 8248,
+  "line": 8261,
   "raises": [
    "403",
    "500"
@@ -175,8 +186,9 @@
  "DELETE /default-replies/{cid}": {
   "auth": true,
   "body_lines": 20,
+  "generic500_wrapped": true,
   "handler": "delete_default_reply",
-  "line": 7142,
+  "line": 7155,
   "raises": [
    "400",
    "403",
@@ -191,8 +203,9 @@
  "DELETE /delivery-rules/{rule_id}": {
   "auth": true,
   "body_lines": 14,
+  "generic500_wrapped": true,
   "handler": "delete_delivery_rule",
-  "line": 9468,
+  "line": 9481,
   "raises": [
    "404",
    "500"
@@ -206,8 +219,9 @@
  "DELETE /face-verification/screenshot/{account_id}": {
   "auth": true,
   "body_lines": 44,
+  "generic500_wrapped": false,
   "handler": "delete_account_face_verification_screenshot",
-  "line": 6199,
+  "line": 6212,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -220,8 +234,9 @@
  "DELETE /item-reply/batch": {
   "auth": true,
   "body_lines": 21,
+  "generic500_wrapped": false,
   "handler": "batch_delete_item_reply",
-  "line": 11575,
+  "line": 11588,
   "raises": [
    "403"
   ],
@@ -235,8 +250,9 @@
  "DELETE /item-reply/{cookie_id}/{item_id}": {
   "auth": true,
   "body_lines": 20,
+  "generic500_wrapped": true,
   "handler": "delete_item_reply",
-  "line": 11546,
+  "line": 11559,
   "raises": [
    "403",
    "404",
@@ -251,8 +267,9 @@
  "DELETE /items/batch": {
   "auth": true,
   "body_lines": 21,
+  "generic500_wrapped": false,
   "handler": "batch_delete_items",
-  "line": 10535,
+  "line": 10548,
   "raises": [
    "400",
    "500"
@@ -269,8 +286,9 @@
  "DELETE /items/{cookie_id}/{item_id}": {
   "auth": true,
   "body_lines": 25,
+  "generic500_wrapped": false,
   "handler": "delete_item_info",
-  "line": 10483,
+  "line": 10496,
   "raises": [
    "403",
    "404",
@@ -285,8 +303,9 @@
  "DELETE /keywords/{cid}/{index}": {
   "auth": true,
   "body_lines": 36,
+  "generic500_wrapped": false,
   "handler": "delete_keyword_by_index",
-  "line": 9019,
+  "line": 9032,
   "raises": [
    "400",
    "404",
@@ -301,8 +320,9 @@
  "DELETE /message-notifications/account/{cid}": {
   "auth": true,
   "body_lines": 18,
+  "generic500_wrapped": true,
   "handler": "delete_account_notifications",
-  "line": 7337,
+  "line": 7350,
   "raises": [
    "403",
    "404",
@@ -317,8 +337,9 @@
  "DELETE /message-notifications/{notification_id}": {
   "auth": true,
   "body_lines": 14,
+  "generic500_wrapped": true,
   "handler": "delete_message_notification",
-  "line": 7358,
+  "line": 7371,
   "raises": [
    "404",
    "500"
@@ -332,8 +353,9 @@
  "DELETE /notification-channels/{channel_id}": {
   "auth": true,
   "body_lines": 14,
+  "generic500_wrapped": true,
   "handler": "delete_notification_channel",
-  "line": 7254,
+  "line": 7267,
   "raises": [
    "404",
    "500"
@@ -347,8 +369,9 @@
  "DELETE /product-materials/{material_id}": {
   "auth": true,
   "body_lines": 7,
+  "generic500_wrapped": false,
   "handler": "delete_product_material",
-  "line": 10139,
+  "line": 10152,
   "raises": [
    "404"
   ],
@@ -362,8 +385,9 @@
  "DELETE /scheduled-tasks/{task_id}": {
   "auth": true,
   "body_lines": 16,
+  "generic500_wrapped": false,
   "handler": "delete_scheduled_task",
-  "line": 14905,
+  "line": 14918,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -375,8 +399,9 @@
  "GET /": {
   "auth": false,
   "body_lines": 7,
+  "generic500_wrapped": false,
   "handler": "root",
-  "line": 1277,
+  "line": 1290,
   "raises": [],
   "request_model": "",
   "response_keys": [],
@@ -385,8 +410,9 @@
  "GET /admin": {
   "auth": false,
   "body_lines": 42,
+  "generic500_wrapped": false,
   "handler": "admin_page",
-  "line": 1359,
+  "line": 1372,
   "raises": [],
   "request_model": "",
   "response_keys": [],
@@ -395,8 +421,9 @@
  "GET /admin/backup/download": {
   "auth": true,
   "body_lines": 35,
+  "generic500_wrapped": false,
   "handler": "download_database_backup",
-  "line": 11628,
+  "line": 11641,
   "raises": [
    "404",
    "500"
@@ -408,8 +435,9 @@
  "GET /admin/cookies": {
   "auth": true,
   "body_lines": 46,
+  "generic500_wrapped": false,
   "handler": "get_admin_cookies",
-  "line": 11270,
+  "line": 11283,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -428,8 +456,9 @@
  "GET /admin/data/{table_name}": {
   "auth": true,
   "body_lines": 35,
+  "generic500_wrapped": false,
   "handler": "get_table_data",
-  "line": 11776,
+  "line": 11789,
   "raises": [
    "400",
    "500"
@@ -446,8 +475,9 @@
  "GET /admin/data/{table_name}/export": {
   "auth": true,
   "body_lines": 63,
+  "generic500_wrapped": false,
   "handler": "export_table_data",
-  "line": 11813,
+  "line": 11826,
   "raises": [
    "400",
    "500"
@@ -461,8 +491,9 @@
  "GET /admin/log-files": {
   "auth": true,
   "body_lines": 40,
+  "generic500_wrapped": false,
   "handler": "list_log_files",
-  "line": 11383,
+  "line": 11396,
   "raises": [
    "500"
   ],
@@ -480,8 +511,9 @@
  "GET /admin/logs": {
   "auth": true,
   "body_lines": 62,
+  "generic500_wrapped": false,
   "handler": "get_system_logs",
-  "line": 11319,
+  "line": 11332,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -496,8 +528,9 @@
  "GET /admin/logs/export": {
   "auth": true,
   "body_lines": 49,
+  "generic500_wrapped": false,
   "handler": "export_log_file",
-  "line": 11425,
+  "line": 11438,
   "raises": [
    "400",
    "404",
@@ -512,8 +545,9 @@
  "GET /admin/risk-control-logs": {
   "auth": true,
   "body_lines": 58,
+  "generic500_wrapped": false,
   "handler": "get_admin_risk_control_logs",
-  "line": 11209,
+  "line": 11222,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -529,8 +563,9 @@
  "GET /admin/slider-verification-stats": {
   "auth": true,
   "body_lines": 60,
+  "generic500_wrapped": false,
   "handler": "get_slider_verification_stats",
-  "line": 10833,
+  "line": 10846,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -551,8 +586,9 @@
  "GET /admin/users": {
   "auth": true,
   "body_lines": 27,
+  "generic500_wrapped": false,
   "handler": "get_all_users",
-  "line": 11110,
+  "line": 11123,
   "raises": [
    "500"
   ],
@@ -565,8 +601,9 @@
  "GET /ai-config-presets": {
   "auth": true,
   "body_lines": 10,
+  "generic500_wrapped": false,
   "handler": "list_ai_config_presets",
-  "line": 10638,
+  "line": 10651,
   "raises": [
    "500"
   ],
@@ -577,8 +614,9 @@
  "GET /ai-reply-settings": {
   "auth": true,
   "body_lines": 15,
+  "generic500_wrapped": false,
   "handler": "get_all_ai_reply_settings",
-  "line": 10620,
+  "line": 10633,
   "raises": [
    "500"
   ],
@@ -589,8 +627,9 @@
  "GET /ai-reply-settings/{cookie_id}": {
   "auth": true,
   "body_lines": 18,
+  "generic500_wrapped": false,
   "handler": "get_ai_reply_settings",
-  "line": 10561,
+  "line": 10574,
   "raises": [
    "403",
    "500"
@@ -602,8 +641,9 @@
  "GET /api/announcement": {
   "auth": true,
   "body_lines": 22,
+  "generic500_wrapped": false,
   "handler": "get_dashboard_announcement",
-  "line": 4026,
+  "line": 4039,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -618,8 +658,9 @@
  "GET /api/blacklist/personal": {
   "auth": true,
   "body_lines": 19,
+  "generic500_wrapped": false,
   "handler": "get_personal_blacklist",
-  "line": 2294,
+  "line": 2307,
   "raises": [
    "500"
   ],
@@ -632,8 +673,9 @@
  "GET /api/blacklist/personal/export": {
   "auth": true,
   "body_lines": 13,
+  "generic500_wrapped": false,
   "handler": "export_personal_blacklist",
-  "line": 2397,
+  "line": 2410,
   "raises": [
    "500"
   ],
@@ -646,8 +688,9 @@
  "GET /api/chat/accounts": {
   "auth": true,
   "body_lines": 27,
+  "generic500_wrapped": false,
   "handler": "get_chat_accounts",
-  "line": 13590,
+  "line": 13603,
   "raises": [
    "500"
   ],
@@ -671,8 +714,9 @@
  "GET /api/chat/blacklist-status": {
   "auth": true,
   "body_lines": 18,
+  "generic500_wrapped": false,
   "handler": "get_chat_blacklist_status",
-  "line": 13261,
+  "line": 13274,
   "raises": [
    "400",
    "500"
@@ -687,8 +731,9 @@
  "GET /api/chat/items/{cid}": {
   "auth": true,
   "body_lines": 20,
+  "generic500_wrapped": false,
   "handler": "get_account_items",
-  "line": 13692,
+  "line": 13705,
   "raises": [
    "500"
   ],
@@ -704,8 +749,9 @@
  "GET /api/chat/keywords/{cid}/item/{item_id}": {
   "auth": true,
   "body_lines": 16,
+  "generic500_wrapped": false,
   "handler": "get_item_keywords",
-  "line": 13620,
+  "line": 13633,
   "raises": [
    "500"
   ],
@@ -720,8 +766,9 @@
  "GET /api/chat/messages": {
   "auth": true,
   "body_lines": 75,
+  "generic500_wrapped": false,
   "handler": "get_chat_messages",
-  "line": 13401,
+  "line": 13414,
   "raises": [
    "400",
    "500"
@@ -740,8 +787,9 @@
  "GET /api/chat/sessions": {
   "auth": true,
   "body_lines": 88,
+  "generic500_wrapped": false,
   "handler": "get_chat_sessions",
-  "line": 13170,
+  "line": 13183,
   "raises": [
    "400",
    "500"
@@ -761,8 +809,9 @@
  "GET /api/chat/stream": {
   "auth": true,
   "body_lines": 26,
+  "generic500_wrapped": false,
   "handler": "stream_chat_messages",
-  "line": 13561,
+  "line": 13574,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -777,8 +826,9 @@
  "GET /api/login-captcha-enabled": {
   "auth": false,
   "body_lines": 10,
+  "generic500_wrapped": false,
   "handler": "get_login_captcha_enabled",
-  "line": 7905,
+  "line": 7918,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -789,8 +839,9 @@
  "GET /api/message-filters": {
   "auth": true,
   "body_lines": 17,
+  "generic500_wrapped": false,
   "handler": "get_message_filters",
-  "line": 2196,
+  "line": 2209,
   "raises": [
    "500"
   ],
@@ -803,8 +854,9 @@
  "GET /api/orders": {
   "auth": true,
   "body_lines": 48,
+  "generic500_wrapped": false,
   "handler": "get_user_orders",
-  "line": 12517,
+  "line": 12530,
   "raises": [
    "500"
   ],
@@ -818,8 +870,9 @@
  "GET /api/orders/history-sync/{job_id}": {
   "auth": true,
   "body_lines": 11,
+  "generic500_wrapped": false,
   "handler": "get_order_history_sync_status",
-  "line": 12400,
+  "line": 12413,
   "raises": [
    "403",
    "404"
@@ -834,8 +887,9 @@
  "GET /api/orders/stream": {
   "auth": true,
   "body_lines": 26,
+  "generic500_wrapped": false,
   "handler": "stream_user_orders",
-  "line": 13087,
+  "line": 13100,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -850,8 +904,9 @@
  "GET /api/sales": {
   "auth": false,
   "body_lines": 119,
+  "generic500_wrapped": false,
   "handler": "get_sales_data",
-  "line": 1673,
+  "line": 1686,
   "raises": [
    "400",
    "401"
@@ -872,8 +927,9 @@
  "GET /api/sales/summary": {
   "auth": false,
   "body_lines": 115,
+  "generic500_wrapped": false,
   "handler": "get_sales_summary",
-  "line": 1796,
+  "line": 1809,
   "raises": [
    "401"
   ],
@@ -892,8 +948,9 @@
  "GET /api/task-logs": {
   "auth": true,
   "body_lines": 72,
+  "generic500_wrapped": false,
   "handler": "get_task_logs",
-  "line": 12709,
+  "line": 12722,
   "raises": [
    "500"
   ],
@@ -908,8 +965,9 @@
  "GET /backup/export": {
   "auth": true,
   "body_lines": 23,
+  "generic500_wrapped": true,
   "handler": "export_backup",
-  "line": 9487,
+  "line": 9500,
   "raises": [
    "500"
   ],
@@ -920,8 +978,9 @@
  "GET /captcha/check-required": {
   "auth": false,
   "body_lines": 14,
+  "generic500_wrapped": false,
   "handler": "check_captcha_required",
-  "line": 1327,
+  "line": 1340,
   "raises": [],
   "request_model": "Request",
   "response_keys": [
@@ -934,8 +993,9 @@
  "GET /captcha/generate": {
   "auth": false,
   "body_lines": 35,
+  "generic500_wrapped": false,
   "handler": "generate_captcha",
-  "line": 1289,
+  "line": 1302,
   "raises": [],
   "request_model": "Request",
   "response_keys": [
@@ -950,8 +1010,9 @@
  "GET /cards": {
   "auth": true,
   "body_lines": 9,
+  "generic500_wrapped": true,
   "handler": "get_cards",
-  "line": 9058,
+  "line": 9071,
   "raises": [
    "500"
   ],
@@ -962,8 +1023,9 @@
  "GET /cards/{card_id}": {
   "auth": true,
   "body_lines": 12,
+  "generic500_wrapped": true,
   "handler": "get_card",
-  "line": 9136,
+  "line": 9149,
   "raises": [
    "404",
    "500"
@@ -975,8 +1037,9 @@
  "GET /cookie/{cid}/details": {
   "auth": true,
   "body_lines": 36,
+  "generic500_wrapped": false,
   "handler": "get_cookie_account_details",
-  "line": 4176,
+  "line": 4189,
   "raises": [
    "400",
    "404"
@@ -996,8 +1059,9 @@
  "GET /cookie/{cid}/proxy": {
   "auth": true,
   "body_lines": 30,
+  "generic500_wrapped": false,
   "handler": "get_cookie_proxy_config",
-  "line": 4379,
+  "line": 4392,
   "raises": [
    "400",
    "403"
@@ -1014,8 +1078,9 @@
  "GET /cookies": {
   "auth": true,
   "body_lines": 9,
+  "generic500_wrapped": false,
   "handler": "list_cookies",
-  "line": 3975,
+  "line": 3988,
   "raises": [],
   "request_model": "",
   "response_keys": [],
@@ -1024,8 +1089,9 @@
  "GET /cookies/check": {
   "auth": true,
   "body_lines": 47,
+  "generic500_wrapped": false,
   "handler": "check_valid_cookies",
-  "line": 10265,
+  "line": 10278,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1041,8 +1107,9 @@
  "GET /cookies/details": {
   "auth": true,
   "body_lines": 36,
+  "generic500_wrapped": false,
   "handler": "get_cookies_details",
-  "line": 3987,
+  "line": 4000,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1065,8 +1132,9 @@
  "GET /cookies/{cid}/auto-comment": {
   "auth": true,
   "body_lines": 23,
+  "generic500_wrapped": true,
   "handler": "get_auto_comment",
-  "line": 8130,
+  "line": 8143,
   "raises": [
    "403",
    "500"
@@ -1081,8 +1149,9 @@
  "GET /cookies/{cid}/auto-confirm": {
   "auth": true,
   "body_lines": 23,
+  "generic500_wrapped": true,
   "handler": "get_auto_confirm",
-  "line": 8022,
+  "line": 8035,
   "raises": [
    "403",
    "500"
@@ -1097,8 +1166,9 @@
  "GET /cookies/{cid}/auto-red-flower": {
   "auth": true,
   "body_lines": 19,
+  "generic500_wrapped": true,
   "handler": "get_auto_red_flower",
-  "line": 8076,
+  "line": 8089,
   "raises": [
    "403",
    "500"
@@ -1113,8 +1183,9 @@
  "GET /cookies/{cid}/comment-templates": {
   "auth": true,
   "body_lines": 22,
+  "generic500_wrapped": true,
   "handler": "get_comment_templates",
-  "line": 8156,
+  "line": 8169,
   "raises": [
    "403",
    "500"
@@ -1129,8 +1200,9 @@
  "GET /cookies/{cid}/conversations/{conversation_id}/history": {
   "auth": true,
   "body_lines": 47,
+  "generic500_wrapped": false,
   "handler": "get_conversation_history",
-  "line": 4231,
+  "line": 4244,
   "raises": [
    "400"
   ],
@@ -1149,8 +1221,9 @@
  "GET /cookies/{cid}/pause-duration": {
   "auth": true,
   "body_lines": 23,
+  "generic500_wrapped": true,
   "handler": "get_cookie_pause_duration",
-  "line": 8397,
+  "line": 8410,
   "raises": [
    "403",
    "500"
@@ -1165,8 +1238,9 @@
  "GET /cookies/{cid}/remark": {
   "auth": true,
   "body_lines": 26,
+  "generic500_wrapped": true,
   "handler": "get_cookie_remark",
-  "line": 8334,
+  "line": 8347,
   "raises": [
    "403",
    "404",
@@ -1182,8 +1256,9 @@
  "GET /cookies/{cid}/runtime-status": {
   "auth": true,
   "body_lines": 13,
+  "generic500_wrapped": false,
   "handler": "get_cookie_runtime_status",
-  "line": 4215,
+  "line": 4228,
   "raises": [
    "400"
   ],
@@ -1197,8 +1272,9 @@
  "GET /default-replies": {
   "auth": true,
   "body_lines": 14,
+  "generic500_wrapped": true,
   "handler": "get_all_default_replies",
-  "line": 7125,
+  "line": 7138,
   "raises": [
    "500"
   ],
@@ -1209,8 +1285,9 @@
  "GET /default-replies/{cid}": {
   "auth": true,
   "body_lines": 20,
+  "generic500_wrapped": true,
   "handler": "get_default_reply",
-  "line": 7082,
+  "line": 7095,
   "raises": [
    "403",
    "500"
@@ -1226,8 +1303,9 @@
  "GET /delivery-logs/recent": {
   "auth": true,
   "body_lines": 73,
+  "generic500_wrapped": true,
   "handler": "get_recent_delivery_logs",
-  "line": 9300,
+  "line": 9313,
   "raises": [
    "500"
   ],
@@ -1243,8 +1321,9 @@
  "GET /delivery-rules": {
   "auth": true,
   "body_lines": 9,
+  "generic500_wrapped": true,
   "handler": "get_delivery_rules",
-  "line": 9276,
+  "line": 9289,
   "raises": [
    "500"
   ],
@@ -1255,8 +1334,9 @@
  "GET /delivery-rules/stats": {
   "auth": true,
   "body_lines": 9,
+  "generic500_wrapped": true,
   "handler": "get_delivery_stats",
-  "line": 9288,
+  "line": 9301,
   "raises": [
    "500"
   ],
@@ -1269,8 +1349,9 @@
  "GET /delivery-rules/{rule_id}": {
   "auth": true,
   "body_lines": 12,
+  "generic500_wrapped": true,
   "handler": "get_delivery_rule",
-  "line": 9404,
+  "line": 9417,
   "raises": [
    "404",
    "500"
@@ -1282,8 +1363,9 @@
  "GET /face-verification/screenshot/{account_id}": {
   "auth": true,
   "body_lines": 129,
+  "generic500_wrapped": false,
   "handler": "get_account_face_verification_screenshot",
-  "line": 6067,
+  "line": 6080,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1296,8 +1378,9 @@
  "GET /health": {
   "auth": false,
   "body_lines": 46,
+  "generic500_wrapped": false,
   "handler": "health_check",
-  "line": 1227,
+  "line": 1240,
   "raises": [
    "503"
   ],
@@ -1319,8 +1402,9 @@
  "GET /item-reply/{cookie_id}/{item_id}": {
   "auth": true,
   "body_lines": 25,
+  "generic500_wrapped": true,
   "handler": "get_item_reply",
-  "line": 11598,
+  "line": 11611,
   "raises": [
    "403",
    "404",
@@ -1333,8 +1417,9 @@
  "GET /itemReplays": {
   "auth": true,
   "body_lines": 16,
+  "generic500_wrapped": true,
   "handler": "get_all_items",
-  "line": 11477,
+  "line": 11490,
   "raises": [
    "500"
   ],
@@ -1347,8 +1432,9 @@
  "GET /itemReplays/cookie/{cookie_id}": {
   "auth": true,
   "body_lines": 17,
+  "generic500_wrapped": true,
   "handler": "get_items_by_cookie",
-  "line": 11495,
+  "line": 11508,
   "raises": [
    "403",
    "500"
@@ -1362,8 +1448,9 @@
  "GET /items": {
   "auth": true,
   "body_lines": 16,
+  "generic500_wrapped": true,
   "handler": "get_all_items",
-  "line": 9569,
+  "line": 9582,
   "raises": [
    "500"
   ],
@@ -1376,8 +1463,9 @@
  "GET /items/cookie/{cookie_id}": {
   "auth": true,
   "body_lines": 17,
+  "generic500_wrapped": true,
   "handler": "get_items_by_cookie",
-  "line": 10409,
+  "line": 10422,
   "raises": [
    "403",
    "500"
@@ -1391,8 +1479,9 @@
  "GET /items/{cid}": {
   "auth": true,
   "body_lines": 38,
+  "generic500_wrapped": false,
   "handler": "get_items_list",
-  "line": 8600,
+  "line": 8613,
   "raises": [
    "403",
    "500"
@@ -1411,8 +1500,9 @@
  "GET /items/{cookie_id}/{item_id}": {
   "auth": true,
   "body_lines": 19,
+  "generic500_wrapped": true,
   "handler": "get_item_detail",
-  "line": 10429,
+  "line": 10442,
   "raises": [
    "403",
    "404",
@@ -1427,8 +1517,9 @@
  "GET /keywords-export/{cid}": {
   "auth": true,
   "body_lines": 84,
+  "generic500_wrapped": false,
   "handler": "export_keywords",
-  "line": 8641,
+  "line": 8654,
   "raises": [
    "403",
    "500"
@@ -1445,8 +1536,9 @@
  "GET /keywords-with-item-id/{cid}": {
   "auth": true,
   "body_lines": 29,
+  "generic500_wrapped": false,
   "handler": "get_keywords_with_item_id",
-  "line": 8461,
+  "line": 8474,
   "raises": [
    "403",
    "500"
@@ -1465,8 +1557,9 @@
  "GET /keywords/{cid}": {
   "auth": true,
   "body_lines": 26,
+  "generic500_wrapped": false,
   "handler": "get_keywords",
-  "line": 8432,
+  "line": 8445,
   "raises": [
    "403",
    "500"
@@ -1483,8 +1576,9 @@
  "GET /login-captcha-settings": {
   "auth": true,
   "body_lines": 17,
+  "generic500_wrapped": false,
   "handler": "get_login_captcha_settings",
-  "line": 7857,
+  "line": 7870,
   "raises": [
    "500"
   ],
@@ -1497,8 +1591,9 @@
  "GET /login-info-status": {
   "auth": false,
   "body_lines": 18,
+  "generic500_wrapped": false,
   "handler": "get_login_info_status",
-  "line": 7805,
+  "line": 7818,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1509,8 +1604,9 @@
  "GET /login.html": {
   "auth": false,
   "body_lines": 7,
+  "generic500_wrapped": false,
   "handler": "login_page",
-  "line": 1348,
+  "line": 1361,
   "raises": [],
   "request_model": "",
   "response_keys": [],
@@ -1519,8 +1615,9 @@
  "GET /logs": {
   "auth": true,
   "body_lines": 13,
+  "generic500_wrapped": false,
   "handler": "get_logs",
-  "line": 10751,
+  "line": 10764,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1533,8 +1630,9 @@
  "GET /logs/stats": {
   "auth": true,
   "body_lines": 10,
+  "generic500_wrapped": false,
   "handler": "get_log_stats",
-  "line": 10919,
+  "line": 10932,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1547,8 +1645,9 @@
  "GET /manual-cookie-import/check/{session_id}": {
   "auth": true,
   "body_lines": 58,
+  "generic500_wrapped": false,
   "handler": "check_manual_cookie_import_status",
-  "line": 5748,
+  "line": 5761,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1567,8 +1666,9 @@
  "GET /message-notifications": {
   "auth": true,
   "body_lines": 14,
+  "generic500_wrapped": true,
   "handler": "get_all_message_notifications",
-  "line": 7273,
+  "line": 7286,
   "raises": [
    "500"
   ],
@@ -1579,8 +1679,9 @@
  "GET /message-notifications/{cid}": {
   "auth": true,
   "body_lines": 16,
+  "generic500_wrapped": true,
   "handler": "get_account_notifications",
-  "line": 7290,
+  "line": 7303,
   "raises": [
    "403",
    "500"
@@ -1592,8 +1693,9 @@
  "GET /notification-channels": {
   "auth": true,
   "body_lines": 8,
+  "generic500_wrapped": true,
   "handler": "get_notification_channels",
-  "line": 7187,
+  "line": 7200,
   "raises": [
    "500"
   ],
@@ -1604,8 +1706,9 @@
  "GET /notification-channels/{channel_id}": {
   "auth": true,
   "body_lines": 13,
+  "generic500_wrapped": true,
   "handler": "get_notification_channel",
-  "line": 7215,
+  "line": 7228,
   "raises": [
    "404",
    "500"
@@ -1617,8 +1720,9 @@
  "GET /notification-templates": {
   "auth": true,
   "body_lines": 8,
+  "generic500_wrapped": true,
   "handler": "get_notification_templates",
-  "line": 7377,
+  "line": 7390,
   "raises": [
    "500"
   ],
@@ -1631,8 +1735,9 @@
  "GET /notification-templates/{template_type}": {
   "auth": true,
   "body_lines": 22,
+  "generic500_wrapped": true,
   "handler": "get_notification_template",
-  "line": 7647,
+  "line": 7660,
   "raises": [
    "400",
    "500"
@@ -1648,8 +1753,9 @@
  "GET /notification-templates/{template_type}/default": {
   "auth": true,
   "body_lines": 16,
+  "generic500_wrapped": true,
   "handler": "get_default_notification_template",
-  "line": 7727,
+  "line": 7740,
   "raises": [
    "400",
    "404",
@@ -1665,8 +1771,9 @@
  "GET /password-login/check/{session_id}": {
   "auth": true,
   "body_lines": 85,
+  "generic500_wrapped": false,
   "handler": "check_password_login_status",
-  "line": 5926,
+  "line": 5939,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1686,8 +1793,9 @@
  "GET /product-materials": {
   "auth": true,
   "body_lines": 10,
+  "generic500_wrapped": false,
   "handler": "list_product_materials",
-  "line": 10068,
+  "line": 10081,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1698,8 +1806,9 @@
  "GET /product-materials/{material_id}": {
   "auth": true,
   "body_lines": 8,
+  "generic500_wrapped": false,
   "handler": "get_product_material",
-  "line": 10098,
+  "line": 10111,
   "raises": [
    "404"
   ],
@@ -1713,8 +1822,9 @@
  "GET /publish-logs": {
   "auth": true,
   "body_lines": 21,
+  "generic500_wrapped": false,
   "handler": "list_publish_logs",
-  "line": 10149,
+  "line": 10162,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1725,8 +1835,9 @@
  "GET /qr-login-lite/check/{session_id}": {
   "auth": true,
   "body_lines": 32,
+  "generic500_wrapped": false,
   "handler": "check_qr_code_status_lite",
-  "line": 6515,
+  "line": 6528,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1739,8 +1850,9 @@
  "GET /qr-login/check/{session_id}": {
   "auth": true,
   "body_lines": 123,
+  "generic500_wrapped": false,
   "handler": "check_qr_code_status",
-  "line": 6268,
+  "line": 6281,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1758,8 +1870,9 @@
  "GET /qr-login/cooldown-status/{cookie_id}": {
   "auth": true,
   "body_lines": 42,
+  "generic500_wrapped": false,
   "handler": "get_qr_cookie_refresh_cooldown_status",
-  "line": 7007,
+  "line": 7020,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1778,8 +1891,9 @@
  "GET /registration-status": {
   "auth": false,
   "body_lines": 10,
+  "generic500_wrapped": false,
   "handler": "get_registration_status",
-  "line": 7792,
+  "line": 7805,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1791,8 +1905,9 @@
  "GET /risk-control-logs": {
   "auth": true,
   "body_lines": 63,
+  "generic500_wrapped": false,
   "handler": "get_risk_control_logs",
-  "line": 10767,
+  "line": 10780,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1808,8 +1923,9 @@
  "GET /scheduled-tasks": {
   "auth": true,
   "body_lines": 8,
+  "generic500_wrapped": false,
   "handler": "list_scheduled_tasks",
-  "line": 14832,
+  "line": 14845,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1822,8 +1938,9 @@
  "GET /system-settings": {
   "auth": true,
   "body_lines": 11,
+  "generic500_wrapped": true,
   "handler": "get_system_settings",
-  "line": 7748,
+  "line": 7761,
   "raises": [
    "500"
   ],
@@ -1834,8 +1951,9 @@
  "GET /user-settings": {
   "auth": true,
   "body_lines": 9,
+  "generic500_wrapped": true,
   "handler": "get_user_settings",
-  "line": 11060,
+  "line": 11073,
   "raises": [
    "500"
   ],
@@ -1846,8 +1964,9 @@
  "GET /user-settings/{key}": {
   "auth": true,
   "body_lines": 12,
+  "generic500_wrapped": true,
   "handler": "get_user_setting",
-  "line": 11093,
+  "line": 11106,
   "raises": [
    "404",
    "500"
@@ -1859,8 +1978,9 @@
  "GET /verify": {
   "auth": false,
   "body_lines": 9,
+  "generic500_wrapped": false,
   "handler": "verify",
-  "line": 1652,
+  "line": 1665,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1874,8 +1994,9 @@
  "PATCH /api/blacklist/personal/{record_id}/toggle": {
   "auth": true,
   "body_lines": 15,
+  "generic500_wrapped": false,
   "handler": "toggle_personal_blacklist",
-  "line": 2362,
+  "line": 2375,
   "raises": [
    "404",
    "500"
@@ -1890,8 +2011,9 @@
  "PATCH /api/message-filters/{rule_id}/toggle": {
   "auth": true,
   "body_lines": 15,
+  "generic500_wrapped": false,
   "handler": "toggle_message_filter",
-  "line": 2256,
+  "line": 2269,
   "raises": [
    "404",
    "500"
@@ -1906,8 +2028,9 @@
  "POST /accounts/{cid}/polish-items": {
   "auth": true,
   "body_lines": 66,
+  "generic500_wrapped": false,
   "handler": "polish_account_items",
-  "line": 14677,
+  "line": 14690,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1919,8 +2042,9 @@
  "POST /admin/backup/upload": {
   "auth": true,
   "body_lines": 108,
+  "generic500_wrapped": false,
   "handler": "upload_database_backup",
-  "line": 11665,
+  "line": 11678,
   "raises": [
    "400",
    "500"
@@ -1937,8 +2061,9 @@
  "POST /ai-config-presets": {
   "auth": true,
   "body_lines": 29,
+  "generic500_wrapped": false,
   "handler": "save_ai_config_preset",
-  "line": 10651,
+  "line": 10664,
   "raises": [
    "400",
    "500"
@@ -1953,8 +2078,9 @@
  "POST /ai-reply-test/{cookie_id}": {
   "auth": true,
   "body_lines": 43,
+  "generic500_wrapped": false,
   "handler": "test_ai_reply",
-  "line": 10703,
+  "line": 10716,
   "raises": [
    "400",
    "404",
@@ -1973,8 +2099,9 @@
  "POST /api/auto-comment/batch-rate": {
   "auth": true,
   "body_lines": 212,
+  "generic500_wrapped": false,
   "handler": "batch_rate_historical_orders",
-  "line": 12818,
+  "line": 12831,
   "raises": [
    "400",
    "500"
@@ -2002,8 +2129,9 @@
  "POST /api/auto-red-flower/run-once": {
   "auth": true,
   "body_lines": 43,
+  "generic500_wrapped": false,
   "handler": "run_auto_red_flower_once",
-  "line": 13041,
+  "line": 13054,
   "raises": [
    "500"
   ],
@@ -2024,8 +2152,9 @@
  "POST /api/blacklist/personal": {
   "auth": true,
   "body_lines": 30,
+  "generic500_wrapped": false,
   "handler": "create_personal_blacklist",
-  "line": 2316,
+  "line": 2329,
   "raises": [
    "500"
   ],
@@ -2043,8 +2172,9 @@
  "POST /api/blacklist/personal/batch-delete": {
   "auth": true,
   "body_lines": 10,
+  "generic500_wrapped": false,
   "handler": "batch_delete_personal_blacklist",
-  "line": 2349,
+  "line": 2362,
   "raises": [
    "500"
   ],
@@ -2060,8 +2190,9 @@
  "POST /api/blacklist/personal/import": {
   "auth": true,
   "body_lines": 22,
+  "generic500_wrapped": false,
   "handler": "import_personal_blacklist",
-  "line": 2413,
+  "line": 2426,
   "raises": [
    "400",
    "500"
@@ -2077,8 +2208,9 @@
  "POST /api/chat/avatars": {
   "auth": true,
   "body_lines": 56,
+  "generic500_wrapped": false,
   "handler": "get_chat_avatar_infos",
-  "line": 13342,
+  "line": 13355,
   "raises": [
    "500"
   ],
@@ -2100,8 +2232,9 @@
  "POST /api/chat/blacklist-toggle": {
   "auth": true,
   "body_lines": 57,
+  "generic500_wrapped": false,
   "handler": "toggle_chat_blacklist",
-  "line": 13282,
+  "line": 13295,
   "raises": [
    "400",
    "500"
@@ -2120,8 +2253,9 @@
  "POST /api/chat/connect/{cid}": {
   "auth": true,
   "body_lines": 30,
+  "generic500_wrapped": false,
   "handler": "connect_chat_account",
-  "line": 13116,
+  "line": 13129,
   "raises": [
    "400",
    "500"
@@ -2138,8 +2272,9 @@
  "POST /api/chat/disconnect/{cid}": {
   "auth": true,
   "body_lines": 18,
+  "generic500_wrapped": false,
   "handler": "disconnect_chat_account",
-  "line": 13149,
+  "line": 13162,
   "raises": [
    "400",
    "500"
@@ -2156,8 +2291,9 @@
  "POST /api/chat/keywords/{cid}/copy": {
   "auth": true,
   "body_lines": 26,
+  "generic500_wrapped": false,
   "handler": "copy_item_keywords",
-  "line": 13663,
+  "line": 13676,
   "raises": [
    "500"
   ],
@@ -2172,8 +2308,9 @@
  "POST /api/chat/keywords/{cid}/item/{item_id}": {
   "auth": true,
   "body_lines": 21,
+  "generic500_wrapped": false,
   "handler": "save_item_keywords",
-  "line": 13639,
+  "line": 13652,
   "raises": [
    "500"
   ],
@@ -2187,8 +2324,9 @@
  "POST /api/chat/send": {
   "auth": true,
   "body_lines": 79,
+  "generic500_wrapped": false,
   "handler": "chat_send_message",
-  "line": 13479,
+  "line": 13492,
   "raises": [
    "400",
    "500"
@@ -2218,8 +2356,9 @@
  "POST /api/message-filters": {
   "auth": true,
   "body_lines": 16,
+  "generic500_wrapped": false,
   "handler": "create_message_filter",
-  "line": 2216,
+  "line": 2229,
   "raises": [
    "400",
    "500"
@@ -2235,8 +2374,9 @@
  "POST /api/orders/history-sync": {
   "auth": true,
   "body_lines": 77,
+  "generic500_wrapped": false,
   "handler": "start_order_history_sync",
-  "line": 12320,
+  "line": 12333,
   "raises": [
    "400",
    "500"
@@ -2279,8 +2419,9 @@
  "POST /api/orders/history-sync/{job_id}/cancel": {
   "auth": true,
   "body_lines": 22,
+  "generic500_wrapped": false,
   "handler": "cancel_order_history_sync",
-  "line": 12414,
+  "line": 12427,
   "raises": [
    "403",
    "404"
@@ -2295,8 +2436,9 @@
  "POST /api/orders/recover": {
   "auth": true,
   "body_lines": 75,
+  "generic500_wrapped": false,
   "handler": "recover_order_by_id",
-  "line": 12439,
+  "line": 12452,
   "raises": [
    "400",
    "500"
@@ -2321,8 +2463,9 @@
  "POST /api/orders/{order_id}/confirm-retry": {
   "auth": true,
   "body_lines": 51,
+  "generic500_wrapped": false,
   "handler": "retry_order_platform_confirm",
-  "line": 13748,
+  "line": 13761,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -2336,8 +2479,9 @@
  "POST /api/orders/{order_id}/deliver": {
   "auth": true,
   "body_lines": 627,
+  "generic500_wrapped": false,
   "handler": "manual_deliver_order",
-  "line": 13802,
+  "line": 13815,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -2370,8 +2514,9 @@
  "POST /api/orders/{order_id}/refresh": {
   "auth": true,
   "body_lines": 114,
+  "generic500_wrapped": false,
   "handler": "refresh_order_status",
-  "line": 14466,
+  "line": 14479,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -2385,8 +2530,9 @@
  "POST /api/update/restart": {
   "auth": true,
   "body_lines": 54,
+  "generic500_wrapped": false,
   "handler": "restart_application",
-  "line": 14618,
+  "line": 14631,
   "raises": [
    "403"
   ],
@@ -2400,8 +2546,9 @@
  "POST /backup/import": {
   "auth": true,
   "body_lines": 34,
+  "generic500_wrapped": false,
   "handler": "import_backup",
-  "line": 9513,
+  "line": 9526,
   "raises": [
    "400",
    "500"
@@ -2415,8 +2562,9 @@
  "POST /cards": {
   "auth": true,
   "body_lines": 63,
+  "generic500_wrapped": false,
   "handler": "create_card",
-  "line": 9070,
+  "line": 9083,
   "raises": [
    "400",
    "500"
@@ -2431,8 +2579,9 @@
  "POST /change-admin-password": {
   "auth": true,
   "body_lines": 20,
+  "generic500_wrapped": false,
   "handler": "change_admin_password",
-  "line": 1924,
+  "line": 1937,
   "raises": [],
   "request_model": "ChangePasswordRequest",
   "response_keys": [
@@ -2444,8 +2593,9 @@
  "POST /cookie/{cid}/account-info": {
   "auth": true,
   "body_lines": 42,
+  "generic500_wrapped": false,
   "handler": "update_cookie_account_info",
-  "line": 4131,
+  "line": 4144,
   "raises": [
    "400",
    "403",
@@ -2461,8 +2611,9 @@
  "POST /cookie/{cid}/proxy": {
   "auth": true,
   "body_lines": 53,
+  "generic500_wrapped": false,
   "handler": "update_cookie_proxy_config",
-  "line": 4412,
+  "line": 4425,
   "raises": [
    "400",
    "403",
@@ -2478,8 +2629,9 @@
  "POST /cookies": {
   "auth": true,
   "body_lines": 31,
+  "generic500_wrapped": false,
   "handler": "add_cookie",
-  "line": 4051,
+  "line": 4064,
   "raises": [
    "400",
    "500"
@@ -2493,8 +2645,9 @@
  "POST /cookies/{cid}/comment-templates": {
   "auth": true,
   "body_lines": 31,
+  "generic500_wrapped": true,
   "handler": "add_comment_template",
-  "line": 8181,
+  "line": 8194,
   "raises": [
    "403",
    "500"
@@ -2510,8 +2663,9 @@
  "POST /cookies/{cid}/session-keepalive": {
   "auth": true,
   "body_lines": 84,
+  "generic500_wrapped": false,
   "handler": "trigger_session_keepalive",
-  "line": 4281,
+  "line": 4294,
   "raises": [
    "400"
   ],
@@ -2528,8 +2682,9 @@
  "POST /default-replies/{cid}/clear-records": {
   "auth": true,
   "body_lines": 17,
+  "generic500_wrapped": true,
   "handler": "clear_default_reply_records",
-  "line": 7165,
+  "line": 7178,
   "raises": [
    "403",
    "500"
@@ -2543,8 +2698,9 @@
  "POST /delivery-rules": {
   "auth": true,
   "body_lines": 25,
+  "generic500_wrapped": true,
   "handler": "create_delivery_rule",
-  "line": 9376,
+  "line": 9389,
   "raises": [
    "404",
    "500"
@@ -2559,8 +2715,9 @@
  "POST /generate-captcha": {
   "auth": false,
   "body_lines": 39,
+  "generic500_wrapped": false,
   "handler": "generate_captcha",
-  "line": 1948,
+  "line": 1961,
   "raises": [],
   "request_model": "CaptchaRequest",
   "response_keys": [],
@@ -2569,8 +2726,9 @@
  "POST /item-publish": {
   "auth": true,
   "body_lines": 43,
+  "generic500_wrapped": false,
   "handler": "publish_item",
-  "line": 10363,
+  "line": 10376,
   "raises": [
    "400"
   ],
@@ -2584,8 +2742,9 @@
  "POST /items/get-all-from-account": {
   "auth": true,
   "body_lines": 44,
+  "generic500_wrapped": false,
   "handler": "get_all_items_from_account",
-  "line": 10947,
+  "line": 10960,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -2599,8 +2758,9 @@
  "POST /items/get-by-page": {
   "auth": true,
   "body_lines": 61,
+  "generic500_wrapped": false,
   "handler": "get_items_by_page",
-  "line": 10994,
+  "line": 11007,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -2615,8 +2775,9 @@
  "POST /items/search": {
   "auth": true,
   "body_lines": 47,
+  "generic500_wrapped": false,
   "handler": "search_items",
-  "line": 10215,
+  "line": 10228,
   "raises": [
    "500"
   ],
@@ -2636,8 +2797,9 @@
  "POST /items/search_multiple": {
   "auth": true,
   "body_lines": 46,
+  "generic500_wrapped": false,
   "handler": "search_multiple_pages",
-  "line": 10314,
+  "line": 10327,
   "raises": [
    "500"
   ],
@@ -2657,8 +2819,9 @@
  "POST /keywords-import/{cid}": {
   "auth": true,
   "body_lines": 88,
+  "generic500_wrapped": false,
   "handler": "import_keywords",
-  "line": 8728,
+  "line": 8741,
   "raises": [
    "400",
    "403",
@@ -2676,8 +2839,9 @@
  "POST /keywords-with-item-id/{cid}": {
   "auth": true,
   "body_lines": 82,
+  "generic500_wrapped": false,
   "handler": "update_keywords_with_item_id",
-  "line": 8515,
+  "line": 8528,
   "raises": [
    "400",
    "403",
@@ -2693,8 +2857,9 @@
  "POST /keywords/{cid}": {
   "auth": true,
   "body_lines": 19,
+  "generic500_wrapped": false,
   "handler": "update_keywords",
-  "line": 8493,
+  "line": 8506,
   "raises": [
    "403",
    "500"
@@ -2709,8 +2874,9 @@
  "POST /keywords/{cid}/image": {
   "auth": true,
   "body_lines": 77,
+  "generic500_wrapped": false,
   "handler": "add_image_keyword",
-  "line": 8819,
+  "line": 8832,
   "raises": [
    "400",
    "404",
@@ -2728,8 +2894,9 @@
  "POST /keywords/{cid}/image-batch": {
   "auth": true,
   "body_lines": 77,
+  "generic500_wrapped": false,
   "handler": "add_image_keyword_batch",
-  "line": 8899,
+  "line": 8912,
   "raises": [
    "400",
    "404",
@@ -2748,8 +2915,9 @@
  "POST /login": {
   "auth": false,
   "body_lines": 229,
+  "generic500_wrapped": false,
   "handler": "login",
-  "line": 1419,
+  "line": 1432,
   "raises": [],
   "request_model": "LoginRequest",
   "response_keys": [
@@ -2763,8 +2931,9 @@
  "POST /logout": {
   "auth": false,
   "body_lines": 4,
+  "generic500_wrapped": false,
   "handler": "logout",
-  "line": 1665,
+  "line": 1678,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -2775,8 +2944,9 @@
  "POST /logs/clear": {
   "auth": true,
   "body_lines": 10,
+  "generic500_wrapped": false,
   "handler": "clear_logs",
-  "line": 10932,
+  "line": 10945,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -2788,8 +2958,9 @@
  "POST /manual-cookie-import": {
   "auth": true,
   "body_lines": 56,
+  "generic500_wrapped": false,
   "handler": "manual_cookie_import",
-  "line": 5689,
+  "line": 5702,
   "raises": [],
   "request_model": "ManualCookieImportRequest",
   "response_keys": [
@@ -2813,8 +2984,9 @@
  "POST /message-notifications/{cid}": {
   "auth": true,
   "body_lines": 25,
+  "generic500_wrapped": true,
   "handler": "set_message_notification",
-  "line": 7309,
+  "line": 7322,
   "raises": [
    "400",
    "403",
@@ -2830,8 +3002,9 @@
  "POST /notification-channels": {
   "auth": true,
   "body_lines": 14,
+  "generic500_wrapped": false,
   "handler": "create_notification_channel",
-  "line": 7198,
+  "line": 7211,
   "raises": [
    "400"
   ],
@@ -2845,8 +3018,9 @@
  "POST /notification-templates/test": {
   "auth": true,
   "body_lines": 251,
+  "generic500_wrapped": true,
   "handler": "test_notification_template",
-  "line": 7393,
+  "line": 7406,
   "raises": [
    "400",
    "500"
@@ -2893,8 +3067,9 @@
  "POST /notification-templates/{template_type}/reset": {
   "auth": true,
   "body_lines": 18,
+  "generic500_wrapped": true,
   "handler": "reset_notification_template",
-  "line": 7706,
+  "line": 7719,
   "raises": [
    "400",
    "500"
@@ -2909,8 +3084,9 @@
  "POST /password-login": {
   "auth": true,
   "body_lines": 114,
+  "generic500_wrapped": false,
   "handler": "password_login",
-  "line": 5809,
+  "line": 5822,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -2939,8 +3115,9 @@
  "POST /password-login/cancel/{session_id}": {
   "auth": true,
   "body_lines": 48,
+  "generic500_wrapped": false,
   "handler": "cancel_password_login",
-  "line": 6014,
+  "line": 6027,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -2953,8 +3130,9 @@
  "POST /product-materials": {
   "auth": true,
   "body_lines": 14,
+  "generic500_wrapped": false,
   "handler": "create_product_material",
-  "line": 10081,
+  "line": 10094,
   "raises": [
    "500"
   ],
@@ -2969,8 +3147,9 @@
  "POST /product-publish": {
   "auth": true,
   "body_lines": 33,
+  "generic500_wrapped": false,
   "handler": "publish_product_json",
-  "line": 10175,
+  "line": 10188,
   "raises": [],
   "request_model": "ProductSinglePublishRequest",
   "response_keys": [
@@ -2992,8 +3171,9 @@
  "POST /qr-login-lite/generate": {
   "auth": true,
   "body_lines": 42,
+  "generic500_wrapped": false,
   "handler": "generate_qr_code_lite",
-  "line": 6470,
+  "line": 6483,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -3014,8 +3194,9 @@
  "POST /qr-login/generate": {
   "auth": true,
   "body_lines": 17,
+  "generic500_wrapped": false,
   "handler": "generate_qr_code",
-  "line": 6248,
+  "line": 6261,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -3027,8 +3208,9 @@
  "POST /qr-login/refresh-cookies": {
   "auth": true,
   "body_lines": 123,
+  "generic500_wrapped": false,
   "handler": "refresh_cookies_from_qr_login",
-  "line": 6839,
+  "line": 6852,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -3042,8 +3224,9 @@
  "POST /qr-login/reset-cooldown/{cookie_id}": {
   "auth": true,
   "body_lines": 39,
+  "generic500_wrapped": false,
   "handler": "reset_qr_cookie_refresh_cooldown",
-  "line": 6965,
+  "line": 6978,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -3057,8 +3240,9 @@
  "POST /scheduled-tasks": {
   "auth": true,
   "body_lines": 57,
+  "generic500_wrapped": false,
   "handler": "create_scheduled_task",
-  "line": 14772,
+  "line": 14785,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -3072,8 +3256,9 @@
  "POST /send-message": {
   "auth": false,
   "body_lines": 128,
+  "generic500_wrapped": false,
   "handler": "send_message_api",
-  "line": 2052,
+  "line": 2065,
   "raises": [],
   "request_model": "SendMessageRequest",
   "response_keys": [
@@ -3087,8 +3272,9 @@
  "POST /system/reload-cache": {
   "auth": true,
   "body_lines": 14,
+  "generic500_wrapped": true,
   "handler": "reload_cache",
-  "line": 9550,
+  "line": 9563,
   "raises": [
    "500"
   ],
@@ -3102,8 +3288,9 @@
  "POST /upload-image": {
   "auth": true,
   "body_lines": 35,
+  "generic500_wrapped": false,
   "handler": "upload_image",
-  "line": 8979,
+  "line": 8992,
   "raises": [
    "400",
    "500"
@@ -3118,8 +3305,9 @@
  "POST /verify-captcha": {
   "auth": false,
   "body_lines": 21,
+  "generic500_wrapped": false,
   "handler": "verify_captcha",
-  "line": 1991,
+  "line": 2004,
   "raises": [],
   "request_model": "VerifyCaptchaRequest",
   "response_keys": [],
@@ -3128,8 +3316,9 @@
  "PUT /admin/users/{user_id}/admin-status": {
   "auth": true,
   "body_lines": 36,
+  "generic500_wrapped": false,
   "handler": "update_user_admin_status",
-  "line": 11171,
+  "line": 11184,
   "raises": [
    "400",
    "404",
@@ -3147,8 +3336,9 @@
  "PUT /ai-reply-settings/{cookie_id}": {
   "auth": true,
   "body_lines": 35,
+  "generic500_wrapped": false,
   "handler": "update_ai_reply_settings",
-  "line": 10582,
+  "line": 10595,
   "raises": [
    "400",
    "403",
@@ -3163,8 +3353,9 @@
  "PUT /api/message-filters/{rule_id}": {
   "auth": true,
   "body_lines": 18,
+  "generic500_wrapped": false,
   "handler": "update_message_filter",
-  "line": 2235,
+  "line": 2248,
   "raises": [
    "400",
    "404",
@@ -3181,8 +3372,9 @@
  "PUT /cards/{card_id}": {
   "auth": true,
   "body_lines": 45,
+  "generic500_wrapped": true,
   "handler": "update_card",
-  "line": 9151,
+  "line": 9164,
   "raises": [
    "400",
    "404",
@@ -3197,8 +3389,9 @@
  "PUT /cards/{card_id}/image": {
   "auth": true,
   "body_lines": 73,
+  "generic500_wrapped": false,
   "handler": "update_card_with_image",
-  "line": 9199,
+  "line": 9212,
   "raises": [
    "400",
    "404",
@@ -3214,8 +3407,9 @@
  "PUT /cookies/{cid}": {
   "auth": true,
   "body_lines": 35,
+  "generic500_wrapped": false,
   "handler": "update_cookie",
-  "line": 4085,
+  "line": 4098,
   "raises": [
    "400",
    "403",
@@ -3230,8 +3424,9 @@
  "PUT /cookies/{cid}/auto-comment": {
   "auth": true,
   "body_lines": 27,
+  "generic500_wrapped": true,
   "handler": "update_auto_comment",
-  "line": 8100,
+  "line": 8113,
   "raises": [
    "403",
    "500"
@@ -3247,8 +3442,9 @@
  "PUT /cookies/{cid}/auto-confirm": {
   "auth": true,
   "body_lines": 31,
+  "generic500_wrapped": true,
   "handler": "update_auto_confirm",
-  "line": 7988,
+  "line": 8001,
   "raises": [
    "403",
    "500"
@@ -3264,8 +3460,9 @@
  "PUT /cookies/{cid}/auto-red-flower": {
   "auth": true,
   "body_lines": 23,
+  "generic500_wrapped": true,
   "handler": "update_auto_red_flower",
-  "line": 8050,
+  "line": 8063,
   "raises": [
    "403",
    "500"
@@ -3281,8 +3478,9 @@
  "PUT /cookies/{cid}/comment-templates/{template_id}": {
   "auth": true,
   "body_lines": 30,
+  "generic500_wrapped": true,
   "handler": "update_comment_template",
-  "line": 8215,
+  "line": 8228,
   "raises": [
    "403",
    "500"
@@ -3297,8 +3495,9 @@
  "PUT /cookies/{cid}/comment-templates/{template_id}/activate": {
   "auth": true,
   "body_lines": 25,
+  "generic500_wrapped": true,
   "handler": "activate_comment_template",
-  "line": 8276,
+  "line": 8289,
   "raises": [
    "403",
    "500"
@@ -3313,8 +3512,9 @@
  "PUT /cookies/{cid}/pause-duration": {
   "auth": true,
   "body_lines": 31,
+  "generic500_wrapped": true,
   "handler": "update_cookie_pause_duration",
-  "line": 8363,
+  "line": 8376,
   "raises": [
    "400",
    "403",
@@ -3330,8 +3530,9 @@
  "PUT /cookies/{cid}/remark": {
   "auth": true,
   "body_lines": 27,
+  "generic500_wrapped": true,
   "handler": "update_cookie_remark",
-  "line": 8304,
+  "line": 8317,
   "raises": [
    "403",
    "500"
@@ -3346,8 +3547,9 @@
  "PUT /cookies/{cid}/status": {
   "auth": true,
   "body_lines": 25,
+  "generic500_wrapped": false,
   "handler": "update_cookie_status",
-  "line": 7052,
+  "line": 7065,
   "raises": [
    "400",
    "403",
@@ -3364,8 +3566,9 @@
  "PUT /default-replies/{cid}": {
   "auth": true,
   "body_lines": 17,
+  "generic500_wrapped": true,
   "handler": "update_default_reply",
-  "line": 7105,
+  "line": 7118,
   "raises": [
    "403",
    "500"
@@ -3381,8 +3584,9 @@
  "PUT /delivery-rules/{rule_id}": {
   "auth": true,
   "body_lines": 29,
+  "generic500_wrapped": true,
   "handler": "update_delivery_rule",
-  "line": 9419,
+  "line": 9432,
   "raises": [
    "404",
    "500"
@@ -3396,8 +3600,9 @@
  "PUT /item-reply/{cookie_id}/{item_id}": {
   "auth": true,
   "body_lines": 30,
+  "generic500_wrapped": true,
   "handler": "update_item_reply",
-  "line": 11514,
+  "line": 11527,
   "raises": [
    "400",
    "403",
@@ -3412,8 +3617,9 @@
  "PUT /items/{cookie_id}/{item_id}": {
   "auth": true,
   "body_lines": 25,
+  "generic500_wrapped": true,
   "handler": "update_item_detail",
-  "line": 10455,
+  "line": 10468,
   "raises": [
    "400",
    "403",
@@ -3428,8 +3634,9 @@
  "PUT /items/{cookie_id}/{item_id}/multi-quantity-delivery": {
   "auth": true,
   "body_lines": 16,
+  "generic500_wrapped": true,
   "handler": "update_item_multi_quantity_delivery",
-  "line": 11981,
+  "line": 11994,
   "raises": [
    "404",
    "500"
@@ -3443,8 +3650,9 @@
  "PUT /items/{cookie_id}/{item_id}/multi-spec": {
   "auth": true,
   "body_lines": 16,
+  "generic500_wrapped": true,
   "handler": "update_item_multi_spec",
-  "line": 11961,
+  "line": 11974,
   "raises": [
    "404",
    "500"
@@ -3458,8 +3666,9 @@
  "PUT /login-captcha-settings": {
   "auth": true,
   "body_lines": 24,
+  "generic500_wrapped": false,
   "handler": "update_login_captcha_settings",
-  "line": 7877,
+  "line": 7890,
   "raises": [
    "500"
   ],
@@ -3474,8 +3683,9 @@
  "PUT /login-info-settings": {
   "auth": true,
   "body_lines": 24,
+  "generic500_wrapped": false,
   "handler": "update_login_info_settings",
-  "line": 7830,
+  "line": 7843,
   "raises": [
    "500"
   ],
@@ -3490,8 +3700,9 @@
  "PUT /notification-channels/{channel_id}": {
   "auth": true,
   "body_lines": 20,
+  "generic500_wrapped": false,
   "handler": "update_notification_channel",
-  "line": 7231,
+  "line": 7244,
   "raises": [
    "400",
    "404"
@@ -3505,8 +3716,9 @@
  "PUT /notification-templates/{template_type}": {
   "auth": true,
   "body_lines": 27,
+  "generic500_wrapped": true,
   "handler": "update_notification_template",
-  "line": 7676,
+  "line": 7689,
   "raises": [
    "400",
    "500"
@@ -3520,8 +3732,9 @@
  "PUT /product-materials/{material_id}": {
   "auth": true,
   "body_lines": 27,
+  "generic500_wrapped": false,
   "handler": "update_product_material",
-  "line": 10109,
+  "line": 10122,
   "raises": [
    "400",
    "404",
@@ -3538,8 +3751,9 @@
  "PUT /scheduled-tasks/{task_id}": {
   "auth": true,
   "body_lines": 59,
+  "generic500_wrapped": false,
   "handler": "update_scheduled_task",
-  "line": 14843,
+  "line": 14856,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -3552,8 +3766,9 @@
  "PUT /system-settings/{key}": {
   "auth": true,
   "body_lines": 22,
+  "generic500_wrapped": true,
   "handler": "update_system_setting",
-  "line": 7765,
+  "line": 7778,
   "raises": [
    "400",
    "403",
@@ -3568,8 +3783,9 @@
  "PUT /user-settings/{key}": {
   "auth": true,
   "body_lines": 20,
+  "generic500_wrapped": false,
   "handler": "update_user_setting",
-  "line": 11071,
+  "line": 11084,
   "raises": [
    "400",
    "500"

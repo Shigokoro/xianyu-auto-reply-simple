@@ -102,7 +102,12 @@ def main():
     src = io.open(SERVER, encoding="utf-8", newline="").read()
     lines = src.split("\n")
     def key_of(f):
-        return "%s@%d" % (f.name, f.lineno)
+        """用「方法 + 路径」做身份：减行会让行号漂移，行号不能当 key。"""
+        for d in f.decorator_list:
+            if isinstance(d, ast.Call) and getattr(d.func, "attr", "") in METHODS:
+                path = d.args[0].value if d.args and isinstance(d.args[0], ast.Constant) else "?"
+                return "%s %s" % (d.func.attr.upper(), path)
+        return f.name
 
     before = {key_of(f): flattened_types(f.body) for f in route_nodes(ast.parse(src))}
 

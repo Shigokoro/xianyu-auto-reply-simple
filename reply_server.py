@@ -7095,103 +7095,75 @@ def update_cookie_status(cid: str, status_data: CookieStatusIn, current_user: Di
 def get_default_reply(cid: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取指定账号的默认回复设置"""
     from db_manager import db_manager
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限访问该Cookie")
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限访问该Cookie")
 
-        result = db_manager.get_default_reply(cid)
-        if result is None:
-            # 如果没有设置，返回默认值
-            return {'enabled': False, 'reply_content': '', 'reply_once': False}
-        return result
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    result = db_manager.get_default_reply(cid)
+    if result is None:
+        # 如果没有设置，返回默认值
+        return {'enabled': False, 'reply_content': '', 'reply_once': False}
+    return result
 
 
 @app.put('/default-replies/{cid}')
 def update_default_reply(cid: str, reply_data: DefaultReplyIn, current_user: Dict[str, Any] = Depends(get_current_user)):
     """更新指定账号的默认回复设置"""
     from db_manager import db_manager
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限操作该Cookie")
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
-        db_manager.save_default_reply(cid, reply_data.enabled, reply_data.reply_content, reply_data.reply_once)
-        return {'msg': 'default reply updated', 'enabled': reply_data.enabled, 'reply_once': reply_data.reply_once}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    db_manager.save_default_reply(cid, reply_data.enabled, reply_data.reply_content, reply_data.reply_once)
+    return {'msg': 'default reply updated', 'enabled': reply_data.enabled, 'reply_once': reply_data.reply_once}
 
 
 @app.get('/default-replies')
 def get_all_default_replies(current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取当前用户所有账号的默认回复设置"""
     from db_manager import db_manager
-    try:
-        # 只返回当前用户的默认回复设置
-        user_id = current_user['user_id']
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        all_replies = db_manager.get_all_default_replies()
-        # 过滤只属于当前用户的回复设置
-        user_replies = {cid: reply for cid, reply in all_replies.items() if cid in user_cookies}
-        return user_replies
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    all_replies = db_manager.get_all_default_replies()
+    # 过滤只属于当前用户的回复设置
+    user_replies = {cid: reply for cid, reply in all_replies.items() if cid in user_cookies}
+    return user_replies
 
 
 @app.delete('/default-replies/{cid}')
 def delete_default_reply(cid: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """删除指定账号的默认回复设置"""
     from db_manager import db_manager
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限操作该Cookie")
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
-        success = db_manager.delete_default_reply(cid)
-        if success:
-            return {'msg': 'default reply deleted'}
-        else:
-            raise HTTPException(status_code=400, detail='删除失败')
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    success = db_manager.delete_default_reply(cid)
+    if success:
+        return {'msg': 'default reply deleted'}
+    else:
+        raise HTTPException(status_code=400, detail='删除失败')
 
 
 @app.post('/default-replies/{cid}/clear-records')
 def clear_default_reply_records(cid: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """清空指定账号的默认回复记录"""
     from db_manager import db_manager
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限操作该Cookie")
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
-        db_manager.clear_default_reply_records(cid)
-        return {'msg': 'default reply records cleared'}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    db_manager.clear_default_reply_records(cid)
+    return {'msg': 'default reply records cleared'}
 
 
 # ------------------------- 通知渠道管理接口 -------------------------
@@ -7200,11 +7172,8 @@ def clear_default_reply_records(cid: str, current_user: Dict[str, Any] = Depends
 def get_notification_channels(current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取所有通知渠道"""
     from db_manager import db_manager
-    try:
-        user_id = current_user['user_id']
-        return db_manager.get_notification_channels(user_id)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    user_id = current_user['user_id']
+    return db_manager.get_notification_channels(user_id)
 
 
 @app.post('/notification-channels')
@@ -7228,16 +7197,11 @@ def create_notification_channel(channel_data: NotificationChannelIn, current_use
 def get_notification_channel(channel_id: int, current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取指定通知渠道"""
     from db_manager import db_manager
-    try:
-        user_id = current_user['user_id']
-        channel = db_manager.get_notification_channel(channel_id, user_id=user_id)
-        if not channel:
-            raise HTTPException(status_code=404, detail='通知渠道不存在')
-        return channel
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    user_id = current_user['user_id']
+    channel = db_manager.get_notification_channel(channel_id, user_id=user_id)
+    if not channel:
+        raise HTTPException(status_code=404, detail='通知渠道不存在')
+    return channel
 
 
 @app.put('/notification-channels/{channel_id}')
@@ -7267,17 +7231,12 @@ def update_notification_channel(channel_id: int, channel_data: NotificationChann
 def delete_notification_channel(channel_id: int, current_user: Dict[str, Any] = Depends(get_current_user)):
     """删除通知渠道"""
     from db_manager import db_manager
-    try:
-        user_id = current_user['user_id']
-        success = db_manager.delete_notification_channel(channel_id, user_id=user_id)
-        if success:
-            return {'msg': 'notification channel deleted'}
-        else:
-            raise HTTPException(status_code=404, detail='通知渠道不存在')
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    user_id = current_user['user_id']
+    success = db_manager.delete_notification_channel(channel_id, user_id=user_id)
+    if success:
+        return {'msg': 'notification channel deleted'}
+    else:
+        raise HTTPException(status_code=404, detail='通知渠道不存在')
 
 
 # ------------------------- 消息通知配置接口 -------------------------
@@ -7286,102 +7245,76 @@ def delete_notification_channel(channel_id: int, current_user: Dict[str, Any] = 
 def get_all_message_notifications(current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取当前用户所有账号的消息通知配置"""
     from db_manager import db_manager
-    try:
-        # 只返回当前用户的消息通知配置
-        user_id = current_user['user_id']
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        all_notifications = db_manager.get_all_message_notifications()
-        # 过滤只属于当前用户的通知配置
-        user_notifications = {cid: notifications for cid, notifications in all_notifications.items() if cid in user_cookies}
-        return user_notifications
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    all_notifications = db_manager.get_all_message_notifications()
+    # 过滤只属于当前用户的通知配置
+    user_notifications = {cid: notifications for cid, notifications in all_notifications.items() if cid in user_cookies}
+    return user_notifications
 
 
 @app.get('/message-notifications/{cid}')
 def get_account_notifications(cid: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取指定账号的消息通知配置"""
     from db_manager import db_manager
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限访问该Cookie")
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限访问该Cookie")
 
-        return db_manager.get_account_notifications(cid)
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    return db_manager.get_account_notifications(cid)
 
 
 @app.post('/message-notifications/{cid}')
 def set_message_notification(cid: str, notification_data: MessageNotificationIn, current_user: Dict[str, Any] = Depends(get_current_user)):
     """设置账号的消息通知"""
     from db_manager import db_manager
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限操作该Cookie")
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
-        # 检查通知渠道是否存在
-        channel = db_manager.get_notification_channel(notification_data.channel_id, user_id=user_id)
-        if not channel:
-            raise HTTPException(status_code=404, detail='通知渠道不存在')
+    # 检查通知渠道是否存在
+    channel = db_manager.get_notification_channel(notification_data.channel_id, user_id=user_id)
+    if not channel:
+        raise HTTPException(status_code=404, detail='通知渠道不存在')
 
-        success = db_manager.set_message_notification(cid, notification_data.channel_id, notification_data.enabled)
-        if success:
-            return {'msg': 'message notification set'}
-        else:
-            raise HTTPException(status_code=400, detail='设置失败')
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    success = db_manager.set_message_notification(cid, notification_data.channel_id, notification_data.enabled)
+    if success:
+        return {'msg': 'message notification set'}
+    else:
+        raise HTTPException(status_code=400, detail='设置失败')
 
 
 @app.delete('/message-notifications/account/{cid}')
 def delete_account_notifications(cid: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """删除账号的所有消息通知配置"""
     from db_manager import db_manager
-    try:
-        user_id = current_user['user_id']
-        user_cookies = db_manager.get_all_cookies(user_id)
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限操作该Cookie")
+    user_id = current_user['user_id']
+    user_cookies = db_manager.get_all_cookies(user_id)
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
-        success = db_manager.delete_account_notifications(cid, user_id=user_id)
-        if success:
-            return {'msg': 'account notifications deleted'}
-        else:
-            raise HTTPException(status_code=404, detail='账号通知配置不存在')
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    success = db_manager.delete_account_notifications(cid, user_id=user_id)
+    if success:
+        return {'msg': 'account notifications deleted'}
+    else:
+        raise HTTPException(status_code=404, detail='账号通知配置不存在')
 
 
 @app.delete('/message-notifications/{notification_id}')
 def delete_message_notification(notification_id: int, current_user: Dict[str, Any] = Depends(get_current_user)):
     """删除消息通知配置"""
     from db_manager import db_manager
-    try:
-        user_id = current_user['user_id']
-        success = db_manager.delete_message_notification(notification_id, user_id=user_id)
-        if success:
-            return {'msg': 'message notification deleted'}
-        else:
-            raise HTTPException(status_code=404, detail='通知配置不存在')
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    user_id = current_user['user_id']
+    success = db_manager.delete_message_notification(notification_id, user_id=user_id)
+    if success:
+        return {'msg': 'message notification deleted'}
+    else:
+        raise HTTPException(status_code=404, detail='通知配置不存在')
 
 
 # ------------------------- 通知模板接口 -------------------------
@@ -7390,11 +7323,8 @@ def delete_message_notification(notification_id: int, current_user: Dict[str, An
 def get_notification_templates(current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取所有通知模板"""
     from db_manager import db_manager
-    try:
-        templates = db_manager.get_all_notification_templates()
-        return {'templates': templates}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    templates = db_manager.get_all_notification_templates()
+    return {'templates': templates}
 
 
 class TestNotificationIn(BaseModel):
@@ -7409,276 +7339,265 @@ async def test_notification_template(data: TestNotificationIn, current_user: Dic
     import aiohttp
     from db_manager import db_manager
 
-    try:
-        if data.template_type not in SUPPORTED_NOTIFICATION_TEMPLATE_TYPES:
-            raise HTTPException(status_code=400, detail='无效的模板类型')
+    if data.template_type not in SUPPORTED_NOTIFICATION_TEMPLATE_TYPES:
+        raise HTTPException(status_code=400, detail='无效的模板类型')
 
-        # 获取所有已启用的通知渠道
-        channels = db_manager.get_notification_channels(current_user['user_id'])
-        logger.info(f"获取到的通知渠道: {channels}")
-        enabled_channels = [c for c in channels if c.get('enabled', False)]
-        logger.info(f"已启用的通知渠道: {enabled_channels}")
+    # 获取所有已启用的通知渠道
+    channels = db_manager.get_notification_channels(current_user['user_id'])
+    logger.info(f"获取到的通知渠道: {channels}")
+    enabled_channels = [c for c in channels if c.get('enabled', False)]
+    logger.info(f"已启用的通知渠道: {enabled_channels}")
 
-        if not enabled_channels:
-            raise HTTPException(status_code=400, detail='没有已启用的通知渠道，请先在「通知渠道」页面配置')
+    if not enabled_channels:
+        raise HTTPException(status_code=400, detail='没有已启用的通知渠道，请先在「通知渠道」页面配置')
 
-        # 准备测试数据
-        test_data = {
-            'message': {
-                'account_id': '测试账号',
-                'buyer_name': '测试买家',
-                'buyer_id': '123456789',
-                'item_id': '987654321',
-                'chat_id': 'test_chat_001',
-                'message': '这是一条测试消息',
-                'time': time_module.strftime('%Y-%m-%d %H:%M:%S')
-            },
-            'token_refresh': {
-                'account_id': '测试账号',
-                'time': time_module.strftime('%Y-%m-%d %H:%M:%S'),
-                'error_message': '这是一条测试异常信息',
-                'verification_url': 'https://example.com/verify'
-            },
-            'delivery': {
-                'account_id': '测试账号',
-                'buyer_name': '测试买家',
-                'buyer_id': '234567890',
-                'item_id': '876543210',
-                'chat_id': 'test_chat_002',
-                'result': '测试发货成功',
-                'time': time_module.strftime('%Y-%m-%d %H:%M:%S')
-            },
-            'slider_success': {
-                'account_id': '测试账号',
-                'time': time_module.strftime('%Y-%m-%d %H:%M:%S'),
-                'status_text': 'cookies已自动更新到数据库'
-            },
-            'face_verify': {
-                'account_id': '测试账号',
-                'time': time_module.strftime('%Y-%m-%d %H:%M:%S'),
-                'verification_action': '请点击验证链接完成验证:',
-                'verification_url': 'https://passport.goofish.com/mini_login.htm?example=test',
-                'verification_type': '身份验证'
-            },
-            'password_login_success': {
-                'account_id': '测试账号',
-                'time': time_module.strftime('%Y-%m-%d %H:%M:%S'),
-                'cookie_count': '30'
-            },
-            'cookie_refresh_success': {
-                'account_id': '测试账号',
-                'time': time_module.strftime('%Y-%m-%d %H:%M:%S'),
-                'cookie_count': '30'
-            },
-            'account_paused': {
-                'account_id': '测试账号',
-                'status_note': '待二维码验证',
-                'pause_reason': '二维码验证',
-                'time': time_module.strftime('%Y-%m-%d %H:%M:%S'),
-                'error_message': '检测到需要人工完成的二维码验证',
-                'verification_url': 'https://passport.goofish.com/mini_login.htm?example=test',
-                'action_hint': '请先完成验证，再恢复账号运行。'
-            }
+    # 准备测试数据
+    test_data = {
+        'message': {
+            'account_id': '测试账号',
+            'buyer_name': '测试买家',
+            'buyer_id': '123456789',
+            'item_id': '987654321',
+            'chat_id': 'test_chat_001',
+            'message': '这是一条测试消息',
+            'time': time_module.strftime('%Y-%m-%d %H:%M:%S')
+        },
+        'token_refresh': {
+            'account_id': '测试账号',
+            'time': time_module.strftime('%Y-%m-%d %H:%M:%S'),
+            'error_message': '这是一条测试异常信息',
+            'verification_url': 'https://example.com/verify'
+        },
+        'delivery': {
+            'account_id': '测试账号',
+            'buyer_name': '测试买家',
+            'buyer_id': '234567890',
+            'item_id': '876543210',
+            'chat_id': 'test_chat_002',
+            'result': '测试发货成功',
+            'time': time_module.strftime('%Y-%m-%d %H:%M:%S')
+        },
+        'slider_success': {
+            'account_id': '测试账号',
+            'time': time_module.strftime('%Y-%m-%d %H:%M:%S'),
+            'status_text': 'cookies已自动更新到数据库'
+        },
+        'face_verify': {
+            'account_id': '测试账号',
+            'time': time_module.strftime('%Y-%m-%d %H:%M:%S'),
+            'verification_action': '请点击验证链接完成验证:',
+            'verification_url': 'https://passport.goofish.com/mini_login.htm?example=test',
+            'verification_type': '身份验证'
+        },
+        'password_login_success': {
+            'account_id': '测试账号',
+            'time': time_module.strftime('%Y-%m-%d %H:%M:%S'),
+            'cookie_count': '30'
+        },
+        'cookie_refresh_success': {
+            'account_id': '测试账号',
+            'time': time_module.strftime('%Y-%m-%d %H:%M:%S'),
+            'cookie_count': '30'
+        },
+        'account_paused': {
+            'account_id': '测试账号',
+            'status_note': '待二维码验证',
+            'pause_reason': '二维码验证',
+            'time': time_module.strftime('%Y-%m-%d %H:%M:%S'),
+            'error_message': '检测到需要人工完成的二维码验证',
+            'verification_url': 'https://passport.goofish.com/mini_login.htm?example=test',
+            'action_hint': '请先完成验证，再恢复账号运行。'
         }
+    }
 
-        # 格式化模板
-        template = data.template
-        for key, value in test_data.get(data.template_type, {}).items():
-            template = template.replace(f'{{{key}}}', str(value))
+    # 格式化模板
+    template = data.template
+    for key, value in test_data.get(data.template_type, {}).items():
+        template = template.replace(f'{{{key}}}', str(value))
 
-        # 发送测试通知到所有已启用的渠道
-        success_channels = []
-        failed_channels = []
+    # 发送测试通知到所有已启用的渠道
+    success_channels = []
+    failed_channels = []
 
-        for channel in enabled_channels:
-            channel_type = channel.get('type', '')
-            channel_name = channel.get('name', channel_type)
-            config_str = channel.get('config', '{}')
-            logger.info(f"处理通知渠道: name={channel_name}, type={channel_type}, config={config_str}")
+    for channel in enabled_channels:
+        channel_type = channel.get('type', '')
+        channel_name = channel.get('name', channel_type)
+        config_str = channel.get('config', '{}')
+        logger.info(f"处理通知渠道: name={channel_name}, type={channel_type}, config={config_str}")
 
-            try:
-                import json
-                config_data = json.loads(config_str) if isinstance(config_str, str) else config_str
-                logger.info(f"解析后的配置: {config_data}")
+        try:
+            import json
+            config_data = json.loads(config_str) if isinstance(config_str, str) else config_str
+            logger.info(f"解析后的配置: {config_data}")
 
-                # 根据渠道类型发送通知
-                if channel_type == 'feishu' or channel_type == 'lark':
-                    webhook_url = config_data.get('webhook_url', '')
-                    secret = config_data.get('secret', '')
-                    logger.info(f"飞书渠道配置: webhook_url={webhook_url}, has_secret={bool(secret)}")
-                    if webhook_url:
-                        import hmac
-                        import hashlib
-                        import base64
+            # 根据渠道类型发送通知
+            if channel_type == 'feishu' or channel_type == 'lark':
+                webhook_url = config_data.get('webhook_url', '')
+                secret = config_data.get('secret', '')
+                logger.info(f"飞书渠道配置: webhook_url={webhook_url}, has_secret={bool(secret)}")
+                if webhook_url:
+                    import hmac
+                    import hashlib
+                    import base64
 
-                        # 生成签名（按照实际发送逻辑）
-                        timestamp = str(int(time_module.time()))
-                        sign = ""
+                    # 生成签名（按照实际发送逻辑）
+                    timestamp = str(int(time_module.time()))
+                    sign = ""
 
-                        if secret:
-                            string_to_sign = f'{timestamp}\n{secret}'
-                            hmac_code = hmac.new(
-                                string_to_sign.encode('utf-8'),
-                                ''.encode('utf-8'),
-                                digestmod=hashlib.sha256
-                            ).digest()
-                            sign = base64.b64encode(hmac_code).decode('utf-8')
-                            logger.info(f"飞书签名: timestamp={timestamp}")
+                    if secret:
+                        string_to_sign = f'{timestamp}\n{secret}'
+                        hmac_code = hmac.new(
+                            string_to_sign.encode('utf-8'),
+                            ''.encode('utf-8'),
+                            digestmod=hashlib.sha256
+                        ).digest()
+                        sign = base64.b64encode(hmac_code).decode('utf-8')
+                        logger.info(f"飞书签名: timestamp={timestamp}")
 
-                        # 构建请求数据
-                        payload = {
-                            "msg_type": "text",
-                            "content": {
-                                "text": f"【测试通知】\n\n{template}"
-                            },
-                            "timestamp": timestamp
-                        }
-
-                        if sign:
-                            payload["sign"] = sign
-
-                        logger.info(f"发送飞书通知: {payload}")
-                        timeout = aiohttp.ClientTimeout(total=10)
-                        async with aiohttp.ClientSession(timeout=timeout) as session:
-                            async with session.post(webhook_url, json=payload) as resp:
-                                resp_text = await resp.text()
-                                logger.info(f"飞书响应: status={resp.status}, body={resp_text}")
-                                if resp.status == 200:
-                                    try:
-                                        resp_json = json.loads(resp_text)
-                                        if resp_json.get('code', 0) == 0:
-                                            success_channels.append(channel_name)
-                                        else:
-                                            failed_channels.append(f"{channel_name} ({resp_json.get('msg', resp_text[:50])})")
-                                    except:
-                                        success_channels.append(channel_name)
-                                else:
-                                    failed_channels.append(f"{channel_name} (HTTP {resp.status}: {resp_text[:50]})")
-                    else:
-                        failed_channels.append(f"{channel_name} (未配置webhook_url)")
-
-                elif channel_type == 'dingtalk' or channel_type == 'ding_talk':
-                    webhook_url = config_data.get('webhook_url', '')
-                    if webhook_url:
-                        payload = {
-                            "msgtype": "text",
-                            "text": {
-                                "content": f"【测试通知】\n\n{template}"
-                            }
-                        }
-                        timeout = aiohttp.ClientTimeout(total=10)
-                        async with aiohttp.ClientSession(timeout=timeout) as session:
-                            async with session.post(webhook_url, json=payload) as resp:
-                                resp_text = await resp.text()
-                                logger.info(f"钉钉响应: status={resp.status}, body={resp_text}")
-                                if resp.status == 200:
-                                    success_channels.append(channel_name)
-                                else:
-                                    failed_channels.append(f"{channel_name} (HTTP {resp.status})")
-
-                elif channel_type == 'bark':
-                    server_url = config_data.get('server_url', 'https://api.day.app')
-                    device_key = config_data.get('device_key', '')
-                    if device_key:
-                        import urllib.parse
-                        encoded_template = urllib.parse.quote(template)
-                        url = f"{server_url}/{device_key}/测试通知/{encoded_template}"
-                        timeout = aiohttp.ClientTimeout(total=10)
-                        async with aiohttp.ClientSession(timeout=timeout) as session:
-                            async with session.get(url) as resp:
-                                if resp.status == 200:
-                                    success_channels.append(channel_name)
-                                else:
-                                    failed_channels.append(f"{channel_name} (HTTP {resp.status})")
-
-                elif channel_type == 'telegram':
-                    bot_token = config_data.get('bot_token', '')
-                    chat_id = config_data.get('chat_id', '')
-                    if bot_token and chat_id:
-                        url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
-                        payload = {
-                            "chat_id": chat_id,
+                    # 构建请求数据
+                    payload = {
+                        "msg_type": "text",
+                        "content": {
                             "text": f"【测试通知】\n\n{template}"
-                        }
-                        timeout = aiohttp.ClientTimeout(total=10)
-                        async with aiohttp.ClientSession(timeout=timeout) as session:
-                            async with session.post(url, json=payload) as resp:
-                                if resp.status == 200:
+                        },
+                        "timestamp": timestamp
+                    }
+
+                    if sign:
+                        payload["sign"] = sign
+
+                    logger.info(f"发送飞书通知: {payload}")
+                    timeout = aiohttp.ClientTimeout(total=10)
+                    async with aiohttp.ClientSession(timeout=timeout) as session:
+                        async with session.post(webhook_url, json=payload) as resp:
+                            resp_text = await resp.text()
+                            logger.info(f"飞书响应: status={resp.status}, body={resp_text}")
+                            if resp.status == 200:
+                                try:
+                                    resp_json = json.loads(resp_text)
+                                    if resp_json.get('code', 0) == 0:
+                                        success_channels.append(channel_name)
+                                    else:
+                                        failed_channels.append(f"{channel_name} ({resp_json.get('msg', resp_text[:50])})")
+                                except:
                                     success_channels.append(channel_name)
-                                else:
-                                    failed_channels.append(f"{channel_name} (HTTP {resp.status})")
-
-                elif channel_type == 'webhook':
-                    webhook_url = config_data.get('webhook_url', '')
-                    if webhook_url:
-                        payload = {
-                            "title": "测试通知",
-                            "content": template,
-                            "type": data.template_type
-                        }
-                        timeout = aiohttp.ClientTimeout(total=10)
-                        async with aiohttp.ClientSession(timeout=timeout) as session:
-                            async with session.post(webhook_url, json=payload) as resp:
-                                if resp.status == 200:
-                                    success_channels.append(channel_name)
-                                else:
-                                    failed_channels.append(f"{channel_name} (HTTP {resp.status})")
-
-                elif channel_type == 'email':
-                    failed_channels.append(f"{channel_name} (邮件测试暂不支持)")
-
+                            else:
+                                failed_channels.append(f"{channel_name} (HTTP {resp.status}: {resp_text[:50]})")
                 else:
-                    failed_channels.append(f"{channel_name} (不支持的渠道类型)")
+                    failed_channels.append(f"{channel_name} (未配置webhook_url)")
 
-            except Exception as e:
-                logger.error(f"渠道 {channel_name} 发送失败: {e}")
-                import traceback
-                logger.error(traceback.format_exc())
-                failed_channels.append(f"{channel_name} ({str(e)})")
+            elif channel_type == 'dingtalk' or channel_type == 'ding_talk':
+                webhook_url = config_data.get('webhook_url', '')
+                if webhook_url:
+                    payload = {
+                        "msgtype": "text",
+                        "text": {
+                            "content": f"【测试通知】\n\n{template}"
+                        }
+                    }
+                    timeout = aiohttp.ClientTimeout(total=10)
+                    async with aiohttp.ClientSession(timeout=timeout) as session:
+                        async with session.post(webhook_url, json=payload) as resp:
+                            resp_text = await resp.text()
+                            logger.info(f"钉钉响应: status={resp.status}, body={resp_text}")
+                            if resp.status == 200:
+                                success_channels.append(channel_name)
+                            else:
+                                failed_channels.append(f"{channel_name} (HTTP {resp.status})")
 
-        # 返回结果
-        if success_channels:
-            return {
-                'success': True,
-                'message': f'测试通知发送成功: {", ".join(success_channels)}',
-                'success_channels': success_channels,
-                'failed_channels': failed_channels
-            }
-        else:
-            raise HTTPException(
-                status_code=400,
-                detail=f'所有渠道发送失败: {", ".join(failed_channels)}'
-            )
+            elif channel_type == 'bark':
+                server_url = config_data.get('server_url', 'https://api.day.app')
+                device_key = config_data.get('device_key', '')
+                if device_key:
+                    import urllib.parse
+                    encoded_template = urllib.parse.quote(template)
+                    url = f"{server_url}/{device_key}/测试通知/{encoded_template}"
+                    timeout = aiohttp.ClientTimeout(total=10)
+                    async with aiohttp.ClientSession(timeout=timeout) as session:
+                        async with session.get(url) as resp:
+                            if resp.status == 200:
+                                success_channels.append(channel_name)
+                            else:
+                                failed_channels.append(f"{channel_name} (HTTP {resp.status})")
 
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+            elif channel_type == 'telegram':
+                bot_token = config_data.get('bot_token', '')
+                chat_id = config_data.get('chat_id', '')
+                if bot_token and chat_id:
+                    url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+                    payload = {
+                        "chat_id": chat_id,
+                        "text": f"【测试通知】\n\n{template}"
+                    }
+                    timeout = aiohttp.ClientTimeout(total=10)
+                    async with aiohttp.ClientSession(timeout=timeout) as session:
+                        async with session.post(url, json=payload) as resp:
+                            if resp.status == 200:
+                                success_channels.append(channel_name)
+                            else:
+                                failed_channels.append(f"{channel_name} (HTTP {resp.status})")
+
+            elif channel_type == 'webhook':
+                webhook_url = config_data.get('webhook_url', '')
+                if webhook_url:
+                    payload = {
+                        "title": "测试通知",
+                        "content": template,
+                        "type": data.template_type
+                    }
+                    timeout = aiohttp.ClientTimeout(total=10)
+                    async with aiohttp.ClientSession(timeout=timeout) as session:
+                        async with session.post(webhook_url, json=payload) as resp:
+                            if resp.status == 200:
+                                success_channels.append(channel_name)
+                            else:
+                                failed_channels.append(f"{channel_name} (HTTP {resp.status})")
+
+            elif channel_type == 'email':
+                failed_channels.append(f"{channel_name} (邮件测试暂不支持)")
+
+            else:
+                failed_channels.append(f"{channel_name} (不支持的渠道类型)")
+
+        except Exception as e:
+            logger.error(f"渠道 {channel_name} 发送失败: {e}")
+            import traceback
+            logger.error(traceback.format_exc())
+            failed_channels.append(f"{channel_name} ({str(e)})")
+
+    # 返回结果
+    if success_channels:
+        return {
+            'success': True,
+            'message': f'测试通知发送成功: {", ".join(success_channels)}',
+            'success_channels': success_channels,
+            'failed_channels': failed_channels
+        }
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail=f'所有渠道发送失败: {", ".join(failed_channels)}'
+        )
 
 
 @app.get('/notification-templates/{template_type}')
 def get_notification_template(template_type: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取指定类型的通知模板"""
     from db_manager import db_manager
-    try:
-        if template_type not in SUPPORTED_NOTIFICATION_TEMPLATE_TYPES:
-            raise HTTPException(status_code=400, detail='无效的模板类型')
+    if template_type not in SUPPORTED_NOTIFICATION_TEMPLATE_TYPES:
+        raise HTTPException(status_code=400, detail='无效的模板类型')
 
-        template = db_manager.get_notification_template(template_type)
-        if template:
-            return template
-        else:
-            # 返回默认模板
-            default_template = db_manager.get_default_notification_template(template_type)
-            return {
-                'type': template_type,
-                'template': default_template,
-                'is_default': True
-            }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    template = db_manager.get_notification_template(template_type)
+    if template:
+        return template
+    else:
+        # 返回默认模板
+        default_template = db_manager.get_default_notification_template(template_type)
+        return {
+            'type': template_type,
+            'template': default_template,
+            'is_default': True
+        }
 
 
 class NotificationTemplateIn(BaseModel):
@@ -7689,70 +7608,55 @@ class NotificationTemplateIn(BaseModel):
 def update_notification_template(template_type: str, data: NotificationTemplateIn, current_user: Dict[str, Any] = Depends(get_current_user)):
     """更新通知模板"""
     from db_manager import db_manager
-    try:
-        if template_type not in SUPPORTED_NOTIFICATION_TEMPLATE_TYPES:
-            raise HTTPException(status_code=400, detail='无效的模板类型')
+    if template_type not in SUPPORTED_NOTIFICATION_TEMPLATE_TYPES:
+        raise HTTPException(status_code=400, detail='无效的模板类型')
 
-        # 如果模板不存在，先插入默认值
-        existing = db_manager.get_notification_template(template_type)
-        if not existing:
-            cursor = db_manager.conn.cursor()
-            default_template = db_manager.get_default_notification_template(template_type)
-            cursor.execute(
-                'INSERT INTO notification_templates (type, template) VALUES (?, ?)',
-                (template_type, default_template)
-            )
-            db_manager.conn.commit()
+    # 如果模板不存在，先插入默认值
+    existing = db_manager.get_notification_template(template_type)
+    if not existing:
+        cursor = db_manager.conn.cursor()
+        default_template = db_manager.get_default_notification_template(template_type)
+        cursor.execute(
+            'INSERT INTO notification_templates (type, template) VALUES (?, ?)',
+            (template_type, default_template)
+        )
+        db_manager.conn.commit()
 
-        success = db_manager.update_notification_template(template_type, data.template)
-        if success:
-            return {'msg': 'notification template updated'}
-        else:
-            raise HTTPException(status_code=400, detail='更新失败')
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    success = db_manager.update_notification_template(template_type, data.template)
+    if success:
+        return {'msg': 'notification template updated'}
+    else:
+        raise HTTPException(status_code=400, detail='更新失败')
 
 
 @app.post('/notification-templates/{template_type}/reset')
 def reset_notification_template(template_type: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """重置通知模板为默认值"""
     from db_manager import db_manager
-    try:
-        if template_type not in SUPPORTED_NOTIFICATION_TEMPLATE_TYPES:
-            raise HTTPException(status_code=400, detail='无效的模板类型')
+    if template_type not in SUPPORTED_NOTIFICATION_TEMPLATE_TYPES:
+        raise HTTPException(status_code=400, detail='无效的模板类型')
 
-        success = db_manager.reset_notification_template(template_type)
-        if success:
-            # 返回重置后的模板
-            template = db_manager.get_notification_template(template_type)
-            return {'msg': 'notification template reset', 'template': template}
-        else:
-            raise HTTPException(status_code=400, detail='重置失败')
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    success = db_manager.reset_notification_template(template_type)
+    if success:
+        # 返回重置后的模板
+        template = db_manager.get_notification_template(template_type)
+        return {'msg': 'notification template reset', 'template': template}
+    else:
+        raise HTTPException(status_code=400, detail='重置失败')
 
 
 @app.get('/notification-templates/{template_type}/default')
 def get_default_notification_template(template_type: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取默认通知模板"""
     from db_manager import db_manager
-    try:
-        if template_type not in SUPPORTED_NOTIFICATION_TEMPLATE_TYPES:
-            raise HTTPException(status_code=400, detail='无效的模板类型')
+    if template_type not in SUPPORTED_NOTIFICATION_TEMPLATE_TYPES:
+        raise HTTPException(status_code=400, detail='无效的模板类型')
 
-        default_template = db_manager.get_default_notification_template(template_type)
-        if default_template:
-            return {'type': template_type, 'template': default_template}
-        else:
-            raise HTTPException(status_code=404, detail='模板不存在')
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    default_template = db_manager.get_default_notification_template(template_type)
+    if default_template:
+        return {'type': template_type, 'template': default_template}
+    else:
+        raise HTTPException(status_code=404, detail='模板不存在')
 
 
 # ------------------------- 系统设置接口 -------------------------
@@ -7761,14 +7665,11 @@ def get_default_notification_template(template_type: str, current_user: Dict[str
 def get_system_settings(current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取系统设置（排除敏感信息）"""
     from db_manager import db_manager
-    try:
-        settings = db_manager.get_all_system_settings()
-        # 移除敏感信息
-        if 'admin_password_hash' in settings:
-            del settings['admin_password_hash']
-        return settings
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    settings = db_manager.get_all_system_settings()
+    # 移除敏感信息
+    if 'admin_password_hash' in settings:
+        del settings['admin_password_hash']
+    return settings
 
 
 
@@ -7778,25 +7679,19 @@ def get_system_settings(current_user: Dict[str, Any] = Depends(get_current_user)
 def update_system_setting(key: str, setting_data: SystemSettingIn, current_user: Dict[str, Any] = Depends(get_current_user)):
     """更新系统设置"""
     from db_manager import db_manager
-    try:
-        # 禁止直接修改密码哈希
-        if key == 'admin_password_hash':
-            raise HTTPException(status_code=400, detail='请使用密码修改接口')
+    if key == 'admin_password_hash':
+        raise HTTPException(status_code=400, detail='请使用密码修改接口')
 
-        value = _validate_system_setting_value(key, setting_data.value)
+    value = _validate_system_setting_value(key, setting_data.value)
 
-        if key in NIGHT_MODE_SYSTEM_SETTING_KEYS and not current_user.get('is_admin'):
-            raise HTTPException(status_code=403, detail='仅管理员可修改夜间风控降频设置')
+    if key in NIGHT_MODE_SYSTEM_SETTING_KEYS and not current_user.get('is_admin'):
+        raise HTTPException(status_code=403, detail='仅管理员可修改夜间风控降频设置')
 
-        success = db_manager.set_system_setting(key, value, setting_data.description)
-        if success:
-            return {'msg': 'system setting updated'}
-        else:
-            raise HTTPException(status_code=400, detail='更新失败')
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    success = db_manager.set_system_setting(key, value, setting_data.description)
+    if success:
+        return {'msg': 'system setting updated'}
+    else:
+        raise HTTPException(status_code=400, detail='更新失败')
 
 
 # ------------------------- 注册设置接口 -------------------------
@@ -8002,33 +7897,27 @@ def update_auto_confirm(cid: str, update_data: AutoConfirmUpdate, current_user: 
     """更新账号的自动确认发货设置"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        from db_manager import db_manager
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    from db_manager import db_manager
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限操作该Cookie")
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
-        # 更新数据库中的auto_confirm设置
-        success = db_manager.update_auto_confirm(cid, update_data.auto_confirm)
-        if not success:
-            raise HTTPException(status_code=500, detail="更新自动确认发货设置失败")
+    # 更新数据库中的auto_confirm设置
+    success = db_manager.update_auto_confirm(cid, update_data.auto_confirm)
+    if not success:
+        raise HTTPException(status_code=500, detail="更新自动确认发货设置失败")
 
-        # 通知CookieManager更新设置（如果账号正在运行）
-        if hasattr(cookie_manager.manager, 'update_auto_confirm_setting'):
-            cookie_manager.manager.update_auto_confirm_setting(cid, update_data.auto_confirm)
+    # 通知CookieManager更新设置（如果账号正在运行）
+    if hasattr(cookie_manager.manager, 'update_auto_confirm_setting'):
+        cookie_manager.manager.update_auto_confirm_setting(cid, update_data.auto_confirm)
 
-        return {
-            "msg": "success",
-            "auto_confirm": update_data.auto_confirm,
-            "message": f"自动确认发货已{'开启' if update_data.auto_confirm else '关闭'}"
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    return {
+        "msg": "success",
+        "auto_confirm": update_data.auto_confirm,
+        "message": f"自动确认发货已{'开启' if update_data.auto_confirm else '关闭'}"
+    }
 
 
 @app.get("/cookies/{cid}/auto-confirm")
@@ -8036,25 +7925,19 @@ def get_auto_confirm(cid: str, current_user: Dict[str, Any] = Depends(get_curren
     """获取账号的自动确认发货设置"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        from db_manager import db_manager
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    from db_manager import db_manager
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限操作该Cookie")
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
-        # 获取auto_confirm设置
-        auto_confirm = db_manager.get_auto_confirm(cid)
-        return {
-            "auto_confirm": auto_confirm,
-            "message": f"自动确认发货当前{'开启' if auto_confirm else '关闭'}"
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    # 获取auto_confirm设置
+    auto_confirm = db_manager.get_auto_confirm(cid)
+    return {
+        "auto_confirm": auto_confirm,
+        "message": f"自动确认发货当前{'开启' if auto_confirm else '关闭'}"
+    }
 
 
 # ==================== 自动求小红花相关API ====================
@@ -8064,25 +7947,20 @@ def update_auto_red_flower(cid: str, update_data: AutoRedFlowerUpdate, current_u
     """更新账号的自动求小红花设置"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    try:
-        user_id = current_user['user_id']
-        user_cookies = db_manager.get_all_cookies(user_id)
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限操作该Cookie")
+    user_id = current_user['user_id']
+    user_cookies = db_manager.get_all_cookies(user_id)
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
-        success = db_manager.update_auto_red_flower(cid, update_data.auto_red_flower)
-        if not success:
-            raise HTTPException(status_code=500, detail="更新自动求小红花设置失败")
+    success = db_manager.update_auto_red_flower(cid, update_data.auto_red_flower)
+    if not success:
+        raise HTTPException(status_code=500, detail="更新自动求小红花设置失败")
 
-        return {
-            "msg": "success",
-            "auto_red_flower": update_data.auto_red_flower,
-            "message": f"自动求小红花已{'开启' if update_data.auto_red_flower else '关闭'}"
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    return {
+        "msg": "success",
+        "auto_red_flower": update_data.auto_red_flower,
+        "message": f"自动求小红花已{'开启' if update_data.auto_red_flower else '关闭'}"
+    }
 
 
 @app.get("/cookies/{cid}/auto-red-flower")
@@ -8090,21 +7968,16 @@ def get_auto_red_flower(cid: str, current_user: Dict[str, Any] = Depends(get_cur
     """获取账号的自动求小红花设置"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    try:
-        user_id = current_user['user_id']
-        user_cookies = db_manager.get_all_cookies(user_id)
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限操作该Cookie")
+    user_id = current_user['user_id']
+    user_cookies = db_manager.get_all_cookies(user_id)
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
-        auto_red_flower = db_manager.get_auto_red_flower(cid)
-        return {
-            "auto_red_flower": auto_red_flower,
-            "message": f"自动求小红花当前{'开启' if auto_red_flower else '关闭'}"
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    auto_red_flower = db_manager.get_auto_red_flower(cid)
+    return {
+        "auto_red_flower": auto_red_flower,
+        "message": f"自动求小红花当前{'开启' if auto_red_flower else '关闭'}"
+    }
 
 
 # ==================== 自动好评相关API ====================
@@ -8114,29 +7987,23 @@ def update_auto_comment(cid: str, update_data: AutoCommentUpdate, current_user: 
     """更新账号的自动好评设置"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        from db_manager import db_manager
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    from db_manager import db_manager
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限操作该Cookie")
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
-        # 更新数据库中的auto_comment设置
-        success = db_manager.update_auto_comment(cid, update_data.auto_comment)
-        if not success:
-            raise HTTPException(status_code=500, detail="更新自动好评设置失败")
+    # 更新数据库中的auto_comment设置
+    success = db_manager.update_auto_comment(cid, update_data.auto_comment)
+    if not success:
+        raise HTTPException(status_code=500, detail="更新自动好评设置失败")
 
-        return {
-            "msg": "success",
-            "auto_comment": update_data.auto_comment,
-            "message": f"自动好评已{'开启' if update_data.auto_comment else '关闭'}"
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    return {
+        "msg": "success",
+        "auto_comment": update_data.auto_comment,
+        "message": f"自动好评已{'开启' if update_data.auto_comment else '关闭'}"
+    }
 
 
 @app.get("/cookies/{cid}/auto-comment")
@@ -8144,25 +8011,19 @@ def get_auto_comment(cid: str, current_user: Dict[str, Any] = Depends(get_curren
     """获取账号的自动好评设置"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        from db_manager import db_manager
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    from db_manager import db_manager
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限操作该Cookie")
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
-        # 获取auto_comment设置
-        auto_comment = db_manager.get_auto_comment(cid)
-        return {
-            "auto_comment": auto_comment,
-            "message": f"自动好评当前{'开启' if auto_comment else '关闭'}"
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    # 获取auto_comment设置
+    auto_comment = db_manager.get_auto_comment(cid)
+    return {
+        "auto_comment": auto_comment,
+        "message": f"自动好评当前{'开启' if auto_comment else '关闭'}"
+    }
 
 
 @app.get("/cookies/{cid}/comment-templates")
@@ -8170,24 +8031,18 @@ def get_comment_templates(cid: str, current_user: Dict[str, Any] = Depends(get_c
     """获取账号的好评模板列表"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        from db_manager import db_manager
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    from db_manager import db_manager
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限操作该Cookie")
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
-        templates = db_manager.get_comment_templates(cid)
-        return {
-            "templates": templates,
-            "message": "获取好评模板列表成功"
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    templates = db_manager.get_comment_templates(cid)
+    return {
+        "templates": templates,
+        "message": "获取好评模板列表成功"
+    }
 
 
 @app.post("/cookies/{cid}/comment-templates")
@@ -8195,33 +8050,27 @@ def add_comment_template(cid: str, template_data: CommentTemplateCreate, current
     """添加好评模板"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        from db_manager import db_manager
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    from db_manager import db_manager
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限操作该Cookie")
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
-        template_id = db_manager.add_comment_template(
-            cid, 
-            template_data.name, 
-            template_data.content, 
-            template_data.is_active
-        )
-        if template_id is None:
-            raise HTTPException(status_code=500, detail="添加好评模板失败")
+    template_id = db_manager.add_comment_template(
+        cid, 
+        template_data.name, 
+        template_data.content, 
+        template_data.is_active
+    )
+    if template_id is None:
+        raise HTTPException(status_code=500, detail="添加好评模板失败")
 
-        return {
-            "msg": "success",
-            "template_id": template_id,
-            "message": "添加好评模板成功"
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    return {
+        "msg": "success",
+        "template_id": template_id,
+        "message": "添加好评模板成功"
+    }
 
 
 @app.put("/cookies/{cid}/comment-templates/{template_id}")
@@ -8229,32 +8078,26 @@ def update_comment_template(cid: str, template_id: int, template_data: CommentTe
     """更新好评模板"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        from db_manager import db_manager
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    from db_manager import db_manager
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限操作该Cookie")
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
-        success = db_manager.update_comment_template(
-            template_id,
-            name=template_data.name,
-            content=template_data.content,
-            is_active=template_data.is_active
-        )
-        if not success:
-            raise HTTPException(status_code=500, detail="更新好评模板失败")
+    success = db_manager.update_comment_template(
+        template_id,
+        name=template_data.name,
+        content=template_data.content,
+        is_active=template_data.is_active
+    )
+    if not success:
+        raise HTTPException(status_code=500, detail="更新好评模板失败")
 
-        return {
-            "msg": "success",
-            "message": "更新好评模板成功"
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    return {
+        "msg": "success",
+        "message": "更新好评模板成功"
+    }
 
 
 @app.delete("/cookies/{cid}/comment-templates/{template_id}")
@@ -8262,27 +8105,21 @@ def delete_comment_template(cid: str, template_id: int, current_user: Dict[str, 
     """删除好评模板"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        from db_manager import db_manager
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    from db_manager import db_manager
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限操作该Cookie")
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
-        success = db_manager.delete_comment_template(template_id)
-        if not success:
-            raise HTTPException(status_code=500, detail="删除好评模板失败")
+    success = db_manager.delete_comment_template(template_id)
+    if not success:
+        raise HTTPException(status_code=500, detail="删除好评模板失败")
 
-        return {
-            "msg": "success",
-            "message": "删除好评模板成功"
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    return {
+        "msg": "success",
+        "message": "删除好评模板成功"
+    }
 
 
 @app.put("/cookies/{cid}/comment-templates/{template_id}/activate")
@@ -8290,27 +8127,21 @@ def activate_comment_template(cid: str, template_id: int, current_user: Dict[str
     """激活指定的好评模板"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        from db_manager import db_manager
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    from db_manager import db_manager
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限操作该Cookie")
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
-        success = db_manager.set_active_comment_template(cid, template_id)
-        if not success:
-            raise HTTPException(status_code=500, detail="激活好评模板失败")
+    success = db_manager.set_active_comment_template(cid, template_id)
+    if not success:
+        raise HTTPException(status_code=500, detail="激活好评模板失败")
 
-        return {
-            "msg": "success",
-            "message": "激活好评模板成功"
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    return {
+        "msg": "success",
+        "message": "激活好评模板成功"
+    }
 
 
 @app.put("/cookies/{cid}/remark")
@@ -8318,29 +8149,23 @@ def update_cookie_remark(cid: str, update_data: RemarkUpdate, current_user: Dict
     """更新账号备注"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        from db_manager import db_manager
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    from db_manager import db_manager
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限操作该Cookie")
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
-        # 更新备注
-        success = db_manager.update_cookie_remark(cid, update_data.remark)
-        if success:
-            log_with_user('info', f"更新账号备注: {cid} -> {update_data.remark}", current_user)
-            return {
-                "message": "备注更新成功",
-                "remark": update_data.remark
-            }
-        else:
-            raise HTTPException(status_code=500, detail="备注更新失败")
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    # 更新备注
+    success = db_manager.update_cookie_remark(cid, update_data.remark)
+    if success:
+        log_with_user('info', f"更新账号备注: {cid} -> {update_data.remark}", current_user)
+        return {
+            "message": "备注更新成功",
+            "remark": update_data.remark
+        }
+    else:
+        raise HTTPException(status_code=500, detail="备注更新失败")
 
 
 @app.get("/cookies/{cid}/remark")
@@ -8348,28 +8173,22 @@ def get_cookie_remark(cid: str, current_user: Dict[str, Any] = Depends(get_curre
     """获取账号备注"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        from db_manager import db_manager
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    from db_manager import db_manager
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限操作该Cookie")
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
-        # 获取Cookie详细信息（包含备注）
-        cookie_details = db_manager.get_cookie_details(cid)
-        if cookie_details:
-            return {
-                "remark": cookie_details.get('remark', ''),
-                "message": "获取备注成功"
-            }
-        else:
-            raise HTTPException(status_code=404, detail="账号不存在")
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    # 获取Cookie详细信息（包含备注）
+    cookie_details = db_manager.get_cookie_details(cid)
+    if cookie_details:
+        return {
+            "remark": cookie_details.get('remark', ''),
+            "message": "获取备注成功"
+        }
+    else:
+        raise HTTPException(status_code=404, detail="账号不存在")
 
 
 @app.put("/cookies/{cid}/pause-duration")
@@ -8377,33 +8196,27 @@ def update_cookie_pause_duration(cid: str, update_data: PauseDurationUpdate, cur
     """更新账号自动回复暂停时间"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        from db_manager import db_manager
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    from db_manager import db_manager
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限操作该Cookie")
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
-        # 验证暂停时间范围（0-60分钟，0表示不暂停）
-        if not (0 <= update_data.pause_duration <= 60):
-            raise HTTPException(status_code=400, detail="暂停时间必须在0-60分钟之间（0表示不暂停）")
+    # 验证暂停时间范围（0-60分钟，0表示不暂停）
+    if not (0 <= update_data.pause_duration <= 60):
+        raise HTTPException(status_code=400, detail="暂停时间必须在0-60分钟之间（0表示不暂停）")
 
-        # 更新暂停时间
-        success = db_manager.update_cookie_pause_duration(cid, update_data.pause_duration)
-        if success:
-            log_with_user('info', f"更新账号自动回复暂停时间: {cid} -> {update_data.pause_duration}分钟", current_user)
-            return {
-                "message": "暂停时间更新成功",
-                "pause_duration": update_data.pause_duration
-            }
-        else:
-            raise HTTPException(status_code=500, detail="暂停时间更新失败")
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    # 更新暂停时间
+    success = db_manager.update_cookie_pause_duration(cid, update_data.pause_duration)
+    if success:
+        log_with_user('info', f"更新账号自动回复暂停时间: {cid} -> {update_data.pause_duration}分钟", current_user)
+        return {
+            "message": "暂停时间更新成功",
+            "pause_duration": update_data.pause_duration
+        }
+    else:
+        raise HTTPException(status_code=500, detail="暂停时间更新失败")
 
 
 @app.get("/cookies/{cid}/pause-duration")
@@ -8411,25 +8224,19 @@ def get_cookie_pause_duration(cid: str, current_user: Dict[str, Any] = Depends(g
     """获取账号自动回复暂停时间"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        from db_manager import db_manager
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    from db_manager import db_manager
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cid not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限操作该Cookie")
+    if cid not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
-        # 获取暂停时间
-        pause_duration = db_manager.get_cookie_pause_duration(cid)
-        return {
-            "pause_duration": pause_duration,
-            "message": "获取暂停时间成功"
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    # 获取暂停时间
+    pause_duration = db_manager.get_cookie_pause_duration(cid)
+    return {
+        "pause_duration": pause_duration,
+        "message": "获取暂停时间成功"
+    }
 
 
 
@@ -9070,13 +8877,10 @@ def delete_keyword_by_index(cid: str, index: int, current_user: Dict[str, Any] =
 @app.get("/cards")
 def get_cards(current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取当前用户的卡券列表"""
-    try:
-        from db_manager import db_manager
-        user_id = current_user['user_id']
-        cards = db_manager.get_all_cards(user_id)
-        return cards
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    from db_manager import db_manager
+    user_id = current_user['user_id']
+    cards = db_manager.get_all_cards(user_id)
+    return cards
 
 
 @app.post("/cards")
@@ -9148,64 +8952,56 @@ def create_card(card_data: dict, current_user: Dict[str, Any] = Depends(get_curr
 @app.get("/cards/{card_id}")
 def get_card(card_id: int, current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取单个卡券详情"""
-    try:
-        from db_manager import db_manager
-        user_id = current_user['user_id']
-        card = db_manager.get_card_by_id(card_id, user_id)
-        if card:
-            return card
-        else:
-            raise HTTPException(status_code=404, detail="卡券不存在")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    from db_manager import db_manager
+    user_id = current_user['user_id']
+    card = db_manager.get_card_by_id(card_id, user_id)
+    if card:
+        return card
+    else:
+        raise HTTPException(status_code=404, detail="卡券不存在")
 
 
 @app.put("/cards/{card_id}")
 def update_card(card_id: int, card_data: dict, current_user: Dict[str, Any] = Depends(get_current_user)):
     """更新卡券"""
-    try:
-        from db_manager import db_manager
-        user_id = current_user['user_id']
+    from db_manager import db_manager
+    user_id = current_user['user_id']
 
-        # 调试日志：记录接收到的多规格数据
-        is_multi_spec = card_data.get('is_multi_spec')
-        logger.info(f"[DEBUG] 更新卡券 {card_id} - is_multi_spec: {is_multi_spec}")
-        logger.info(f"[DEBUG] 更新卡券 {card_id} - spec_name: {card_data.get('spec_name')}")
-        logger.info(f"[DEBUG] 更新卡券 {card_id} - spec_value: {card_data.get('spec_value')}")
-        logger.info(f"[DEBUG] 更新卡券 {card_id} - spec_name_2: {card_data.get('spec_name_2')}")
-        logger.info(f"[DEBUG] 更新卡券 {card_id} - spec_value_2: {card_data.get('spec_value_2')}")
+    # 调试日志：记录接收到的多规格数据
+    is_multi_spec = card_data.get('is_multi_spec')
+    logger.info(f"[DEBUG] 更新卡券 {card_id} - is_multi_spec: {is_multi_spec}")
+    logger.info(f"[DEBUG] 更新卡券 {card_id} - spec_name: {card_data.get('spec_name')}")
+    logger.info(f"[DEBUG] 更新卡券 {card_id} - spec_value: {card_data.get('spec_value')}")
+    logger.info(f"[DEBUG] 更新卡券 {card_id} - spec_name_2: {card_data.get('spec_name_2')}")
+    logger.info(f"[DEBUG] 更新卡券 {card_id} - spec_value_2: {card_data.get('spec_value_2')}")
 
-        # 验证多规格字段
-        if is_multi_spec:
-            if not card_data.get('spec_name') or not card_data.get('spec_value'):
-                raise HTTPException(status_code=400, detail="多规格卡券必须提供规格名称和规格值")
+    # 验证多规格字段
+    if is_multi_spec:
+        if not card_data.get('spec_name') or not card_data.get('spec_value'):
+            raise HTTPException(status_code=400, detail="多规格卡券必须提供规格名称和规格值")
 
-        success = db_manager.update_card(
-            card_id=card_id,
-            name=card_data.get('name'),
-            card_type=card_data.get('type'),
-            api_config=card_data.get('api_config'),
-            text_content=card_data.get('text_content'),
-            data_content=card_data.get('data_content'),
-            image_url=card_data.get('image_url'),
-            description=card_data.get('description'),
-            enabled=card_data.get('enabled', True),
-            delay_seconds=card_data.get('delay_seconds'),
-            is_multi_spec=is_multi_spec,
-            spec_name=card_data.get('spec_name'),
-            spec_value=card_data.get('spec_value'),
-            spec_name_2=card_data.get('spec_name_2'),
-            spec_value_2=card_data.get('spec_value_2'),
-            user_id=user_id
-        )
-        if success:
-            return {"message": "卡券更新成功"}
-        else:
-            raise HTTPException(status_code=404, detail="卡券不存在")
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    success = db_manager.update_card(
+        card_id=card_id,
+        name=card_data.get('name'),
+        card_type=card_data.get('type'),
+        api_config=card_data.get('api_config'),
+        text_content=card_data.get('text_content'),
+        data_content=card_data.get('data_content'),
+        image_url=card_data.get('image_url'),
+        description=card_data.get('description'),
+        enabled=card_data.get('enabled', True),
+        delay_seconds=card_data.get('delay_seconds'),
+        is_multi_spec=is_multi_spec,
+        spec_name=card_data.get('spec_name'),
+        spec_value=card_data.get('spec_value'),
+        spec_name_2=card_data.get('spec_name_2'),
+        spec_value_2=card_data.get('spec_value_2'),
+        user_id=user_id
+    )
+    if success:
+        return {"message": "卡券更新成功"}
+    else:
+        raise HTTPException(status_code=404, detail="卡券不存在")
 
 
 @app.put("/cards/{card_id}/image")
@@ -9288,210 +9084,178 @@ async def update_card_with_image(
 @app.get("/delivery-rules")
 def get_delivery_rules(current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取发货规则列表"""
-    try:
-        from db_manager import db_manager
-        user_id = current_user['user_id']
-        rules = db_manager.get_all_delivery_rules(user_id)
-        return rules
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    from db_manager import db_manager
+    user_id = current_user['user_id']
+    rules = db_manager.get_all_delivery_rules(user_id)
+    return rules
 
 
 @app.get("/delivery-rules/stats")
 def get_delivery_stats(current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取发货统计信息"""
-    try:
-        from db_manager import db_manager
-        user_id = current_user['user_id']
-        today_count = db_manager.get_today_delivery_count(user_id)
-        return {"today_delivery_count": today_count}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    from db_manager import db_manager
+    user_id = current_user['user_id']
+    today_count = db_manager.get_today_delivery_count(user_id)
+    return {"today_delivery_count": today_count}
 
 
 @app.get("/delivery-logs/recent")
 def get_recent_delivery_logs(limit: int = 20, current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取最近发货日志（真实发货事件，含失败原因）"""
-    try:
-        from db_manager import db_manager
+    from db_manager import db_manager
 
-        def extract_spec_mode_context(reason: str):
-            reason_text = (reason or '').strip()
-            context = {
-                'order_spec_mode': None,
-                'rule_spec_mode': None,
-                'item_config_mode': None
-            }
-
-            pattern = re.compile(r'\[(?:[^\]]*?)(order_spec_mode=[^\],]+|rule_spec_mode=[^\],]+|item_config_mode=[^\],]+)(?:[^\]]*?)\]$')
-            if not reason_text or '[' not in reason_text or ']' not in reason_text:
-                return reason_text, context
-
-            bracket_start = reason_text.rfind('[')
-            bracket_end = reason_text.rfind(']')
-            if bracket_start == -1 or bracket_end == -1 or bracket_end < bracket_start:
-                return reason_text, context
-
-            suffix = reason_text[bracket_start:bracket_end + 1]
-            if not pattern.search(suffix):
-                return reason_text, context
-
-            body = suffix[1:-1]
-            for part in body.split(','):
-                key, _, value = part.strip().partition('=')
-                if key in context and value:
-                    context[key] = value.strip()
-
-            cleaned_reason = reason_text[:bracket_start].rstrip()
-            return cleaned_reason or reason_text, context
-
-        def is_redundant_skip_log(log: Dict[str, Any], successful_orders: set):
-            if str(log.get('status') or '').lower() != 'skipped':
-                return False
-
-            reason_text = str(log.get('reason') or '').strip()
-            order_id = str(log.get('order_id') or '').strip()
-            if not order_id or order_id not in successful_orders:
-                return False
-
-            redundant_reasons = {
-                '获取锁后发现订单已处理，跳过发货',
-                '订单延迟锁持有中，跳过发货',
-                '订单在冷却期内，跳过发货',
-            }
-            return reason_text in redundant_reasons
-
-        user_id = current_user['user_id']
-        safe_limit = max(1, min(int(limit), 200))
-        raw_logs = db_manager.get_recent_delivery_logs(user_id=user_id, limit=min(safe_limit * 3, 600))
-        successful_orders = {
-            str(log.get('order_id') or '').strip()
-            for log in raw_logs
-            if str(log.get('status') or '').lower() == 'success' and str(log.get('order_id') or '').strip()
+    def extract_spec_mode_context(reason: str):
+        reason_text = (reason or '').strip()
+        context = {
+            'order_spec_mode': None,
+            'rule_spec_mode': None,
+            'item_config_mode': None
         }
 
-        logs = []
-        for log in raw_logs:
-            cleaned_reason, context = extract_spec_mode_context(log.get('reason'))
-            log['reason'] = cleaned_reason
-            log.update(context)
-            if is_redundant_skip_log(log, successful_orders):
-                continue
-            logs.append(log)
-            if len(logs) >= safe_limit:
-                break
-        return {"logs": logs}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        pattern = re.compile(r'\[(?:[^\]]*?)(order_spec_mode=[^\],]+|rule_spec_mode=[^\],]+|item_config_mode=[^\],]+)(?:[^\]]*?)\]$')
+        if not reason_text or '[' not in reason_text or ']' not in reason_text:
+            return reason_text, context
+
+        bracket_start = reason_text.rfind('[')
+        bracket_end = reason_text.rfind(']')
+        if bracket_start == -1 or bracket_end == -1 or bracket_end < bracket_start:
+            return reason_text, context
+
+        suffix = reason_text[bracket_start:bracket_end + 1]
+        if not pattern.search(suffix):
+            return reason_text, context
+
+        body = suffix[1:-1]
+        for part in body.split(','):
+            key, _, value = part.strip().partition('=')
+            if key in context and value:
+                context[key] = value.strip()
+
+        cleaned_reason = reason_text[:bracket_start].rstrip()
+        return cleaned_reason or reason_text, context
+
+    def is_redundant_skip_log(log: Dict[str, Any], successful_orders: set):
+        if str(log.get('status') or '').lower() != 'skipped':
+            return False
+
+        reason_text = str(log.get('reason') or '').strip()
+        order_id = str(log.get('order_id') or '').strip()
+        if not order_id or order_id not in successful_orders:
+            return False
+
+        redundant_reasons = {
+            '获取锁后发现订单已处理，跳过发货',
+            '订单延迟锁持有中，跳过发货',
+            '订单在冷却期内，跳过发货',
+        }
+        return reason_text in redundant_reasons
+
+    user_id = current_user['user_id']
+    safe_limit = max(1, min(int(limit), 200))
+    raw_logs = db_manager.get_recent_delivery_logs(user_id=user_id, limit=min(safe_limit * 3, 600))
+    successful_orders = {
+        str(log.get('order_id') or '').strip()
+        for log in raw_logs
+        if str(log.get('status') or '').lower() == 'success' and str(log.get('order_id') or '').strip()
+    }
+
+    logs = []
+    for log in raw_logs:
+        cleaned_reason, context = extract_spec_mode_context(log.get('reason'))
+        log['reason'] = cleaned_reason
+        log.update(context)
+        if is_redundant_skip_log(log, successful_orders):
+            continue
+        logs.append(log)
+        if len(logs) >= safe_limit:
+            break
+    return {"logs": logs}
 
 
 @app.post("/delivery-rules")
 def create_delivery_rule(rule_data: dict, current_user: Dict[str, Any] = Depends(get_current_user)):
     """创建新发货规则"""
-    try:
-        from db_manager import db_manager
-        user_id = current_user['user_id']
-        card_id = rule_data.get('card_id')
+    from db_manager import db_manager
+    user_id = current_user['user_id']
+    card_id = rule_data.get('card_id')
 
-        if card_id is not None:
-            card = db_manager.get_card_by_id(card_id, user_id)
-            if not card:
-                raise HTTPException(status_code=404, detail="卡券不存在")
+    if card_id is not None:
+        card = db_manager.get_card_by_id(card_id, user_id)
+        if not card:
+            raise HTTPException(status_code=404, detail="卡券不存在")
 
-        rule_id = db_manager.create_delivery_rule(
-            keyword=rule_data.get('keyword'),
-            card_id=card_id,
-            delivery_count=rule_data.get('delivery_count', 1),
-            enabled=rule_data.get('enabled', True),
-            description=rule_data.get('description'),
-            user_id=user_id
-        )
-        return {"id": rule_id, "message": "发货规则创建成功"}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    rule_id = db_manager.create_delivery_rule(
+        keyword=rule_data.get('keyword'),
+        card_id=card_id,
+        delivery_count=rule_data.get('delivery_count', 1),
+        enabled=rule_data.get('enabled', True),
+        description=rule_data.get('description'),
+        user_id=user_id
+    )
+    return {"id": rule_id, "message": "发货规则创建成功"}
 
 
 @app.get("/delivery-rules/{rule_id}")
 def get_delivery_rule(rule_id: int, current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取单个发货规则详情"""
-    try:
-        from db_manager import db_manager
-        user_id = current_user['user_id']
-        rule = db_manager.get_delivery_rule_by_id(rule_id, user_id)
-        if rule:
-            return rule
-        else:
-            raise HTTPException(status_code=404, detail="发货规则不存在")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    from db_manager import db_manager
+    user_id = current_user['user_id']
+    rule = db_manager.get_delivery_rule_by_id(rule_id, user_id)
+    if rule:
+        return rule
+    else:
+        raise HTTPException(status_code=404, detail="发货规则不存在")
 
 
 @app.put("/delivery-rules/{rule_id}")
 def update_delivery_rule(rule_id: int, rule_data: dict, current_user: Dict[str, Any] = Depends(get_current_user)):
     """更新发货规则"""
-    try:
-        from db_manager import db_manager
-        user_id = current_user['user_id']
-        card_id = rule_data.get('card_id')
+    from db_manager import db_manager
+    user_id = current_user['user_id']
+    card_id = rule_data.get('card_id')
 
-        if card_id is not None:
-            card = db_manager.get_card_by_id(card_id, user_id)
-            if not card:
-                raise HTTPException(status_code=404, detail="卡券不存在")
+    if card_id is not None:
+        card = db_manager.get_card_by_id(card_id, user_id)
+        if not card:
+            raise HTTPException(status_code=404, detail="卡券不存在")
 
-        success = db_manager.update_delivery_rule(
-            rule_id=rule_id,
-            keyword=rule_data.get('keyword'),
-            card_id=card_id,
-            delivery_count=rule_data.get('delivery_count', 1),
-            enabled=rule_data.get('enabled', True),
-            description=rule_data.get('description'),
-            user_id=user_id
-        )
-        if success:
-            return {"message": "发货规则更新成功"}
-        else:
-            raise HTTPException(status_code=404, detail="发货规则不存在")
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    success = db_manager.update_delivery_rule(
+        rule_id=rule_id,
+        keyword=rule_data.get('keyword'),
+        card_id=card_id,
+        delivery_count=rule_data.get('delivery_count', 1),
+        enabled=rule_data.get('enabled', True),
+        description=rule_data.get('description'),
+        user_id=user_id
+    )
+    if success:
+        return {"message": "发货规则更新成功"}
+    else:
+        raise HTTPException(status_code=404, detail="发货规则不存在")
 
 
 @app.delete("/cards/{card_id}")
 def delete_card(card_id: int, current_user: Dict[str, Any] = Depends(get_current_user)):
     """删除卡券"""
-    try:
-        from db_manager import db_manager
-        user_id = current_user['user_id']
-        success = db_manager.delete_card(card_id, user_id)
-        if success:
-            return {"message": "卡券删除成功"}
-        else:
-            raise HTTPException(status_code=404, detail="卡券不存在")
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    from db_manager import db_manager
+    user_id = current_user['user_id']
+    success = db_manager.delete_card(card_id, user_id)
+    if success:
+        return {"message": "卡券删除成功"}
+    else:
+        raise HTTPException(status_code=404, detail="卡券不存在")
 
 
 @app.delete("/delivery-rules/{rule_id}")
 def delete_delivery_rule(rule_id: int, current_user: Dict[str, Any] = Depends(get_current_user)):
     """删除发货规则"""
-    try:
-        from db_manager import db_manager
-        user_id = current_user['user_id']
-        success = db_manager.delete_delivery_rule(rule_id, user_id)
-        if success:
-            return {"message": "发货规则删除成功"}
-        else:
-            raise HTTPException(status_code=404, detail="发货规则不存在")
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    from db_manager import db_manager
+    user_id = current_user['user_id']
+    success = db_manager.delete_delivery_rule(rule_id, user_id)
+    if success:
+        return {"message": "发货规则删除成功"}
+    else:
+        raise HTTPException(status_code=404, detail="发货规则不存在")
 
 
 # ==================== 备份和恢复 API ====================
@@ -9499,27 +9263,24 @@ def delete_delivery_rule(rule_id: int, current_user: Dict[str, Any] = Depends(ge
 @app.get("/backup/export")
 def export_backup(current_user: Dict[str, Any] = Depends(get_current_user)):
     """导出用户备份"""
-    try:
-        from db_manager import db_manager
-        user_id = current_user['user_id']
-        username = current_user['username']
+    from db_manager import db_manager
+    user_id = current_user['user_id']
+    username = current_user['username']
 
-        # 导出当前用户的数据
-        backup_data = db_manager.export_backup(user_id)
+    # 导出当前用户的数据
+    backup_data = db_manager.export_backup(user_id)
 
-        # 生成文件名
-        import datetime
-        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename = f"xianyu_backup_{username}_{timestamp}.json"
+    # 生成文件名
+    import datetime
+    timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    filename = f"xianyu_backup_{username}_{timestamp}.json"
 
-        # 返回JSON响应，设置下载头
-        response = JSONResponse(content=backup_data)
-        response.headers["Content-Disposition"] = f"attachment; filename={filename}"
-        response.headers["Content-Type"] = "application/json"
+    # 返回JSON响应，设置下载头
+    response = JSONResponse(content=backup_data)
+    response.headers["Content-Disposition"] = f"attachment; filename={filename}"
+    response.headers["Content-Type"] = "application/json"
 
-        return response
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"导出备份失败: {str(e)}")
+    return response
 
 
 @app.post("/backup/import")
@@ -9562,18 +9323,15 @@ def import_backup(file: UploadFile = File(...), current_user: Dict[str, Any] = D
 @app.post("/system/reload-cache")
 def reload_cache(current_user: Dict[str, Any] = Depends(get_current_user)):
     """重新加载系统缓存（用于手动刷新数据）"""
-    try:
-        import cookie_manager
-        if cookie_manager.manager:
-            success = cookie_manager.manager.reload_from_db()
-            if success:
-                return {"message": "系统缓存已刷新", "success": True}
-            else:
-                raise HTTPException(status_code=500, detail="缓存刷新失败")
+    import cookie_manager
+    if cookie_manager.manager:
+        success = cookie_manager.manager.reload_from_db()
+        if success:
+            return {"message": "系统缓存已刷新", "success": True}
         else:
-            raise HTTPException(status_code=500, detail="CookieManager 未初始化")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"刷新缓存失败: {str(e)}")
+            raise HTTPException(status_code=500, detail="缓存刷新失败")
+    else:
+        raise HTTPException(status_code=500, detail="CookieManager 未初始化")
 
 
 # ==================== 商品管理 API ====================
@@ -9581,20 +9339,16 @@ def reload_cache(current_user: Dict[str, Any] = Depends(get_current_user)):
 @app.get("/items")
 def get_all_items(current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取当前用户的所有商品信息"""
-    try:
-        # 只返回当前用户的商品信息
-        user_id = current_user['user_id']
-        from db_manager import db_manager
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    from db_manager import db_manager
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        all_items = []
-        for cookie_id in user_cookies.keys():
-            items = db_manager.get_items_by_cookie(cookie_id)
-            all_items.extend(items)
+    all_items = []
+    for cookie_id in user_cookies.keys():
+        items = db_manager.get_items_by_cookie(cookie_id)
+        all_items.extend(items)
 
-        return {"items": all_items}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"获取商品信息失败: {str(e)}")
+    return {"items": all_items}
 
 
 # ==================== 商品搜索 API ====================
@@ -10421,43 +10175,31 @@ async def publish_item(
 @app.get("/items/cookie/{cookie_id}")
 def get_items_by_cookie(cookie_id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取指定Cookie的商品信息"""
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        from db_manager import db_manager
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    from db_manager import db_manager
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cookie_id not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限访问该Cookie")
+    if cookie_id not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限访问该Cookie")
 
-        items = db_manager.get_items_by_cookie(cookie_id)
-        return {"items": items}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"获取商品信息失败: {str(e)}")
+    items = db_manager.get_items_by_cookie(cookie_id)
+    return {"items": items}
 
 
 @app.get("/items/{cookie_id}/{item_id}")
 def get_item_detail(cookie_id: str, item_id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取商品详情"""
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        from db_manager import db_manager
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    from db_manager import db_manager
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cookie_id not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限访问该Cookie")
+    if cookie_id not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限访问该Cookie")
 
-        item = db_manager.get_item_info(cookie_id, item_id)
-        if not item:
-            raise HTTPException(status_code=404, detail="商品不存在")
-        return {"item": item}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"获取商品详情失败: {str(e)}")
+    item = db_manager.get_item_info(cookie_id, item_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="商品不存在")
+    return {"item": item}
 
 
 class ItemDetailUpdate(BaseModel):
@@ -10472,24 +10214,18 @@ def update_item_detail(
     current_user: Dict[str, Any] = Depends(get_current_user)
 ):
     """更新商品详情"""
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        from db_manager import db_manager
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    from db_manager import db_manager
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cookie_id not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限操作该Cookie")
+    if cookie_id not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
-        success = db_manager.update_item_detail(cookie_id, item_id, update_data.item_detail)
-        if success:
-            return {"message": "商品详情更新成功"}
-        else:
-            raise HTTPException(status_code=400, detail="更新失败")
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"更新商品详情失败: {str(e)}")
+    success = db_manager.update_item_detail(cookie_id, item_id, update_data.item_detail)
+    if success:
+        return {"message": "商品详情更新成功"}
+    else:
+        raise HTTPException(status_code=400, detail="更新失败")
 
 
 @app.delete("/items/{cookie_id}/{item_id}")
@@ -11073,12 +10809,9 @@ async def get_items_by_page(request: dict, current_user: Dict[str, Any] = Depend
 def get_user_settings(current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取当前用户的设置"""
     from db_manager import db_manager
-    try:
-        user_id = current_user['user_id']
-        settings = db_manager.get_user_settings(user_id)
-        return settings
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    user_id = current_user['user_id']
+    settings = db_manager.get_user_settings(user_id)
+    return settings
 
 @app.put('/user-settings/{key}')
 def update_user_setting(key: str, setting_data: dict, current_user: Dict[str, Any] = Depends(get_current_user)):
@@ -11106,15 +10839,12 @@ def update_user_setting(key: str, setting_data: dict, current_user: Dict[str, An
 def get_user_setting(key: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取用户特定设置"""
     from db_manager import db_manager
-    try:
-        user_id = current_user['user_id']
-        setting = db_manager.get_user_setting(user_id, key)
-        if setting:
-            return setting
-        else:
-            raise HTTPException(status_code=404, detail='设置不存在')
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    user_id = current_user['user_id']
+    setting = db_manager.get_user_setting(user_id, key)
+    if setting:
+        return setting
+    else:
+        raise HTTPException(status_code=404, detail='设置不存在')
 
 
 # ------------------------- 管理员专用接口 -------------------------
@@ -11489,39 +11219,29 @@ def export_log_file(file: str, admin_user: Dict[str, Any] = Depends(require_admi
 @app.get("/itemReplays")
 def get_all_items(current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取当前用户的所有商品回复信息"""
-    try:
-        # 只返回当前用户的商品信息
-        user_id = current_user['user_id']
-        from db_manager import db_manager
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    from db_manager import db_manager
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        all_items = []
-        for cookie_id in user_cookies.keys():
-            items = db_manager.get_itemReplays_by_cookie(cookie_id)
-            all_items.extend(items)
+    all_items = []
+    for cookie_id in user_cookies.keys():
+        items = db_manager.get_itemReplays_by_cookie(cookie_id)
+        all_items.extend(items)
 
-        return {"items": all_items}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"获取商品回复信息失败: {str(e)}")
+    return {"items": all_items}
 
 @app.get("/itemReplays/cookie/{cookie_id}")
 def get_items_by_cookie(cookie_id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取指定Cookie的商品信息"""
-    try:
-        # 检查cookie是否属于当前用户
-        user_id = current_user['user_id']
-        from db_manager import db_manager
-        user_cookies = db_manager.get_all_cookies(user_id)
+    user_id = current_user['user_id']
+    from db_manager import db_manager
+    user_cookies = db_manager.get_all_cookies(user_id)
 
-        if cookie_id not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限访问该Cookie")
+    if cookie_id not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限访问该Cookie")
 
-        items = db_manager.get_itemReplays_by_cookie(cookie_id)
-        return {"items": items}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"获取商品信息失败: {str(e)}")
+    items = db_manager.get_itemReplays_by_cookie(cookie_id)
+    return {"items": items}
 
 @app.put("/item-reply/{cookie_id}/{item_id}")
 def update_item_reply(
@@ -11533,49 +11253,37 @@ def update_item_reply(
     """
     更新指定账号和商品的回复内容
     """
-    try:
-        user_id = current_user['user_id']
-        from db_manager import db_manager
+    user_id = current_user['user_id']
+    from db_manager import db_manager
 
-        # 验证cookie是否属于用户
-        user_cookies = db_manager.get_all_cookies(user_id)
-        if cookie_id not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限访问该Cookie")
+    # 验证cookie是否属于用户
+    user_cookies = db_manager.get_all_cookies(user_id)
+    if cookie_id not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限访问该Cookie")
 
-        reply_content = data.get("reply_content", "").strip()
-        if not reply_content:
-            raise HTTPException(status_code=400, detail="回复内容不能为空")
+    reply_content = data.get("reply_content", "").strip()
+    if not reply_content:
+        raise HTTPException(status_code=400, detail="回复内容不能为空")
 
-        db_manager.update_item_reply(cookie_id=cookie_id, item_id=item_id, reply_content=reply_content)
+    db_manager.update_item_reply(cookie_id=cookie_id, item_id=item_id, reply_content=reply_content)
 
-        return {"message": "商品回复更新成功"}
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"更新商品回复失败: {str(e)}")
+    return {"message": "商品回复更新成功"}
 
 @app.delete("/item-reply/{cookie_id}/{item_id}")
 def delete_item_reply(cookie_id: str, item_id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """
     删除指定账号cookie_id和商品item_id的商品回复
     """
-    try:
-        user_id = current_user['user_id']
-        user_cookies = db_manager.get_all_cookies(user_id)
-        if cookie_id not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限访问该Cookie")
+    user_id = current_user['user_id']
+    user_cookies = db_manager.get_all_cookies(user_id)
+    if cookie_id not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限访问该Cookie")
 
-        success = db_manager.delete_item_reply(cookie_id, item_id)
-        if not success:
-            raise HTTPException(status_code=404, detail="商品回复不存在")
+    success = db_manager.delete_item_reply(cookie_id, item_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="商品回复不存在")
 
-        return {"message": "商品回复删除成功"}
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"删除商品回复失败: {str(e)}")
+    return {"message": "商品回复删除成功"}
 
 class ItemToDelete(BaseModel):
     cookie_id: str
@@ -11612,27 +11320,21 @@ def get_item_reply(cookie_id: str, item_id: str, current_user: Dict[str, Any] = 
     """
     获取指定账号cookie_id和商品item_id的商品回复内容
     """
-    try:
-        user_id = current_user['user_id']
-        # 校验cookie_id是否属于当前用户
-        user_cookies = db_manager.get_all_cookies(user_id)
-        if cookie_id not in user_cookies:
-            raise HTTPException(status_code=403, detail="无权限访问该Cookie")
+    user_id = current_user['user_id']
+    # 校验cookie_id是否属于当前用户
+    user_cookies = db_manager.get_all_cookies(user_id)
+    if cookie_id not in user_cookies:
+        raise HTTPException(status_code=403, detail="无权限访问该Cookie")
 
-        # 获取指定商品回复
-        item_replies = db_manager.get_itemReplays_by_cookie(cookie_id)
-        # 找对应item_id的回复
-        item_reply = next((r for r in item_replies if r['item_id'] == item_id), None)
+    # 获取指定商品回复
+    item_replies = db_manager.get_itemReplays_by_cookie(cookie_id)
+    # 找对应item_id的回复
+    item_reply = next((r for r in item_replies if r['item_id'] == item_id), None)
 
-        if item_reply is None:
-            raise HTTPException(status_code=404, detail="商品回复不存在")
+    if item_reply is None:
+        raise HTTPException(status_code=404, detail="商品回复不存在")
 
-        return item_reply
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"获取商品回复失败: {str(e)}")
+    return item_reply
 
 
 # ------------------------- 数据库备份和恢复接口 -------------------------
@@ -11973,40 +11675,32 @@ def clear_table_data(table_name: str, admin_user: Dict[str, Any] = Depends(requi
 @app.put("/items/{cookie_id}/{item_id}/multi-spec")
 def update_item_multi_spec(cookie_id: str, item_id: str, spec_data: dict, current_user: Dict[str, Any] = Depends(get_current_user)):
     """更新商品的多规格状态"""
-    try:
-        from db_manager import db_manager
+    from db_manager import db_manager
 
-        is_multi_spec = spec_data.get('is_multi_spec', False)
+    is_multi_spec = spec_data.get('is_multi_spec', False)
 
-        success = db_manager.update_item_multi_spec_status(cookie_id, item_id, is_multi_spec)
+    success = db_manager.update_item_multi_spec_status(cookie_id, item_id, is_multi_spec)
 
-        if success:
-            return {"message": f"商品多规格状态已{'开启' if is_multi_spec else '关闭'}"}
-        else:
-            raise HTTPException(status_code=404, detail="商品不存在")
-
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    if success:
+        return {"message": f"商品多规格状态已{'开启' if is_multi_spec else '关闭'}"}
+    else:
+        raise HTTPException(status_code=404, detail="商品不存在")
 
 
 # 商品多数量发货管理API
 @app.put("/items/{cookie_id}/{item_id}/multi-quantity-delivery")
 def update_item_multi_quantity_delivery(cookie_id: str, item_id: str, delivery_data: dict, current_user: Dict[str, Any] = Depends(get_current_user)):
     """更新商品的多数量发货状态"""
-    try:
-        from db_manager import db_manager
+    from db_manager import db_manager
 
-        multi_quantity_delivery = delivery_data.get('multi_quantity_delivery', False)
+    multi_quantity_delivery = delivery_data.get('multi_quantity_delivery', False)
 
-        success = db_manager.update_item_multi_quantity_delivery_status(cookie_id, item_id, multi_quantity_delivery)
+    success = db_manager.update_item_multi_quantity_delivery_status(cookie_id, item_id, multi_quantity_delivery)
 
-        if success:
-            return {"message": f"商品多数量发货状态已{'开启' if multi_quantity_delivery else '关闭'}"}
-        else:
-            raise HTTPException(status_code=404, detail="商品不存在")
-
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    if success:
+        return {"message": f"商品多数量发货状态已{'开启' if multi_quantity_delivery else '关闭'}"}
+    else:
+        raise HTTPException(status_code=404, detail="商品不存在")
 
 
 
