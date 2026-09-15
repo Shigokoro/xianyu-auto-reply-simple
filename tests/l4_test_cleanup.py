@@ -44,6 +44,8 @@ TEST_TABLES: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     # ★ S2：默认回复是**按账号一行**（cookie_id 是主键，不是命名实体）——验证时必须改完还原；
     #   登记在这里是为了"万一没还原"也能被 scan_residue 抓出来（内容带 TEST- 前缀）
     ("default_replies", ("cookie_id", "reply_content")),
+    # ★ S2：个人黑名单（买家级）——风控相关，测试数据必须能被扫出来
+    ("xy_personal_blacklist", ("buyer_id", "buyer_nick", "reason", "cookie_id", "item_id")),
 )
 
 

@@ -674,3 +674,38 @@ GET /static/login.html -> 200
 
 * 残留：`scan_residue = {}`（卡券已删、默认回复已还原）✓
 * 容器全量 **366 用例全过**（本批动了测试支撑文件，故照跑）· AST 契约一致 · 运行时 **216/216**
+
+---
+
+## 第 14 轮（2026-09-16）· S2 加深：黑名单管理真实 CRUD（批量新增 / 停用 / 删除）
+
+### 为什么挑这一页
+
+黑名单是**风控相关**页面：F-1「黑名单误拦」是历史真实缺陷，而这里是它的数据源头。
+列表与开关一旦和实际拦截逻辑不一致，表现是"该拦的没拦 / 不该拦的被拦"——两种都很难从日志看出来。
+
+### 走页面自己的函数（不绕过 UI）
+
+| 步骤 | 实测 |
+|---|---|
+| 批量新增 | `#blacklistBuyerIds` 填两行 → `createPersonalBlacklist()`（POST）：`total` 0→2，buyer_id = `TEST-S2-BUYER1/2`，nick / reason / `is_enabled=true` 逐项正确，toast「成功添加 2 条黑名单」，列表 2 行 |
+| 停用 | `togglePersonalBlacklist(id,false)`（**PATCH** `/{id}/toggle`）→ 回读 `is_enabled=false`，toast「黑名单已禁用」 |
+| 删除 | `deletePersonalBlacklist(id)` → `total` 2→0，DOM 回到「暂无黑名单记录」 |
+| 全程 | `jsErrors = 0`；识图 `_webtest/l4/s2crud-blacklist.png`（列表 2 行 + 状态开关 + 成功 toast） |
+
+### 顺手核了一遍「UI 调用的方法 vs 路由声明」
+
+`app.js` 用 `PATCH` 调 `/api/blacklist/personal/{id}/toggle`，后端声明也是 `@app.patch(...)` ✓ 一致。
+（这条检查有来由：前端调用、后端没有的**死接口**真出现过 —— 上一轮铲掉的 `getBenefitsInfo` 就是。
+顺带暴露我自己的一次误判：第一次 grep 只搜了 `get|post|put|delete`、没带 `patch`，差点把 toggle 误判成死接口。
+**判据不全 = 假结论**，这是本项目第 4 次同类教训。）
+
+### 加固
+
+`xy_personal_blacklist` 原本不在残留扫描表里 —— 已登记
+`("xy_personal_blacklist", ("buyer_id", "buyer_nick", "reason", "cookie_id", "item_id"))`。
+直查应用库复核：黑名单空、`default_replies` 已还原、`cards` 空 ⇒ **`scan_residue = {}`**。
+
+### 验证
+
+容器全量 **366 用例全过**（本批动了测试支撑文件）· AST 契约一致 · 运行时 **216/216**
