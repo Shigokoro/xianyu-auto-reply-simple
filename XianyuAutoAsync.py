@@ -14,9 +14,11 @@ from urllib.parse import parse_qs, urlparse
 from loguru import logger
 import websockets
 from conn.queue import BoundedMessageQueue, Priority, classify
-from conn.router import RoutingDecision, decide
+from conn.router import InboundKind, RoutingDecision, decide
 from conn.router import inspect as inspect_inbound
 from conn.session import (
+    ConnectionGuard,
+    NoActiveConnection,
     LandingWaiter,
     LivenessPolicy,
     LivenessProbe,
@@ -2062,6 +2064,13 @@ class XianyuLive:
         #   而主力自动发货路径完全没有落地校验的原因。
         #   现在改为"由主循环喂帧"：发送方只登记探针并等待。
         self._landing_waiter = LandingWaiter(logger=logger)
+        # ★ F-1 单连接原则：所有出站只能走当前这一条 WebSocket。
+        #   拿不到连接时 require() 抛 NoActiveConnection ——
+        #   **宁可抛异常也绝不悄悄新建连接**（新建正是平台回"被挤爆啦"的根因）。
+        self._connection_guard = ConnectionGuard()
+        # F-1: 主循环收到的会话快照缓存（peer_uid -> {text, modify_time, at}）。
+        #   fetch_conversation_last_message 靠它应答，不再为读一条会话额外建连。
+        self._conversation_snapshot_cache = {}
         # 没收到落会话回执时，是否拒绝打「卡券已发出」标记。
         # 默认 false：先只记录 + 告警，观察真实数据后再打开 ——
         # 不在真金白银的发货链路上引入未经现场验证的硬门控。
@@ -15783,121 +15792,125 @@ class XianyuLive:
         except Exception as e:
             logger.warning(f"【{self.cookie_id}】强制关闭时出现异常（已忽略）: {e}")
 
-    async def send_msg_once(self, toid, item_id, text):
-        """单次发送消息（创建新的WebSocket连接）"""
-        headers = self._build_websocket_headers()
-
-        logger.info(f"【{self.cookie_id}】开始单次发送消息: toid={toid}, item_id={item_id}")
-
-        # 兼容不同版本的websockets库
-        try:
-            async with websockets.connect(
-                self.base_url,
-                extra_headers=headers,
-                close_timeout=5  # 添加关闭超时
-            ) as websocket:
-                result = await self._handle_websocket_connection(websocket, toid, item_id, text)
-                if result:
-                    logger.info(f"【{self.cookie_id}】单次发送消息成功")
-                else:
-                    raise Exception("消息发送失败")
-        except TypeError as e:
-            # 安全地检查异常信息
-            error_msg = self._safe_str(e)
-
-            if "extra_headers" in error_msg:
-                logger.warning("websockets库不支持extra_headers参数，使用兼容模式")
-                # 使用兼容模式
-                async with websockets.connect(
-                    self.base_url,
-                    additional_headers=headers,
-                    close_timeout=5
-                ) as websocket:
-                    result = await self._handle_websocket_connection(websocket, toid, item_id, text)
-                    if result:
-                        logger.info(f"【{self.cookie_id}】单次发送消息成功(兼容模式)")
-                    else:
-                        raise Exception("消息发送失败")
-            else:
-                raise
-        except websockets.exceptions.ConnectionClosedError as e:
-            logger.warning(f"【{self.cookie_id}】WebSocket连接关闭: {self._safe_str(e)}")
-            # 连接关闭但消息可能已发送，不抛出异常
-        except Exception as e:
-            logger.error(f"【{self.cookie_id}】单次发送消息异常: {self._safe_str(e)}")
-            raise
-
     async def send_delivery_steps_once(self, toid, item_id, delivery_steps):
-        """单次发送发货步骤（创建新的WebSocket连接）。
+        """在**主连接**上发送发货步骤（★ F-1：不再为同一账号额外建连）。
 
-        返回 True 表示发送帧已被平台接受；返回 False 表示发送未确认或连接
-        在确认前关闭——调用方必须把 False 视为失败，禁止记入"已发送/已发货"。
+        旧实现每次都新建一条 WebSocket，且 headers 与主连接完全相同 ——
+        平台把它当成同账号的并发会话，回 RGV587_ERROR::哎哟喂,被挤爆啦，
+        并可能踢掉主连接、使 Cookie 失效。时序实证：09-09 16:35:14 自动发货建连
+        -> 16:36:16 触发滑块验证。
+
+        现在全程走主连接：
+          1) request_conversation_cid()：优先内存/持久化缓存/聊天记录，
+             最后才 create_chat，走的是主连接已有的 LWP 回执机制
+          2) _send_delivery_steps()：在主连接上发送
+          3) _await_delivery_landing()：等主循环喂回来的"内容已进入会话"回执
+
+        返回值语义与旧实现一致：True = 发送帧已被平台接受。
+        落会话结论写在 self.last_delivery_landed，供调用方（手动发货接口）如实上报。
         """
-        headers = self._build_websocket_headers()
+        try:
+            ws = self._connection_guard.require()
+        except NoActiveConnection:
+            # 刻意不退回"额外建连" —— 那正是 F-1 的病灶。
+            logger.error(
+                f"【{self.cookie_id}】主连接不可用，拒绝为同一账号新建 WebSocket（单连接原则）"
+            )
+            self.last_delivery_landed = False
+            return False
 
-        logger.info(f"【{self.cookie_id}】开始单次发送发货步骤: toid={toid}, item_id={item_id}, steps={len(delivery_steps or [])}")
+        logger.info(
+            f"【{self.cookie_id}】经主连接发送发货步骤: toid={toid}, item_id={item_id}, "
+            f"steps={len(delivery_steps or [])}"
+        )
+
+        cid = await self.request_conversation_cid(toid, item_id)
+        if not cid:
+            logger.error(
+                f"【{self.cookie_id}】无法获取会话ID（toid={toid}, item_id={item_id}），"
+                f"拒绝额外建连，按发送失败处理"
+            )
+            self.last_delivery_landed = False
+            return False
 
         try:
-            async with websockets.connect(
-                self.base_url,
-                extra_headers=headers,
-                close_timeout=5
-            ) as websocket:
-                result = await self._handle_websocket_connection_steps(websocket, toid, item_id, delivery_steps)
-                if result:
-                    logger.info(f"【{self.cookie_id}】单次发送发货步骤成功")
-                    return True
-                logger.warning(f"【{self.cookie_id}】单次发送发货步骤未获确认，按失败处理")
-                return False
-        except TypeError as e:
-            error_msg = self._safe_str(e)
-
-            if "extra_headers" in error_msg:
-                logger.warning("websockets库不支持extra_headers参数，使用兼容模式发送发货步骤")
-                async with websockets.connect(
-                    self.base_url,
-                    additional_headers=headers,
-                    close_timeout=5
-                ) as websocket:
-                    result = await self._handle_websocket_connection_steps(websocket, toid, item_id, delivery_steps)
-                    if result:
-                        logger.info(f"【{self.cookie_id}】单次发送发货步骤成功(兼容模式)")
-                        return True
-                    logger.warning(f"【{self.cookie_id}】单次发送发货步骤未获确认(兼容模式)，按失败处理")
-                    return False
-            else:
-                raise
-        except websockets.exceptions.ConnectionClosedError as e:
-            # 连接在确认前关闭：消息可能已发出也可能没有，绝不能当作成功
-            logger.error(
-                f"【{self.cookie_id}】WebSocket连接在发货确认前关闭，判定为发送失败: {self._safe_str(e)}"
-            )
+            await self._send_delivery_steps(ws, cid, toid, delivery_steps, log_prefix="发货")
+        except Exception as send_error:
+            logger.error(f"【{self.cookie_id}】主连接发送发货步骤失败: {self._safe_str(send_error)}")
+            self.last_delivery_landed = False
             return False
-        except Exception as e:
-            logger.error(f"【{self.cookie_id}】单次发送发货步骤异常: {self._safe_str(e)}")
-            raise
 
-    async def _read_conversation_from_ws(self, websocket, toid, item_id, deadline):
-        """在已建立的连接上读取目标买家会话的最后一条消息。"""
-        await self.init(websocket, prefer_existing_token=True)
-        await self.create_chat(websocket, toid, item_id)
+        probe = ""
+        for step in (delivery_steps or []):
+            if str(step.get("type") or "text") == "text":
+                probe = str(step.get("content") or "")
+                break
+        self.last_delivery_landed = await self._await_delivery_landing(probe)
+        if self.last_delivery_landed:
+            logger.info(f"【{self.cookie_id}】单次发送发货步骤成功（已收到落会话回执）")
+        else:
+            logger.warning(
+                f"【{self.cookie_id}】单次发送发货步骤: 帧已被平台接受，但未收到落会话回执"
+            )
+        return True
+
+    async def fetch_conversation_last_message(self, toid, item_id, timeout: float = 25.0):
+        """读取与该买家会话的最后一条消息（F-1：走主连接，不再额外建连）。
+
+        旧实现每次打开一条独立 WebSocket，headers 与主连接完全相同 ——
+        平台按同账号并发会话处理，回 RGV587_ERROR::被挤爆啦。
+
+        现在：
+          1) 在主连接上发 create_chat（只发不等）触发平台推送该会话
+          2) 主循环收到 singleChatConversation 后写入本地快照缓存
+          3) 这里轮询缓存直到 deadline
+
+        返回 (text, modify_time)；拿不到返回 (None, None)。
+        """
+        toid_text = str(toid or '').strip()
+        if not toid_text:
+            return None, None
+        try:
+            ws = self._connection_guard.require()
+        except NoActiveConnection:
+            logger.warning("【%s】主连接不可用，跳过会话读取（拒绝额外建连）" % self.cookie_id)
+            return None, None
+
+        baseline = (self._conversation_snapshot_cache.get(toid_text) or {}).get('at') or 0
+        try:
+            await self.create_chat(ws, toid_text, item_id)
+        except Exception as trigger_error:
+            logger.warning("【%s】触发会话推送失败: %s" % (self.cookie_id, self._safe_str(trigger_error)))
+
+        deadline = time.time() + max(8.0, float(timeout))
         while time.time() < deadline:
-            remaining = deadline - time.time()
-            if remaining <= 0:
-                break
-            try:
-                raw = await asyncio.wait_for(websocket.recv(), timeout=remaining)
-            except asyncio.TimeoutError:
-                break
-            try:
-                data = json.loads(raw if isinstance(raw, str) else raw.decode('utf-8', 'ignore'))
-            except Exception:
-                continue
-            if not isinstance(data, dict):
-                continue
-            conv = (data.get('body') or {}).get('singleChatConversation')
+            entry = self._conversation_snapshot_cache.get(toid_text)
+            if entry and entry.get('at', 0) > baseline:
+                _mtime = entry.get('modify_time')
+                _ltext = str(entry.get('text') or '')[:80]
+                logger.info(
+                    '【%s】会话读取(主连接): modifyTime=%s, last_text=%s'
+                    % (self.cookie_id, _mtime, _ltext)
+                )
+                return entry.get('text'), entry.get('modify_time')
+            await asyncio.sleep(0.5)
+        logger.warning("【%s】会话读取超时（toid=%s），主连接未推送该会话" % (self.cookie_id, toid_text))
+        return None, None
+
+    @staticmethod
+    def _extract_conversation_snapshot(message_data):
+        """从一条 singleChatConversation 报文里取出会话快照。
+
+        文本优先取 lastMessage.message.extension.reminderContent，
+        没有则解 lastMessage.message.content.custom.data（base64）。
+        """
+        try:
+            if not isinstance(message_data, dict):
+                return None
+            conv = (message_data.get('body') or {}).get('singleChatConversation')
             if not isinstance(conv, dict):
-                continue
+                return None
+            cid = str(conv.get('cid') or '').split('@')[0]
             last = (conv.get('lastMessage') or {}).get('message') or {}
             ext = last.get('extension') or {}
             text = str(ext.get('reminderContent') or '')
@@ -15908,33 +15921,9 @@ class XianyuLive:
                         text = base64.b64decode(data_b64).decode('utf-8', 'ignore')
                     except Exception:
                         text = ''
-            logger.info(
-                f"【{self.cookie_id}】会话读取: cid={conv.get('cid')}, "
-                f"modifyTime={conv.get('modifyTime')}, last_text={(text or '')[:80]}"
-            )
-            return text, conv.get('modifyTime')
-        return None, None
-
-    async def fetch_conversation_last_message(self, toid, item_id, timeout: float = 25.0):
-        """打开独立连接读取与该买家会话的最后一条消息。
-
-        返回 (text, modify_time)；读取失败返回 (None, None)。
-        用于独立验证"消息是否真正落入会话"（不依赖回显推送）。
-        """
-        headers = self._build_websocket_headers()
-        deadline = time.time() + max(8.0, float(timeout))
-        try:
-            try:
-                async with websockets.connect(self.base_url, extra_headers=headers, close_timeout=5) as websocket:
-                    return await self._read_conversation_from_ws(websocket, toid, item_id, deadline)
-            except TypeError as type_error:
-                if 'extra_headers' not in self._safe_str(type_error):
-                    raise
-                async with websockets.connect(self.base_url, additional_headers=headers, close_timeout=5) as websocket:
-                    return await self._read_conversation_from_ws(websocket, toid, item_id, deadline)
-        except Exception as probe_error:
-            logger.warning(f"【{self.cookie_id}】读取会话最后消息失败: {self._safe_str(probe_error)}")
-        return None, None
+            return {'cid': cid, 'text': text, 'modify_time': conv.get('modifyTime')}
+        except Exception:
+            return None
 
     def _cache_conversation_cid_from_message(self, message_data: dict):
         """从主连接收到的报文里缓存 (对方uid -> 会话cid)。
@@ -16086,79 +16075,6 @@ class XianyuLive:
         )
         return False
 
-    async def _handle_websocket_connection_steps(self, websocket, toid, item_id, delivery_steps):
-        """处理WebSocket连接的发货步骤发送逻辑。"""
-        try:
-            await self.init(websocket, prefer_existing_token=True)
-            await self.create_chat(websocket, toid, item_id)
-
-            timeout = 30
-            start_time = time.time()
-
-            async for message in websocket:
-                try:
-                    if time.time() - start_time > timeout:
-                        logger.warning(f"【{self.cookie_id}】WebSocket消息等待超时")
-                        break
-
-                    logger.info(f"【{self.cookie_id}】message: {message}")
-                    message = json.loads(message)
-                    cid = message["body"]["singleChatConversation"]["cid"]
-                    cid = cid.split('@')[0]
-                    # 诊断：记录本次发送使用的会话ID与目标买家，以及会话最后一条消息时间，
-                    # 便于核对"帧已发出但消息未落会话"的情况。
-                    try:
-                        _conv = message["body"]["singleChatConversation"]
-                        _last = (_conv.get('lastMessage') or {}).get('message') or {}
-                        _last_ext = _last.get('extension') or {}
-                        logger.warning(
-                            f"【{self.cookie_id}】发送会话诊断: cid={cid}, toid={toid}, "
-                            f"conv_keys={list(_conv.keys())[:12]}, "
-                            f"last_msg_modifyTime={_conv.get('modifyTime')}, "
-                            f"last_msg_content={(str(_last_ext.get('reminderContent') or _last)[:60])}"
-                        )
-                    except Exception as diag_error:
-                        logger.warning(f"【{self.cookie_id}】发送会话诊断异常: {self._safe_str(diag_error)}")
-                    await self._send_delivery_steps(
-                        websocket,
-                        cid,
-                        toid,
-                        delivery_steps,
-                        log_prefix="单次手动发货"
-                    )
-                    # 发送后观察回执：确认消息是否真正落会话
-                    _sent_text = ''
-                    for _step in (delivery_steps or []):
-                        if str(_step.get('type') or 'text') == 'text':
-                            _sent_text = str(_step.get('content') or '')
-                            break
-                    # ★ F-2：旧代码把返回值直接丢掉、然后无条件 log success + return True。
-                    #   同一个信号，手动路径据它判「未投递」，自动路径却判「成功」——
-                    #   这正是"平台显示已发货、买家说没收到"的假成功来源。
-                    #   这里接住结论：返回值语义不变（帧是否被平台接受），
-                    #   但落会话结论写进 last_delivery_landed，日志如实区分。
-                    _landed = await self._observe_delivery_landing(websocket, _sent_text, timeout=8.0)
-                    self.last_delivery_landed = bool(_landed)
-                    if _landed:
-                        logger.info(f'【{self.cookie_id}】send delivery steps success（已收到落会话回执）')
-                    else:
-                        logger.warning(
-                            f'【{self.cookie_id}】send delivery steps: 帧已被平台接受，'
-                            f'但未收到落会话回执 —— 买家可能收不到卡券'
-                        )
-                    return True
-                except KeyError:
-                    continue
-                except Exception as e:
-                    logger.warning(f"【{self.cookie_id}】处理消息异常: {self._safe_str(e)}")
-                    continue
-
-            logger.warning(f"【{self.cookie_id}】WebSocket连接关闭，未能发送发货步骤")
-            return False
-        except Exception as e:
-            logger.error(f"【{self.cookie_id}】WebSocket发货步骤处理异常: {self._safe_str(e)}")
-            return False
-
     async def _create_websocket_connection(self, headers):
         """创建WebSocket连接，兼容不同版本的websockets库，支持代理配置"""
         import websockets
@@ -16274,43 +16190,6 @@ class XianyuLive:
                         raise e2
             else:
                 raise e
-
-    async def _handle_websocket_connection(self, websocket, toid, item_id, text):
-        """处理WebSocket连接的具体逻辑"""
-        try:
-            await self.init(websocket)
-            await self.create_chat(websocket, toid, item_id)
-
-            # 添加超时处理，最多等待30秒
-            timeout = 30
-            start_time = time.time()
-
-            async for message in websocket:
-                try:
-                    # 检查是否超时
-                    if time.time() - start_time > timeout:
-                        logger.warning(f"【{self.cookie_id}】WebSocket消息等待超时")
-                        break
-
-                    logger.info(f"【{self.cookie_id}】message: {message}")
-                    message = json.loads(message)
-                    cid = message["body"]["singleChatConversation"]["cid"]
-                    cid = cid.split('@')[0]
-                    await self.send_msg(websocket, cid, toid, text)
-                    logger.info(f'【{self.cookie_id}】send message success')
-                    return True
-                except KeyError:
-                    # 消息格式不符合预期，继续等待
-                    continue
-                except Exception as e:
-                    logger.warning(f"【{self.cookie_id}】处理消息异常: {self._safe_str(e)}")
-                    continue
-
-            logger.warning(f"【{self.cookie_id}】WebSocket连接关闭，未能发送消息")
-            return False
-        except Exception as e:
-            logger.error(f"【{self.cookie_id}】WebSocket连接处理异常: {self._safe_str(e)}")
-            return False
 
     def is_chat_message(self, message):
         """判断是否为用户聊天消息"""
@@ -18323,6 +18202,7 @@ class XianyuLive:
                     # 兼容不同版本的websockets库
                     async with await self._create_websocket_connection(headers) as websocket:
                         self.ws = websocket
+                        self._connection_guard.bind(websocket)   # ★ F-1 单连接原则
                         logger.info(f"【{self.cookie_id}】WebSocket连接建立成功，开始初始化...")
 
                         try:
@@ -18408,6 +18288,20 @@ class XianyuLive:
                                     except Exception:
                                         pass
 
+                                    # F-1: 缓存会话快照，供 fetch_conversation_last_message
+                                    #   在主连接上应答，不再为读一条会话额外建连。
+                                    if inbound.kind is InboundKind.SINGLE_CHAT_CONVERSATION and inbound.peer_uid:
+                                        try:
+                                            _snap = self._extract_conversation_snapshot(message_data)
+                                            if _snap is not None:
+                                                self._conversation_snapshot_cache[inbound.peer_uid] = {
+                                                    'text': _snap.get('text'),
+                                                    'modify_time': _snap.get('modify_time'),
+                                                    'at': time.time(),
+                                                }
+                                        except Exception:
+                                            pass
+
                                     # 1) 会话报文：先更新 cid 缓存。
                                     #    发货等发送动作靠它直接用主连接发，避免额外建连
                                     #    （额外建连会被平台踢掉主连接/使会话失效，见 F-1）。
@@ -18477,6 +18371,7 @@ class XianyuLive:
                             # 注意：async with 会自动关闭 WebSocket，但我们需要清理引用
                             if self.ws == websocket:
                                 self.ws = None
+                                self._connection_guard.unbind(websocket)
                                 logger.info(f"【{self.cookie_id}】WebSocket连接已退出，引用已清理")
 
                 except InitAuthError as e:
@@ -18554,6 +18449,7 @@ class XianyuLive:
                             pass
                         finally:
                             self.ws = None
+                            self._connection_guard.unbind()
                             logger.info(f"【{self.cookie_id}】WebSocket引用已清理")
                     
                     # 对于连接关闭错误，也增加失败计数
