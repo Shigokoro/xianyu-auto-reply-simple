@@ -118,8 +118,40 @@
 
 ---
 
-## 3. 上线前门禁复核（在**测试容器**上跑，生产只负责部署）
+## 2.5 部署差异核对：代码要读的 env 是否都有（工具已就绪 + 结论已出）
 
+**风险点**：上线最常见的事故不是逻辑错，而是"代码读一个生产没提供的键"。本项已做完（只读）。
+
+对照物用**生产容器实际生效的 env**（`docker inspect` 导出），**不是 compose 文本** ——
+生产 compose 里有注释掉的键、也有 `${VAR:-default}` 形式，文本比对必误判。
+
+```powershell
+# 1) 导出生产 env（只读）
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "docker inspect xianyu-auto-reply-fix --format '{{range .Config.Env}}{{println .}}{{end}}'" | Out-File prod_env.txt -Encoding ascii
+# 2) 分层核对（退出码 0 = 无风险；1 = 存在 A 类风险）
+python tools\p7_env_audit.py --prod-env prod_env.txt
+```
+
+**核对结论（2026-09-16）**：
+
+| 层 | 结果 |
+|---|---|
+| A. 无默认值 + 按下标读取（缺了直接 KeyError） | **0 个**。反向验证：喂一个空 env 文件时会正确报出 `PLAYWRIGHT_BROWSERS_PATH` ⇒ 判据不是恒绿 |
+| B. 无默认值（需人工确认） | 8 个，逐个确认均安全：`APPDATA`/`LOCALAPPDATA`（在 `sys.platform == 'win32'` 分支内且有 `if` 守卫）、`COOKIES_STR`（可选种子）、`DASHBOARD_ANNOUNCEMENT_FILE/URL`（本地公告可选源）、`PUBLIC_IP`/`SERVER_HOST`（item_search 可选覆盖）、`QQ_NOTIFICATION_API_URL`（三级兜底后「未配置→跳过发送」并返回 False） |
+| C. 有默认值（生产未设 → 走默认） | 54 个 |
+| D. 生产提供且代码也读 | 5 个：`DB_PATH` `DOCKER_ENV` `PLAYWRIGHT_BROWSERS_PATH` `SQL_LOG_ENABLED` `SQL_LOG_LEVEL` |
+
+**★ 加密凭据的密钥延续性（本轮最重要的 P7 安全事实）**：
+`SECRET_ENCRYPTION_KEY` 生产未设 → 代码回落到 `<data>/.secret_encryption.key`；
+生产 `data/` 里**该文件确实存在**（44 字节，2026-07-22）⇒ 上线后 `cookies.password` 等加密字段
+仍能用同一把密钥解开，**不会因为换代码而解不开旧密文**。
+
+> 工具踩坑：第一版把 `os.environ['X'] = 'utf-8'`（**赋值**）当成读取，误报了一个 A 类风险
+> （`PYTHONIOENCODING`）。现在工具显式排除索引赋值 —— 判"读还是写"必须看行尾是否接 `=`。
+
+---
+
+## 3. 上线前门禁复核（在**测试容器**上跑，生产只负责部署）
 > **推荐一键跑**（把下面四道 + 部署源一致性 + 环境信息串起来，退出码 0 = 全绿，约 2 分钟）：
 >
 > ```powershell
