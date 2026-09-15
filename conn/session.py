@@ -1,0 +1,415 @@
+"""conn/session.py —— 单连接生命周期：连接 / 注册 / 心跳 / 重连 / 退避
+
+替换 XianyuAutoAsync.py 里散落的 main() + message_stream_watchdog_loop +
+heartbeat_loop + 一堆 \`self.xxx_task\` 裸引用。设计目标对应审计发现：
+
+  C-02（P0）业务流看门狗每 30 分钟**无条件**主动重连；而"心跳无响应"这一真正危险的
+      场景反而被 \`if heartbeat_age > stale: continue\` 排除在检测之外。
+      → LivenessPolicy.evaluate() 把判据彻底反过来：**业务空闲不重连，心跳失联必须重连**。
+
+  C-01（P0）人工 VNC 等待在 init() 里 while+sleep 最长 3600 秒，期间 WS 已建立但
+      未 /reg、无心跳、不消费消息。
+      → ManualVerificationGate 把等待放进独立任务，连接主循环照常走。
+
+  C-06（P1）取消心跳后不清引用、两处无保护覆盖 self.heartbeat_task → 心跳任务重复/孤儿。
+      → TaskRegistry 以**名字**管理任务，set/restart/cancel 都是幂等的。
+
+  C-13（P2）_create_tracked_task 只 discard 不取异常，异常被静默吞掉。
+      → TaskRegistry 给每个任务挂 done-callback，异常进 on_task_error 回调并计数。
+
+  C-15（P2）_start_message_queue_workers 直接 self.message_workers = [] → 旧 worker 泄漏。
+      → registry.replace_group() 先停旧的再起新的，不存在引用丢失路径。
+
+  C-07（P1）_execute_cookie_refresh fire-and-forget，实例重启后旧实例继续跑。
+      → cancel_all() 覆盖 registry 里的**全部**任务，不依赖手写字段清单。
+
+  F-1（P0）同一账号额外建 WebSocket（send_msg_once / send_delivery_steps_once /
+      fetch_conversation_last_message），平台回 RGV587_ERROR::被挤爆啦。
+      → ConnectionGuard：出站必须拿当前连接；拿不到就抛，绝不悄悄新建。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any, Awaitable, Callable, Dict, List, Optional
+
+__all__ = [
+    "ConnectionState",
+    "LivenessVerdict",
+    "LivenessPolicy",
+    "TaskRegistry",
+    "ConnectionGuard",
+    "NoActiveConnection",
+    "ManualVerificationGate",
+    "SessionMetrics",
+]
+
+
+# --------------------------------------------------------------------------- #
+class ConnectionState(Enum):
+    DISCONNECTED = "disconnected"
+    CONNECTING = "connecting"
+    CONNECTED = "connected"
+    RECONNECTING = "reconnecting"
+    FAILED = "failed"
+
+
+class LivenessVerdict(Enum):
+    """看门狗结论。只有 RECONNECT / HEARTBEAT_STALE 会导致主动重连。"""
+
+    HEALTHY = "healthy"                 # 心跳正常，业务空闲 —— 什么都不做
+    IN_GRACE = "in_grace"               # 刚连上，还在宽限期
+    NOT_CONNECTED = "not_connected"     # 没连上，交给主循环处理
+    HEARTBEAT_STALE = "heartbeat_stale" # ★ 心跳真实失联 —— 必须重连（旧代码跳过了这里）
+    RECONNECT = "reconnect"             # 显式要求重连
+
+
+# --------------------------------------------------------------------------- #
+@dataclass
+class LivenessPolicy:
+    """决定"是否需要主动重连"。
+
+    ★ 这是 C-02 的修复点。旧逻辑：
+        if heartbeat_age > heartbeat_stale_timeout: continue      # 心跳失联 -> 跳过检测
+        if business_idle < 1800: continue
+        reconnect("业务消息流长时间只有心跳，疑似假在线")            # 业务空闲 -> 掐连接
+      两条都反了。新逻辑：
+        业务空闲           -> HEALTHY（账号冷清是正常的，不是故障）
+        心跳应答缺失       -> HEARTBEAT_STALE（这才是真正的假在线）
+    """
+
+    heartbeat_interval: float = 15.0
+    heartbeat_timeout: float = 5.0
+    grace_period: float = 60.0
+
+    @property
+    def heartbeat_stale_timeout(self) -> float:
+        return max(self.heartbeat_timeout * 2.0, self.heartbeat_interval * 3.0)
+
+    def evaluate(
+        self,
+        *,
+        now: float,
+        connected_at: Optional[float],
+        last_heartbeat_response: Optional[float],
+        explicit_reconnect: bool = False,
+    ) -> LivenessVerdict:
+        if explicit_reconnect:
+            return LivenessVerdict.RECONNECT
+        if not connected_at:
+            return LivenessVerdict.NOT_CONNECTED
+        connected_for = now - connected_at
+        if connected_for < self.grace_period:
+            return LivenessVerdict.IN_GRACE
+
+        stale_after = self.heartbeat_stale_timeout
+        if last_heartbeat_response is None:
+            # 连上这么久了从没收到过心跳应答 -> 假在线
+            if connected_for > stale_after:
+                return LivenessVerdict.HEARTBEAT_STALE
+            return LivenessVerdict.IN_GRACE
+        if (now - last_heartbeat_response) > stale_after:
+            return LivenessVerdict.HEARTBEAT_STALE
+
+        # 心跳健康 —— 业务空闲不算故障，不动它。
+        return LivenessVerdict.HEALTHY
+
+    def should_reconnect(self, verdict: LivenessVerdict) -> bool:
+        return verdict in (LivenessVerdict.RECONNECT, LivenessVerdict.HEARTBEAT_STALE)
+
+
+# --------------------------------------------------------------------------- #
+TaskErrorHook = Callable[[str, BaseException], None]
+
+
+class TaskRegistry:
+    """按名字管理后台任务 —— 幂等启停，异常不丢（C-06 / C-13 / C-15）。"""
+
+    def __init__(self, *, on_error: Optional[TaskErrorHook] = None, logger: Any = None) -> None:
+        self._tasks: Dict[str, asyncio.Task] = {}
+        self._on_error = on_error
+        self._logger = logger
+        self.error_count = 0
+        self.started_count = 0
+        self.cancelled_count = 0
+
+    # ---------------- 查询 ----------------
+    def names(self) -> List[str]:
+        return sorted(self._tasks)
+
+    def get(self, name: str) -> Optional[asyncio.Task]:
+        return self._tasks.get(name)
+
+    def is_running(self, name: str) -> bool:
+        t = self._tasks.get(name)
+        return t is not None and not t.done()
+
+    def running_names(self) -> List[str]:
+        return sorted(n for n, t in self._tasks.items() if not t.done())
+
+    # ---------------- 启动 ----------------
+    def ensure(self, name: str, factory: Callable[[], Awaitable[Any]], *, restart: bool = False) -> asyncio.Task:
+        """幂等地保证名为 name 的任务在跑。
+
+        restart=True 时先取消旧任务再起新的（心跳这类依赖具体 WebSocket 的任务用）。
+        """
+        existing = self._tasks.get(name)
+        if existing is not None and not existing.done():
+            if not restart:
+                return existing
+            existing.cancel()
+        task = asyncio.create_task(factory(), name=name)
+        self._tasks[name] = task
+        self.started_count += 1
+        task.add_done_callback(lambda t, _n=name: self._on_done(_n, t))
+        return task
+
+    def replace_group(self, prefix: str, factories: List[Callable[[], Awaitable[Any]]]) -> List[asyncio.Task]:
+        """整组替换（如消息 worker）：先取消同前缀的旧任务，再起新的。
+
+        避免旧实现里 \`self.message_workers = []\` 那样丢掉引用后旧 worker 变孤儿（C-15）。
+        """
+        self.cancel_prefix_sync(prefix)
+        out = []
+        for i, factory in enumerate(factories):
+            out.append(self.ensure("%s%d" % (prefix, i), factory, restart=True))
+        return out
+
+    # ---------------- 结束回调 ----------------
+    def _on_done(self, name: str, task: asyncio.Task) -> None:
+        if task.cancelled():
+            return
+        exc = task.exception()
+        if exc is None:
+            return
+        self.error_count += 1
+        if self._on_error is not None:
+            try:
+                self._on_error(name, exc)
+            except Exception:
+                pass
+        elif self._logger is not None:
+            try:
+                self._logger.error("后台任务 %s 异常退出: %r" % (name, exc))
+            except Exception:
+                pass
+
+    # ---------------- 取消 ----------------
+    def cancel(self, name: str) -> bool:
+        t = self._tasks.get(name)
+        if t is None:
+            return False
+        if not t.done():
+            t.cancel()
+            self.cancelled_count += 1
+        self._tasks.pop(name, None)
+        return True
+
+    def cancel_prefix_sync(self, prefix: str) -> int:
+        n = 0
+        for name in [n for n in self._tasks if n.startswith(prefix)]:
+            if self.cancel(name):
+                n += 1
+        return n
+
+    async def cancel_all(self, *, timeout: float = 10.0) -> int:
+        """取消全部任务并等它们真正结束。覆盖所有任务，不依赖手写字段清单（C-07）。"""
+        names = list(self._tasks)
+        tasks = [t for t in self._tasks.values() if not t.done()]
+        for t in tasks:
+            t.cancel()
+        self._tasks.clear()
+        self.cancelled_count += len(tasks)
+        if tasks:
+            try:
+                await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=timeout)
+            except asyncio.TimeoutError:
+                if self._logger is not None:
+                    try:
+                        self._logger.warning("cancel_all 等待超时，仍有任务未结束: %s" % names)
+                    except Exception:
+                        pass
+        return len(tasks)
+
+
+# --------------------------------------------------------------------------- #
+class NoActiveConnection(RuntimeError):
+    """出站时没有可用连接。
+
+    刻意设计成抛异常而不是"悄悄新建一条" —— 新建连接正是 F-1 的根因
+    （平台回 RGV587_ERROR::被挤爆啦）。
+    """
+
+
+class ConnectionGuard:
+    """单连接原则（F-1 红线）：所有出站只能走当前这一条 WebSocket。"""
+
+    def __init__(self) -> None:
+        self._ws: Any = None
+        self.rejected_count = 0
+        self.bound_count = 0
+
+    def bind(self, ws: Any) -> None:
+        self._ws = ws
+        self.bound_count += 1
+
+    def unbind(self, ws: Any = None) -> None:
+        if ws is None or self._ws is ws:
+            self._ws = None
+
+    @property
+    def bound(self) -> bool:
+        return self._ws is not None
+
+    def current(self) -> Any:
+        return self._ws
+
+    def require(self) -> Any:
+        ws = self._ws
+        if ws is None:
+            self.rejected_count += 1
+            raise NoActiveConnection(
+                "当前没有可用的 WebSocket 连接；禁止为同一账号新建连接（单连接原则）"
+            )
+        return ws
+
+    def is_current(self, ws: Any) -> bool:
+        return ws is not None and ws is self._ws
+
+
+# --------------------------------------------------------------------------- #
+class ManualVerificationGate:
+    """人工 VNC 验证等待 —— 独立任务，不阻塞连接主循环（C-01）。
+
+    旧实现把等待写在 init() 的同步路径里（while + await sleep，最长 3600 秒），
+    期间 WebSocket 虽然建立成功，却没有 /reg、没有心跳、不消费消息 —— 账号实际离线。
+
+    新实现只维护闸门状态，**不持有任何 asyncio 原语**：
+      open() / satisfy() / cancel() / remaining() / is_open 都是纯同步方法，
+      可以从任意上下文（包括线程、同步回调）安全调用；
+      wait() 用轮询实现，不绑定具体事件循环。
+    这样既避免了 `asyncio.Event()` 在 loop 之外构造就抛
+    RuntimeError("There is no current event loop") 的问题，也让调用方不必关心
+    自己处在哪个 loop 里。
+    """
+
+    def __init__(
+        self,
+        *,
+        default_timeout: float = 3600.0,
+        poll_interval: float = 0.5,
+        logger: Any = None,
+    ) -> None:
+        self.default_timeout = float(default_timeout)
+        self.poll_interval = max(0.01, float(poll_interval))
+        self._open = False
+        self._opened_at: Optional[float] = None
+        self._deadline: Optional[float] = None
+        self._reason = ""
+        self._logger = logger
+        self.opened_count = 0
+        self.timed_out_count = 0
+        self.satisfied_count = 0
+
+    @property
+    def is_open(self) -> bool:
+        return self._open
+
+    @property
+    def reason(self) -> str:
+        return self._reason
+
+    def remaining(self, now: Optional[float] = None) -> float:
+        if not self._open or self._deadline is None:
+            return 0.0
+        return max(0.0, self._deadline - (now if now is not None else time.time()))
+
+    def open(self, reason: str = "manual_required", timeout: Optional[float] = None) -> None:
+        """打开闸门。**纯同步、立即返回**，绝不阻塞连接主循环。"""
+        self._open = True
+        self._opened_at = time.time()
+        self._deadline = self._opened_at + float(timeout if timeout is not None else self.default_timeout)
+        self._reason = reason
+        self.opened_count += 1
+
+    def satisfy(self, reason: str = "vnc_connected") -> bool:
+        """人工已完成（例如检测到 VNC 接入）。"""
+        if not self._open:
+            return False
+        self._open = False
+        self._deadline = None
+        self._reason = reason
+        self.satisfied_count += 1
+        return True
+
+    def cancel(self, reason: str = "cancelled") -> bool:
+        return self.satisfy(reason)
+
+    async def wait(self) -> bool:
+        """供**独立任务**等待闸门关闭。True=人工满足，False=超时。"""
+        if not self._open:
+            return True
+        while self._open:
+            left = self.remaining()
+            if left <= 0:
+                self._open = False
+                self._deadline = None
+                self.timed_out_count += 1
+                return False
+            await asyncio.sleep(min(self.poll_interval, max(0.01, left)))
+        return True
+
+
+# --------------------------------------------------------------------------- #
+@dataclass
+class SessionMetrics:
+    """连接层计数 —— 用来验证"连续 24h 无自掐重连"这条验收门。"""
+
+    connects: int = 0
+    disconnects: int = 0
+    reconnects_self_inflicted: int = 0     # 由本进程主动断开引起的重连（旧代码 28 次/天）
+    reconnects_heartbeat_stale: int = 0    # 心跳失联引起的重连（这是正常的）
+    reconnects_external: int = 0           # 平台/网络断开
+    watchdog_ticks: int = 0
+    watchdog_idle_skips: int = 0           # 因"业务空闲但心跳正常"而未动作的次数
+    guard_rejections: int = 0              # 单连接原则拒绝次数
+    manual_gate_opens: int = 0
+    manual_gate_timeouts: int = 0
+    started_at: float = field(default_factory=time.time)
+    reason_counts: Dict[str, int] = field(default_factory=dict)
+
+    def note_reconnect(self, reason: str, *, self_inflicted: bool = False, heartbeat_stale: bool = False) -> None:
+        if self_inflicted:
+            self.reconnects_self_inflicted += 1
+        elif heartbeat_stale:
+            self.reconnects_heartbeat_stale += 1
+        else:
+            self.reconnects_external += 1
+        self.reason_counts[reason] = self.reason_counts.get(reason, 0) + 1
+
+    def snapshot(self) -> Dict[str, Any]:
+        return {
+            "connects": self.connects,
+            "disconnects": self.disconnects,
+            "reconnects_self_inflicted": self.reconnects_self_inflicted,
+            "reconnects_heartbeat_stale": self.reconnects_heartbeat_stale,
+            "reconnects_external": self.reconnects_external,
+            "watchdog_ticks": self.watchdog_ticks,
+            "watchdog_idle_skips": self.watchdog_idle_skips,
+            "guard_rejections": self.guard_rejections,
+            "manual_gate_opens": self.manual_gate_opens,
+            "manual_gate_timeouts": self.manual_gate_timeouts,
+            "uptime_seconds": round(time.time() - self.started_at, 1),
+            "reason_counts": dict(self.reason_counts),
+        }
+
+    def assert_no_self_inflicted_reconnect(self) -> None:
+        """验收门断言：不允许出现自掐重连。"""
+        if self.reconnects_self_inflicted:
+            raise AssertionError(
+                "出现 %d 次自掐重连（应为 0）：%r"
+                % (self.reconnects_self_inflicted, self.reason_counts)
+            )
