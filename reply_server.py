@@ -30,6 +30,7 @@ from services import delivery_preflight      # ★ C3：手动发货前置判定
 from services import delivery_result          # ★ C3：响应信封与进度文案（纯函数）
 from services import delivery_reason          # ★ C3：发货日志原因的写入/解析（成对，有往返测试）
 from services import delivery_unit            # ★ C3：发货单元的形状与失败文案（纯函数）
+from services import delivery_resend          # ★ C3：强制重发前置重置的判定与文案（纯函数）
 from config import RISK_CONTROL
 from file_log_collector import setup_file_logging, get_file_log_collector
 from ai_reply_engine import ai_reply_engine
@@ -13403,24 +13404,25 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
         # 强制重发：先重置该订单的发货状态（历史"假成功"订单的修复入口）。
         # 订单已是"已发货"时同样需要重置，否则发货单元已标记完成会走成空转。
         if effective_force:
+            # ★ C3（第五刀·第 1 段）：文案与 reason 的构造移到 services/delivery_resend.py（纯函数）。
+            #   注意门禁仍是 effective_force，而文案/reason 用 force —— 这一区别由该模块的测试钉死。
             log_with_user(
                 'warning',
-                f"手动发货{'（强制重发）' if force else '（已发货订单补发卡券）'}: "
-                f"订单 {order_id} 先重置发货状态再发送",
+                delivery_resend.resend_notice(order_id, force),
                 current_user,
             )
             try:
                 reset_info = xianyu_instance.reset_delivery_state_for_resend(
-                    order_id, reason='手动强制重发' if force else '已发货订单补发卡券'
+                    order_id, reason=delivery_resend.resend_reason(force)
                 )
                 log_with_user(
                     'warning',
-                    f"手动发货: 已重置发货单元 {reset_info.get('reset_units', 0)} 条，开始重新发送",
+                    delivery_resend.reset_done_notice(reset_info),
                     current_user,
                 )
             except Exception as reset_error:
-                log_with_user('error', f"手动发货重置失败: {reset_error}", current_user)
-                return {"success": False, "delivered": False, "message": f"重置发货状态失败: {reset_error}"}
+                log_with_user('error', delivery_resend.reset_failed_log_text(reset_error), current_user)
+                return delivery_result.fail(delivery_resend.reset_failed_message(reset_error))
 
         progress_summary_before = xianyu_instance._summarize_delivery_progress(order_id, expected_quantity)
         pending_finalize_units = delivery_result.pending_finalize_indexes(

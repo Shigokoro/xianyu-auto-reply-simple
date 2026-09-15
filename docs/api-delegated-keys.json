@@ -8,25 +8,30 @@
    "data_card_pending_consume",
    "data_line",
    "data_reservation_status",
+   "delivered",
    "delivery_steps",
    "delivery_unit_index",
    "error",
    "item_config_mode",
    "match_mode",
+   "message",
    "order_spec_mode",
    "rule_id",
    "rule_keyword",
    "rule_meta",
    "rule_spec_mode",
    "status",
+   "success",
    "unit_index"
   ],
   "provided_by": [
    "services.delivery_preflight.blacklist_rejection",
-   "services.delivery_unit.rule_meta / prepared_unit / unit_*"
+   "services.delivery_unit.rule_meta / prepared_unit / unit_*",
+   "services.delivery_resend.resend_notice / reset_done_notice / reset_failed_message （第五刀第 1 段：失败信封的 success/delivered/message 与三条文案由它提供）"
   ],
   "pinned_by_test": [
    "tests/test_services_delivery_preflight.py",
+   "tests/test_services_delivery_resend.py",
    "tests/test_services_delivery_unit.py"
   ]
  },
