@@ -139,3 +139,50 @@
 | 检查/立即/执行更新按钮 | **0 个** ✅ |
 | 重启系统按钮 | **1 个**（保留）✅ |
 | 更新日志弹窗 | `v1.0.0` / `2026-09-15` / 12 条本项目记录，无 `@qum22`、无 PR 编号 ✅ |
+## 第 4 轮（2026-09-15 续）· 交互链路验证
+
+前几轮验证的是**渲染**；这一轮开始跑「点按钮 → 调接口 → 出结果」的完整链路。
+
+### 卡券管理（全链路通过）
+
+| 步骤 | 操作 | 结果 |
+|---|---|---|
+| 新建 | 填写「固定文字」卡券并保存 | `POST /cards` → **200**，返回 `{id:55, name:"L4-TEST-CARD", type:"text", text_content:"L4 自动化测试卡密 ABC-123", enabled:true}` |
+| 列表 | 刷新后查看 | 行内容 `L4-TEST-CARD / 固定文字 / 普通卡券 / 1 / 立即 / 启用 / 2026-9-15 23:07:22` ✅ |
+| 删除 | 点行内删除（`deleteCard(55)`） | `DELETE` → **200**，返回 `[]` ✅ |
+| 空状态 | 删除后 | 表格显示占位行「暂无卡券数据 / 点击"添加卡券"开始创建您的第一个卡券」✅ |
+
+### 自动发货规则（新建 / 删除通过，编辑未验证）
+
+| 步骤 | 操作 | 结果 |
+|---|---|---|
+| 前置 | 先建一张卡券 | `id=56 L4-RULE-CARD`，并出现在规则弹窗的「匹配卡券」下拉中 ✅ |
+| 新建 | 关键字 + 选卡券 + 启用 + 保存 | 规则列表出现 `L4-TEST-ITEM / L4 自动化测试规则 / L4-RULE-CARD / 固定文字 / 启用 / 0` ✅ |
+| API 复核 | `GET /delivery-rules` | `[{id:1, keyword:"L4-TEST-ITEM", card_id:56, delivery_count:1, enabled:true, description:"L4 自动化测试规则"}]` ✅ |
+| 删除 | `deleteDeliveryRule(1)` | 列表回到「暂无发货规则」占位 ✅，`GET /delivery-rules` → `[]`（无重复残留）✅ |
+| **编辑** | `editDeliveryRule(1)` | **未验证** —— 见下 |
+
+### 编辑链路为什么没测成（是我的测试写错，不是产品缺陷）
+
+`editDeliveryRule()` 打开的是**另一个弹窗** `editDeliveryRuleModal`，字段 ID 也整套不同：
+
+```
+新增弹窗: cardName / productKeyword / selectedCard / deliveryCount / ruleEnabled / ruleDescription
+编辑弹窗: editRuleId / editProductKeyword / editSelectedCard / editDeliveryCount / editRuleEnabled / editRuleDescription
+```
+
+我沿用了新增弹窗的 ID 去填编辑弹窗，`#productKeyword` 取到的是**新增弹窗里残留的旧值**，
+随后又调了新增的保存函数 `saveDeliveryRule()`（而非编辑的保存函数）—— 等于什么都没改。
+列表行保持 `L4-TEST-ITEM` 不变，说明**编辑没有被触发**，而不是编辑失败。
+
+事后用 `GET /delivery-rules` 复核确认**没有产生重复规则**（`[]`），测试数据已清理完毕。
+
+### 本轮结论
+
+- 「卡券管理」的**增 / 查 / 删**三条链路完整可用，含空状态渲染
+- 「自动发货规则」的**增 / 查 / 删**三条链路完整可用
+- 编辑链路**待下一轮用正确的字段 ID 重测**
+
+### 测试数据清理
+
+所有测试产生的卡券与规则已删除，`GET /cards` 与 `GET /delivery-rules` 均返回 `[]`。
