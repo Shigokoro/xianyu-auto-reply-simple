@@ -2071,6 +2071,24 @@ class XianyuLive:
         # F-1: 主循环收到的会话快照缓存（peer_uid -> {text, modify_time, at}）。
         #   fetch_conversation_last_message 靠它应答，不再为读一条会话额外建连。
         self._conversation_snapshot_cache = {}
+
+        # ★ F2：超时未结算订单的补偿刷新必须**有上限**。
+        #   旧实现每次刷新都会把 updated_at 写成当前时间，10 分钟后又满足"陈旧"条件 ——
+        #   于是同一订单被无限重试。实证：订单 3316981044035023495（2026-08-19 创建，
+        #   无任何发货记录）被每 10 分钟抓一次详情页（每次起一个无头浏览器），
+        #   连续跑了 15 小时以上，"订单状态解析为 unknown" 当日计数 91 次。
+        #   这里加：尝试次数上限 + 指数退避 + 陈年订单不发闸门。
+        self._stale_recovery_attempts: Dict[str, Dict[str, float]] = {}
+        self._stale_recovery_max_attempts = max(1, int(
+            os.environ.get("XY_STALE_RECOVERY_MAX_ATTEMPTS", "3") or 3
+        ))
+        self._stale_recovery_backoff_base = max(60.0, float(
+            os.environ.get("XY_STALE_RECOVERY_BACKOFF_SECONDS", "600") or 600
+        ))
+        # 补偿发货的年龄闸门：超过这个天数的订单不再自动补发卡券（0 = 关闭闸门）
+        self._stale_recovery_delivery_max_age_days = float(
+            os.environ.get("XY_STALE_RECOVERY_DELIVERY_MAX_AGE_DAYS", "7") or 7
+        )
         # 没收到落会话回执时，是否拒绝打「卡券已发出」标记。
         # 默认 false：先只记录 + 告警，观察真实数据后再打开 ——
         # 不在真金白银的发货链路上引入未经现场验证的硬门控。
@@ -4873,6 +4891,72 @@ class XianyuLive:
             )
             return False
 
+    @staticmethod
+    def _parse_db_timestamp(raw) -> Optional[float]:
+        """把 SQLite CURRENT_TIMESTAMP 写下的时间串解析成 epoch 秒。
+
+        SQLite 的 CURRENT_TIMESTAMP 用 UTC，格式是 YYYY-MM-DD HH:MM:SS
+        （日志里 updated_at 比本地时间早 8 小时即为佐证）。
+        解析不出来返回 None，调用方按"不知道年龄"处理。
+        """
+        if not raw:
+            return None
+        text = str(raw).strip()
+        if not text:
+            return None
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
+            try:
+                dt = datetime.strptime(text[:19] if len(text) >= 19 else text, fmt)
+                return (dt - datetime(1970, 1, 1)).total_seconds()
+            except Exception:
+                continue
+        return None
+
+    def _is_recovery_delivery_too_old(self, *orders) -> bool:
+        """补偿发货的年龄闸门（★ F2）。
+
+        对陈年订单自动补发卡券既无业务意义，又有误发货风险：
+        实证里那个 2026-08-19 的订单在一个月后仍会被补偿流程补发。
+        超过 _stale_recovery_delivery_max_age_days 天就不再自动发货。
+        """
+        limit_days = self._stale_recovery_delivery_max_age_days
+        if limit_days <= 0:
+            return False
+        for order in orders:
+            if not isinstance(order, dict):
+                continue
+            raw = order.get('platform_created_at') or order.get('created_at')
+            ts = self._parse_db_timestamp(raw)
+            if ts is None:
+                continue
+            age_days = (time.time() - ts) / 86400.0
+            return age_days > limit_days
+        return False
+
+    def _stale_recovery_gate(self, order_id: str) -> str:
+        """返回 'go' / 'backoff' / 'exhausted'。同时推进计数与退避时间。"""
+        now = time.time()
+        state = self._stale_recovery_attempts.get(order_id)
+        if state is None:
+            if len(self._stale_recovery_attempts) >= 500:
+                # 兜底：太久没动过的记录先清掉，避免无界增长
+                oldest = sorted(
+                    self._stale_recovery_attempts.items(), key=lambda kv: kv[1].get("next_at", 0)
+                )[:100]
+                for key, _ in oldest:
+                    self._stale_recovery_attempts.pop(key, None)
+            state = {"attempts": 0.0, "next_at": 0.0}
+            self._stale_recovery_attempts[order_id] = state
+        if state.get('attempts', 0) >= self._stale_recovery_max_attempts:
+            return 'exhausted'
+        if now < state.get('next_at', 0):
+            return 'backoff'
+        state['attempts'] = state.get('attempts', 0) + 1
+        state['next_at'] = now + self._stale_recovery_backoff_base * (
+            2 ** (state['attempts'] - 1)
+        )
+        return 'go'
+
     def _get_stale_unsettled_orders(self, older_than_minutes: int = 10, limit: int = 5) -> list:
         from db_manager import db_manager
 
@@ -4919,6 +5003,21 @@ class XianyuLive:
         for order in stale_orders:
             order_id = order.get('order_id')
             old_status = order.get('order_status')
+            # F2: 先过闸门（次数上限 + 指数退避）。
+            #   旧实现没有任何上限：刷新会把 updated_at 写成当前时间，
+            #   10 分钟后又满足"陈旧"条件，于是一单一刷就是十几个小时。
+            gate = self._stale_recovery_gate(order_id)
+            if gate == 'exhausted':
+                logger.warning(
+                    f"【{self.cookie_id}】放弃补偿刷新: order_id={order_id} "
+                    f"已连续尝试 {self._stale_recovery_max_attempts} 次仍无进展，停止重试"
+                )
+                continue
+            if gate == 'backoff':
+                logger.debug(f"【{self.cookie_id}】补偿刷新退避中，本次跳过: order_id={order_id}")
+                continue
+
+            attempts_now = int(self._stale_recovery_attempts.get(order_id, {}).get('attempts', 0))
             try:
                 logger.info(
                     f"【{self.cookie_id}】补偿刷新订单详情: order_id={order_id}, "
@@ -4936,7 +5035,15 @@ class XianyuLive:
                 latest_order = db_manager.get_order_by_id(order_id) or {}
                 latest_status = db_manager._normalize_order_status(latest_order.get('order_status'))
                 if latest_status == 'pending_ship':
-                    if await self._auto_deliver_recovered_pending_order(
+                    # F2: 陈年订单不自动补发卡券。
+                    #   实证：2026-08-19 创建的订单在一个月后仍会被这条路径补发。
+                    if self._is_recovery_delivery_too_old(latest_order, order):
+                        logger.warning(
+                            f"【{self.cookie_id}】拒绝为陈年订单补偿发货: order_id={order_id}, "
+                            f"created_at={latest_order.get('platform_created_at') or latest_order.get('created_at')}, "
+                            f"超过 {self._stale_recovery_delivery_max_age_days} 天 —— 需人工确认后手动发货"
+                        )
+                    elif await self._auto_deliver_recovered_pending_order(
                         latest_order,
                         fallback_order=order,
                         source='stale_unsettled_recovery',
