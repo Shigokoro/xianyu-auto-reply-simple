@@ -140,12 +140,14 @@ function lines(p){ const s=fs.readFileSync(p,'latin1'); let n=0;
 | **S0 冻结基线** | ✅ | `1a3c2d0` `c923cc3` | git init + tag `pre-L4`；基线 `.py = 85,212 行`（与 PLAN 完全一致） |
 | **S1-P1 独立化** | ✅ | `1f430d7` | 去作者品牌（收款码/头像/赞助按钮/死样式/孤儿脚本）+ 切断远端更新（热更新 UI/自动检查/8 条路由 410/公告只读本地） |
 | **S1-P2 骨架** | ✅ | `256ec8a` | `kernel/` 17,019 行原样搬迁（逐行核对 verbatim，只有 2 行 import）；`store/ conn/ domain/ services/ modules/ api/` 目录占位 |
-| **S1-P3 连接层** | 🟡 进行中 | `1b04b8a` `e563aa6` | `conn/{session,queue,router}` 已建，65 个回归测试；**看门狗判据已接线（C-02 修复）**。主循环主体尚未替换，待假 WS 服务端验证 |
-| **S1-P4 域层** | ⬜ | | delivery → orders → reply 逐域切换 |
-| **S1-P5 API 层** | ⬜ | | `reply_server.py` 重写，路由 128 → ~40；同时消除 `/api/update/*` 与 auto_updater 依赖 |
-| **S1-P6 清理** | ⬜ | | C 组删除 + `app.js` 里不可达的 `hotUpdate*` 死代码 |
-| **S2 完善功能与 UI** | ⬜ | | |
-| **S3 修复 bug** | ⬜ | | |
+| **S1-P3 连接层** | ✅ | `1b04b8a` `e563aa6` | `conn/{session,queue,router,locks}` 建立并接入主循环；看门狗判据反转（C-02）已修 |
+| **S1-P4 域层 + 缺陷修复** | ✅ | `2ea3257` 等 | 域层骨架（delivery/orders/reply 判定纯函数化）；**23 项缺陷修复**（P0 3/3、P1 16/17），每项带回归测试；D4 多用户登录移除 |
+| **方案 C（API 层）** | ✅ 到 C3 第四刀 | 见 `PLAN-C-PROGRESS.md` | C1 统一错误出口 / C2 CRUD 家族工厂×2 / C3 四刀（preflight·result·reason·unit 纯函数，49 例）。**行数目标实测不可达**，方案 C 行数中性 |
+| **S1-P6 / S2 前端清理** | ✅ | `7ac6706` | app.js 热更新残留 −894 行（含 S0 漏网的作者侧权益远端查询 `116.196.116.76/version.php`）；20 页全量巡检 0 JS 错误 |
+| **S2 完善功能与 UI** | ✅ | `8d64c98` | 消息过滤页**真实 CRUD 全链路**（新增/编辑/删除）；商品发布/在线客服为渲染级验证（需真实账号与会话） |
+| **S3 修复 bug** | 🟡 2/3 | `1fb1e3f` `7efb117` | ①手动 vs 自动刷新互斥（补反方向）②F-3 残留窗口收口；**③C-03 另一半待用户定处置**（落点在 kernel/） |
+| **B-1 Server酱³ 通知渠道** | ✅（真机推送待验） | `13a455c` | 渠道前后端 + db_version **1.8** 迁移（幂等守卫）+ 测试链路委派；真机推送需真实 `sctp` SendKey + 外网 |
+| **P7 上线** | ⏸ 等用户确认 | `69213ae` `02026c1` | 清单 + 一键门禁脚本就绪：`docs/P7-ROLLOUT-CHECKLIST.md`｜`tools/l4_gate.ps1`；生产全程未触碰 |
 
 ### 行数追踪（口径：`\n` 计数，排除 static/lib）
 
