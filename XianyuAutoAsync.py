@@ -1635,6 +1635,19 @@ class XianyuLive:
     async def _cancel_background_tasks(self):
         """取消并清理所有后台任务（保留此方法用于程序退出时的完整清理）"""
         try:
+            # ★ C-03 另一半：滑块 worker 跑在**裸线程**里（同步 Playwright），不是 asyncio 任务，
+            #   任务取消机制碰不到它。这里先有界等它收尾，再走后面的任务取消。
+            #   Python 无法强杀线程 ⇒ 等不到就如实告警（浏览器由该线程自身的 finally 关闭）。
+            try:
+                from kernel.slider_stealth import XianyuSliderStealth
+                _slider_left = XianyuSliderStealth.wait_for_slider_workers(timeout=10.0)
+                if _slider_left:
+                    logger.warning(
+                        f"【{self.cookie_id}】停止时仍有 {len(_slider_left)} 个滑块线程未结束，继续后续清理"
+                    )
+            except Exception as _slider_wait_err:
+                logger.debug(f"【{self.cookie_id}】等待滑块线程收尾失败: {_slider_wait_err}")
+
             tasks_to_cancel = []
             
             # 收集所有需要取消的任务（只收集未完成的任务）

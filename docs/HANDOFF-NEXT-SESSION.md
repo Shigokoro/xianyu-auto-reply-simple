@@ -171,6 +171,13 @@ P0 3/3、P1 16/17。重点：`F-16` 卡券确认标记 · `F-2` 落地回执 · 
 ### S3 修复 bug
 
 * `C-03` 另一半：`_run_sync_method_on_fresh_thread` 仍是裸 daemon 线程（无 timeout/join）→ 取消后线程与浏览器仍会存活；
+  > **2026-09-16 状态更新（第 47 轮 · 用户授权改 kernel 后完成）**：**已修**。四处改动：
+  > ① 每个 worker 登记进 `_SLIDER_WORKERS`（含起点时间，线程结束自动摘除）→ 可观测；
+  > ② 超时**可选**且默认关闭（`XY_SLIDER_THREAD_TIMEOUT>0` 才启用，避免误杀"人工滑块本来就要等几分钟"）；
+  > ③ 取消/超时时标记 `orphaned` + WARNING（含已运行秒数），并显式 `result_future.cancel()` 不再泄漏 pending future；
+  > ④ 新增 `wait_for_slider_workers(timeout)`，已接进 `_cancel_background_tasks()` **开头**做有界等待。
+  > 浏览器关闭仍由 worker 自身的 `run()` finally 负责（既有设计），本次只解决"下落不明"。
+  > 回归：`tests/test_slider_worker_lifecycle.py` 9 例全过（5 源码契约 + 4 运行时，含"取消后能被有界等干净"）。
 * `F-3` 残留窗口：升级前落库的错误 cid 仍可能被用（平台推来会话报文/买家消息后自愈）；
   > **2026-09-16 状态更新（第 47 轮 · S3-②）**：**已修**。判据从"时间"改成"证据"——
   > 新增 `_conversation_cid_trusted`（只由三类权威证据标记）+ `_invalidate_untrusted_conversation_cid()`：

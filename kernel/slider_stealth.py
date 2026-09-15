@@ -13823,12 +13823,73 @@ class XianyuSliderStealth:
         # 使用 asyncio.to_thread 在独立线程中运行
         return await self._run_sync_method_on_fresh_thread(self.run, url)
 
+    # ==================================================================
+    # ★ C-03 另一半（2026-09-16 用户明确授权改 kernel）
+    #
+    #   async_run 用"新线程跑同步 Playwright"，而 **Python 无法强杀线程** ——
+    #   调用方被取消/超时之后，线程与它开的浏览器仍会存活。旧实现里这既不可观测也不可等待。
+    #   这里把"失控"改成 **可观测 + 可等待 + 有界**，且**默认行为不变**：
+    #     1) 每个 worker 登记进 _SLIDER_WORKERS（含起点时间），线程结束时自动摘除；
+    #     2) 可选超时：仅当 XY_SLIDER_THREAD_TIMEOUT > 0 才启用（默认 0 = 不启用，
+    #        避免误杀"人工滑块本来就要等几分钟"的正常流程）；
+    #     3) 取消/超时时把该 worker 标记为 orphaned 并记 WARNING（含已运行秒数），
+    #        关闭流程可用 wait_for_slider_workers() 有界等待。
+    #   浏览器的关闭仍然由 worker 自身的 run() finally 负责（既有设计），
+    #   这里只负责"别把它的下落弄丢"。
+    # ==================================================================
+    _SLIDER_WORKERS: Dict[Any, Dict[str, Any]] = {}
+    _SLIDER_WORKERS_LOCK = threading.Lock()
+
+    @classmethod
+    def slider_workers_snapshot(cls) -> List[Dict[str, Any]]:
+        """当前滑块 worker 快照（供健康检查/关闭流程观测）。"""
+        with cls._SLIDER_WORKERS_LOCK:
+            items = list(cls._SLIDER_WORKERS.items())
+        now = time.time()
+        out: List[Dict[str, Any]] = []
+        for key, info in items:
+            th = info.get('thread')
+            out.append({
+                'key': key,
+                'name': info.get('name'),
+                'ident': getattr(th, 'ident', None),
+                'alive': bool(th is not None and th.is_alive()),
+                'orphaned': bool(info.get('orphaned')),
+                'age_seconds': round(now - float(info.get('started_at') or now), 1),
+            })
+        return out
+
+    @classmethod
+    def wait_for_slider_workers(cls, timeout: float = 10.0) -> List[Dict[str, Any]]:
+        """有界等待仍在跑的滑块 worker；返回**仍未结束**的快照（空列表 = 已收干净）。"""
+        deadline = time.time() + max(0.0, float(timeout or 0))
+        with cls._SLIDER_WORKERS_LOCK:
+            threads = [info.get('thread') for info in cls._SLIDER_WORKERS.values()]
+        for th in threads:
+            if th is None or not th.is_alive():
+                continue
+            remain = deadline - time.time()
+            if remain <= 0:
+                break
+            try:
+                th.join(remain)
+            except Exception:
+                pass
+        left = [w for w in cls.slider_workers_snapshot() if w.get('alive')]
+        if left:
+            logger.warning(
+                f"滑块 worker 仍有 {len(left)} 个未结束（Python 无法强杀线程，等它自己收尾）: {left}"
+            )
+        return left
+
     async def _run_sync_method_on_fresh_thread(self, func, *args, **kwargs):
         import asyncio
         import threading
 
         loop = asyncio.get_running_loop()
         result_future = loop.create_future()
+        thread_name = f"xianyu-slider-{self.pure_user_id}"
+        started_at = time.time()
 
         def _complete_result(value):
             if not result_future.done():
@@ -13837,6 +13898,13 @@ class XianyuSliderStealth:
         def _complete_exception(exc: BaseException):
             if not result_future.done():
                 result_future.set_exception(exc)
+
+        def _notify(fn, payload):
+            # ★ 线程可能比事件循环活得久：loop 关闭后 call_soon_threadsafe 会抛 RuntimeError
+            try:
+                loop.call_soon_threadsafe(fn, payload)
+            except RuntimeError:
+                pass
 
         def _worker():
             try:
@@ -13847,18 +13915,64 @@ class XianyuSliderStealth:
             try:
                 result = func(*args, **kwargs)
             except BaseException as exc:
-                loop.call_soon_threadsafe(_complete_exception, exc)
-                return
-
-            loop.call_soon_threadsafe(_complete_result, result)
+                _notify(_complete_exception, exc)
+            else:
+                _notify(_complete_result, result)
+            finally:
+                # ★ C-03：无论正常结束还是抛异常，都要把自己从登记表摘掉
+                with XianyuSliderStealth._SLIDER_WORKERS_LOCK:
+                    XianyuSliderStealth._SLIDER_WORKERS.pop(worker_key, None)
+                logger.debug(
+                    f"【{self.pure_user_id}】滑块 worker 已结束（运行 {round(time.time() - started_at, 1)}s）"
+                )
 
         worker = threading.Thread(
             target=_worker,
-            name=f"xianyu-slider-{self.pure_user_id}",
+            name=thread_name,
             daemon=True,
         )
+        worker_key = id(worker)
+        with XianyuSliderStealth._SLIDER_WORKERS_LOCK:
+            XianyuSliderStealth._SLIDER_WORKERS[worker_key] = {
+                'name': thread_name,
+                'thread': worker,
+                'started_at': started_at,
+                'orphaned': False,
+            }
         worker.start()
-        return await result_future
+
+        def _mark_orphaned(reason: str):
+            with XianyuSliderStealth._SLIDER_WORKERS_LOCK:
+                info = XianyuSliderStealth._SLIDER_WORKERS.get(worker_key)
+                if info is not None:
+                    info['orphaned'] = True
+            if worker.is_alive():
+                logger.warning(
+                    f"【{self.pure_user_id}】滑块 worker 被{reason}，但线程仍在运行"
+                    f"（已 {round(time.time() - started_at, 1)}s；Python 无法强杀线程，"
+                    f"浏览器会由该线程自身的 finally 关闭）"
+                )
+
+        try:
+            thread_timeout = float(os.getenv('XY_SLIDER_THREAD_TIMEOUT', '0') or 0)
+        except (TypeError, ValueError):
+            thread_timeout = 0.0
+
+        try:
+            if thread_timeout > 0:
+                # shield：超时只中断"等待"，不去取消 result_future（下面显式处理）
+                return await asyncio.wait_for(asyncio.shield(result_future), timeout=thread_timeout)
+            return await result_future
+        except asyncio.CancelledError:
+            if not result_future.done():
+                result_future.cancel()          # ★ 不留下 pending future（旧实现会泄漏）
+            _mark_orphaned('取消')
+            raise
+        except asyncio.TimeoutError:
+            if not result_future.done():
+                result_future.cancel()
+            _mark_orphaned(f'超时(XY_SLIDER_THREAD_TIMEOUT={thread_timeout}s)')
+            raise
 
     async def _async_close_browser(self):
         """异步版本的清理方法（兼容性保留，实际清理由同步 run 方法完成）"""

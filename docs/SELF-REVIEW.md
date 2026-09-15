@@ -94,7 +94,7 @@ elif self.cookie_refresh_lock.locked():                            # 只挡得�
 | 项 | 现状 | 为什么不修 |
 |---|---|---|
 | F-3 残留窗口 | **已修（S3-②，2026-09-16）**：判据从"时间"改成"证据" —— 只有**从未被权威证据确认过**的 cid（升级前旧行、聊天记录兜底值）会在「发送未获落地回执」时被立刻作废（内存 + 持久化行），已确认过的保留（避免回执丢帧时删掉好 cid → 下次 `create_chat` 另建会话）。实测应用库里正好有 1 行这种旧数据（`default/222 → 9988`，写入于 2026-09-15 18:07）。 | 已修，见 `tests/test_domain_cid_trust.py`（新增 7 例） |
-| C-03 另一半 | `_run_sync_method_on_fresh_thread` 仍是裸 daemon 线程（无 timeout/join） | 取消后线程与浏览器仍会存活；要动得先定"取消语义"（见下） |
+| C-03 另一半 | **已修（第 47 轮，用户明确授权改 kernel）**：`_run_sync_method_on_fresh_thread` 现在把每个 worker 登记进 `_SLIDER_WORKERS`（可观测）、支持 `XY_SLIDER_THREAD_TIMEOUT>0` 的**可选**超时（默认关闭，避免误杀人工滑块的正常等待）、取消/超时时标记 `orphaned` 并记 WARNING（含已运行秒数）、并新增 `wait_for_slider_workers()` 供关闭流程**有界等待**（已接进 `_cancel_background_tasks` 开头）。取消时还会显式 `result_future.cancel()`，不再泄漏 pending future。 | 已修，见 `tests/test_slider_worker_lifecycle.py`（9 例：5 源码契约 + 4 运行时） |
 | 手动刷新 vs 自动刷新 | **已修（S3-①，2026-09-16）**：手动侧进入保护期前先抢"自动刷新在飞"那同一个名额（`try_acquire_auto_refresh`），抢不到就带 `reason=auto_refresh_inflight` 拒绝；保护期结束时归还名额。原判读「`is_manual_refresh_active` 只覆盖手动侧」只说对了一半 —— 自动侧其实早就在看手动侧，缺的是**反方向**。 | 已修，见 `tests/test_conn_cookie_refresh_mutex.py` 的 3 个新用例 |
 | 行数目标 | 生产代码 79,202（基线 83,467，−5.1%） | 安全可删部分已见底（死代码池 ~2,009 行、37 张表全有引用），详见 `S1-STATUS.md` |
 

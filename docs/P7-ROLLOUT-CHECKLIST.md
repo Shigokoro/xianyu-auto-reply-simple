@@ -414,7 +414,7 @@ PY"
 
 | 项 | 状态 | 影响 |
 |---|---|---|
-| **C-03 另一半**：`_run_sync_method_on_fresh_thread` 仍是裸 daemon 线程（无 timeout/join，取消后线程与浏览器仍存活） | ⏸ **未修**，等用户定处置（改 kernel / 调用方超时 / 接受残留） | 极端情况下（滑块卡死）会留下一个僵尸线程 + 一个浏览器进程，直到它自己结束 |
+| **C-03 另一半**：`_run_sync_method_on_fresh_thread` 裸 daemon 线程（无 timeout/join，取消后线程与浏览器仍存活） | ✅ **已修**（用户授权改 kernel）：worker 登记表 + 可选超时 + 取消标记 orphaned + `wait_for_slider_workers()` 有界等待（已接进 `_cancel_background_tasks`）。回归 9 例全过 | 极端情况下（滑块卡死）线程仍会存活到它自己结束 —— 但现在**可观测、可等待、有界**，且关闭流程会告警并等 10 秒 |
 | SC3 真机推送 | ⏸ 未验收（测试容器无外网 + 缺真实 SendKey） | 渠道可配置、可保存、可触发；**"App 侧收到"未验证** |
 | 行数目标 | 不可达（已三次实测，见 `S1-STATUS.md`） | 仅影响"精简"叙事，不影响功能 |
 
