@@ -140,7 +140,7 @@ function lines(p){ const s=fs.readFileSync(p,'latin1'); let n=0;
 | **S0 冻结基线** | ✅ | `1a3c2d0` `c923cc3` | git init + tag `pre-L4`；基线 `.py = 85,212 行`（与 PLAN 完全一致） |
 | **S1-P1 独立化** | ✅ | `1f430d7` | 去作者品牌（收款码/头像/赞助按钮/死样式/孤儿脚本）+ 切断远端更新（热更新 UI/自动检查/8 条路由 410/公告只读本地） |
 | **S1-P2 骨架** | ✅ | `256ec8a` | `kernel/` 17,019 行原样搬迁（逐行核对 verbatim，只有 2 行 import）；`store/ conn/ domain/ services/ modules/ api/` 目录占位 |
-| **S1-P3 连接层** | ⬜ | | 用 `conn/` 替换旧主循环 |
+| **S1-P3 连接层** | 🟡 进行中 | `1b04b8a` `e563aa6` | `conn/{session,queue,router}` 已建，65 个回归测试；**看门狗判据已接线（C-02 修复）**。主循环主体尚未替换，待假 WS 服务端验证 |
 | **S1-P4 域层** | ⬜ | | delivery → orders → reply 逐域切换 |
 | **S1-P5 API 层** | ⬜ | | `reply_server.py` 重写，路由 128 → ~40；同时消除 `/api/update/*` 与 auto_updater 依赖 |
 | **S1-P6 清理** | ⬜ | | C 组删除 + `app.js` 里不可达的 `hotUpdate*` 死代码 |
@@ -154,6 +154,7 @@ function lines(p){ const s=fs.readFileSync(p,'latin1'); let n=0;
 | S0 基线 | 53 | **85,212** | 与 PLAN 的"现状"一致 |
 | S1-P1 后 | 53 | 85,212 | 只动前端静态资源 + 公告，未删 .py |
 | S1-P2 后 | **61** | **85,362** | +8 文件 = `kernel/__init__.py` + 6 个骨架 `__init__.py` + 1 个烟测；+150 行全是新增文件 |
+| S1-P3 后 | **68** | **85,961** | +`conn/` 3 模块 + 4 测试文件；XianyuAutoAsync.py 看门狗段替换（净 +约 40 行） |
 
 > **关键**：P1/P2 没有减少 .py 行数——这是**预期**的。
 > 内核是"原样保留"（不减），C 组删除和 API 层重写分别在 **P5 / P6** 才发生。
