@@ -169,8 +169,18 @@ def load_generated():
         return set()
 
 
-def diff(cur, base, generated=None):
+def load_delegated():
+    if not os.path.exists(DELEGATED_KEYS):
+        return {}
+    try:
+        return json.load(io.open(DELEGATED_KEYS, encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def diff(cur, base, generated=None, delegated=None):
     generated = generated or set()
+    delegated = delegated or {}
     problems = []
     for key, b in sorted(base.items()):
         c = cur.get(key)
@@ -186,6 +196,8 @@ def diff(cur, base, generated=None):
         if c["response_model"] != b["response_model"]:
             problems.append("响应模型变化: %s (%s -> %s)" % (key, b["response_model"], c["response_model"]))
         lost = set(b["response_keys"]) - set(c["response_keys"])
+        allowed = set((delegated.get(key) or {}).get("keys") or [])
+        lost -= allowed
         if lost:
             problems.append("响应键丢失: %s (少了 %s)" % (key, sorted(lost)))
         expected_codes = set(b["raises"])
@@ -210,6 +222,10 @@ RUNTIME_BASELINE = os.path.join(ROOT, "docs", "api-contract-runtime.json")
 # ★ 由工厂在**运行时**注册的路由清单：源码里没有 @app. 装饰器，AST 看不到它们。
 #   它们的存在性由运行时门禁（runtime-check）负责证明 —— 见 docs/PLAN-C-PROGRESS.md。
 GENERATED_LIST = os.path.join(ROOT, "docs", "api-generated-routes.json")
+# ★ 委派键清单：C3 把某些响应体的构造搬进 services/ 纯函数后，路由源码里不再有
+#   那些键的字面量，静态扫描会误报「响应键丢失」。这份清单显式声明"这些键由谁提供、
+#   由哪个测试钉死"，门禁据此放行 —— 可审计，且放行的范围是逐键的。
+DELEGATED_KEYS = os.path.join(ROOT, "docs", "api-delegated-keys.json")
 _SKIP_PREFIX = ("/docs", "/redoc", "/openapi.json")
 
 
@@ -282,7 +298,11 @@ def main():
         print("没有基线，先跑 snapshot")
         return 2
     generated = load_generated()
-    problems = diff(cur, base, generated)
+    delegated = load_delegated()
+    if delegated:
+        print("委派键（由 services/ 提供、测试钉死）: %s"
+              % ", ".join("%s -> %s" % (k, v.get("provided_by")) for k, v in sorted(delegated.items())))
+    problems = diff(cur, base, generated, delegated)
     print("基线 %d 条 / 当前 %d 条（其中 %d 条由工厂在运行时注册，AST 不可见）"
           % (len(base), len(cur), len(generated)))
     if problems:

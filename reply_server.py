@@ -26,6 +26,7 @@ from collections import defaultdict
 
 import cookie_manager
 from db_manager import db_manager
+from services import delivery_preflight      # ★ C3：手动发货前置判定（纯函数）
 from config import RISK_CONTROL
 from file_log_collector import setup_file_logging, get_file_log_collector
 from ai_reply_engine import ai_reply_engine
@@ -13397,33 +13398,32 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
         log_with_user('info', f"手动发货请求: 订单 {order_id}", current_user)
 
         # 获取订单信息
+        # ★ C3（方案 C 第三批）：以下判定已抽到 services/delivery_preflight.py，
+        #   这里保持原有的执行顺序与拒绝文案，只是把分支变成可单测的纯函数。
         order = db_manager.get_order_by_id(order_id)
-        if not order:
-            return {"success": False, "delivered": False, "message": "订单不存在"}
+        rejection = delivery_preflight.order_basic_guard(order)
+        if rejection:
+            return rejection
 
         # 验证订单属于当前用户
         cookie_id = order.get('cookie_id')
-        if not cookie_id:
-            return {"success": False, "delivered": False, "message": "订单缺少账号信息"}
-
         cookie_info = db_manager.get_cookie_details(cookie_id)
-        if not cookie_info or cookie_info.get('user_id') != user_id:
-            return {"success": False, "delivered": False, "message": "无权操作此订单"}
+        rejection = delivery_preflight.cookie_owner_guard(cookie_info, user_id)
+        if rejection:
+            return rejection
 
         # 获取 XianyuLive 实例
         xianyu_instance = cookie_manager.manager.get_xianyu_instance(cookie_id) if cookie_manager.manager else None
-        if not xianyu_instance:
-            return {"success": False, "delivered": False, "message": f"账号 {cookie_id} 未运行，请先启动账号"}
+        rejection = delivery_preflight.instance_guard(cookie_id, xianyu_instance)
+        if rejection:
+            return rejection
 
         # 获取订单详情
+        rejection = delivery_preflight.order_target_guard(order)
+        if rejection:
+            return rejection
         item_id = order.get('item_id')
         buyer_id = order.get('buyer_id')
-
-        if not item_id:
-            return {"success": False, "delivered": False, "message": "订单缺少商品信息"}
-
-        if not buyer_id:
-            return {"success": False, "delivered": False, "message": "订单缺少买家信息，无法发送消息"}
 
         blacklist_hit = blacklist_service.is_buyer_blacklisted(
             user_id=user_id,
@@ -13449,25 +13449,22 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
                 reason=block_message,
             )
             log_with_user('warning', f"手动发货被黑名单拦截: order_id={order_id}, buyer_id={buyer_id}, scope={blacklist_hit.get('scope')}", current_user)
-            return {"success": False, "delivered": False, "blocked": True, "message": block_message, "blacklist": blacklist_hit}
+            return delivery_preflight.blacklist_rejection(block_message, blacklist_hit)
 
         # 获取商品标题
         item_info = db_manager.get_item_info(cookie_id, item_id)
         item_title = item_info.get('item_title', '') if item_info else ''
 
-        try:
-            expected_quantity = max(1, int(order.get('quantity') or 1))
-        except (TypeError, ValueError):
-            expected_quantity = 1
+        expected_quantity = delivery_preflight.parse_expected_quantity(order)
 
         # 自动判断发货模式：订单在平台上已经是"已发货"（或已完成）时，
         # 手动发货只补发卡券内容，不再调用平台"确认发货"接口。
-        try:
-            normalized_order_status = db_manager._normalize_order_status(order.get('order_status'))
-        except Exception:
-            normalized_order_status = str(order.get('order_status') or '').strip().lower()
-        already_shipped = normalized_order_status in {'shipped', 'completed'}
-        effective_send_only = bool(send_only or already_shipped)
+        normalized_order_status = delivery_preflight.normalize_order_status(
+            order, db_manager._normalize_order_status
+        )
+        already_shipped, effective_send_only, effective_force = (
+            delivery_preflight.delivery_mode_flags(normalized_order_status, force, send_only)
+        )
         if already_shipped and not send_only:
             log_with_user(
                 'warning',
@@ -13478,7 +13475,6 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
 
         # 强制重发：先重置该订单的发货状态（历史"假成功"订单的修复入口）。
         # 订单已是"已发货"时同样需要重置，否则发货单元已标记完成会走成空转。
-        effective_force = bool(force or already_shipped)
         if effective_force:
             log_with_user(
                 'warning',

@@ -1,0 +1,31 @@
+C3(1/n): 手动发货前置判定抽成纯函数（627 行路由的第一刀）
+
+一、为什么切这里
+  POST /api/orders/{order_id}/deliver 是 reply_server 最大的路由（627 行），
+  前 100 行全是「这单能不能发」的判定：订单存在性 / 账号字段 / 归属 / 实例在跑 /
+  商品与买家字段 / 黑名单 / 数量解析 / 状态归一化 / 补发与重置模式。
+  这些判定埋在 async + 数据库 + 实例调用之间，**一个分支都测不了**，
+  而这一带正是历史上出错最多的地方。
+
+二、交付
+  - services/delivery_preflight.py：8 个纯函数（不碰 db/网络/日志/状态）+ 文案常量
+  - tests/test_services_delivery_preflight.py：11 个用例（6 条拒绝分支 + 决策 + 形状），
+    不依赖 fastapi/loguru，本地可跑
+  - 路由侧只把内联判断换成函数调用，执行顺序与文案一字未改（reply_server -5 行）
+
+三、契约门禁的一次诚实误报
+  抽取后门禁报 POST /api/orders/{order_id}/deliver 少了 [blacklist, blocked] ——
+  静态扫描看不到搬进纯函数的字面量。处理不是关掉检查，而是加逐键可审计的豁免
+  docs/api-delegated-keys.json（keys / provided_by / pinned_by_test），
+  门禁每次运行打印豁免内容，且只豁免列出的键；形状由单测钉死。
+
+四、验证
+  - 容器全量 296 用例全过（独立库）；运行时门禁 216/216；AST 契约一致
+  - 真实 HTTP 链路（插入 TEST- 订单走各拒绝分支，事后 purge_all 清理，残留 0）：
+    NOPE-C3 -> 订单不存在；TEST-C3-B（缺 item_id）-> 订单缺少商品信息；
+    TEST-C3-C（缺 buyer_id）-> 订单缺少买家信息，无法发送消息
+  - 「缺少账号信息」「无权操作」两条分支由单测覆盖（插入助手造不出那种状态）
+
+五、性价比如实修正
+  本批只减 5 行 —— C3 的收益是**可测性**不是行数（动手前就这么写的，现在有实证）。
+  累计：reply_server.py 14,992 -> 14,570（-422）。

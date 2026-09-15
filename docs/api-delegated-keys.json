@@ -1,0 +1,10 @@
+{
+ "POST /api/orders/{order_id}/deliver": {
+  "keys": [
+   "blacklist",
+   "blocked"
+  ],
+  "provided_by": "services.delivery_preflight.blacklist_rejection",
+  "pinned_by_test": "tests/test_services_delivery_preflight.py"
+ }
+}
