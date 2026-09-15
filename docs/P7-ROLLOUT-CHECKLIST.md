@@ -1,0 +1,157 @@
+# P7 上线核对清单（L4 → 生产）
+
+> **状态：仅准备，未执行。** 按交接文档铁律，P7 的任何一步（含备份）都必须**用户明确确认后**才动。
+> 本文件的价值是把"确认"之后要做的事写成**可执行、可复核、可回滚**的命令序列。
+>
+> 生成于第 47 轮（2026-09-16）。生产容器 `xianyu-auto-reply-fix` 自用户因风控停用起 `Exited (137)`（已 16h+）。
+
+---
+
+## 0. 已核实的生产侧事实（只读探查所得，不是推测）
+
+| 项 | 值 |
+|---|---|
+| compose 工程名 | `xianyu-auto-reply-fix` |
+| compose 文件 | `/mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/docker-compose-cn.yml` |
+| 服务名 | `xianyu-app` |
+| 挂载（关键） | `…/xianyu-auto-reply-fix:/app:rw`（**整棵树**）+ `data/`、`logs/`、`backups/` 各自再挂一遍 + `global_config.yml:/app/global_config.yml:ro` |
+| 目录体积 | 整树 1.7G（`data/` 8.1M、`logs/` 1.2G） |
+| 生产代码版本 | 上游树 git HEAD `7b9eabb`（v2.0.5 线）—— **不是** L4 树 |
+| 测试容器对照 | 工程 `xianyu-l4-test` / compose `docker-compose-test.yml` / 服务 `xianyu-l4-test` |
+
+**由此推出的三条硬约束**：
+
+1. `/app` 是整树挂载 → 同步 L4 树到生产目录时，**必须排除** `data/`、`logs/`、`backups/`、`global_config.yml`（以及生产自己的 `.git/`，它是回滚路线）；
+2. 生产库第一次启动会跑 **`db_version 1.7 → 1.8`** 迁移（重建 `notification_channels` 扩展 CHECK）；
+   —— 该迁移已在**生产形状**（带行 + 带消息通知绑定）上验过：`test_04` / `test_05`（数据、绑定、类型、config 全保留；重建后新 id 不复用）；
+3. 生产树自带上游 git 历史 → 除了整树备份，还有一条"代码级回滚"退路。
+
+### 生产库真实形状（只读探查，`mode=ro&immutable=1`，未做任何写入）
+
+| 项 | 值 | 对 P7 的含义 |
+|---|---|---|
+| `db_version` | **`1.7`**（CHECK 里没有 `serverchan3`） | P7 首次启动**必然**跑 1.8 迁移，`test_04` 就是它的预演 |
+| `notification_channels` | **1 行** | 迁移要保住这行（含它的 id / type / config） |
+| `message_notifications` | **1 行**（绑定） | 必须仍能 JOIN 回同一个渠道 id —— 这正是 `test_04` 钉死的不变量 |
+| `orders` | **189 行** | 生产是真数据；迁移只能碰 `notification_channels` 与 `db_version` |
+| 上游 `db_manager.py` 版本门禁 | 只到 `current_version < "1.7"`，无 `serverchan3` | **验证了 §5 的回滚安全性质**：库停在 1.8 时，上游代码所有门禁均为假 ⇒ 不触发任何降级/重建 |
+
+---
+
+## 1. 备份（先做，且先干跑）
+
+```powershell
+# 1.1 整树备份（排除 1.2G 的 logs；data/ 必含）
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "mkdir -p /mnt/sda1/_NAS/_backups && tar --exclude=xianyu-auto-reply-fix/logs -czf /mnt/sda1/_NAS/_backups/xianyu-prod-preL4-20260916.tar.gz -C /mnt/sda1/_NAS/_config xianyu-auto-reply-fix && ls -lh /mnt/sda1/_NAS/_backups/ | tail -3"
+
+# 1.2 只备份数据库（最小回滚集）+ 记录校验和
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "cp -a /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/data/xianyu_data.db /mnt/sda1/_NAS/_backups/xianyu_data.db.preL4 && md5sum /mnt/sda1/_NAS/_backups/xianyu_data.db.preL4 /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/data/xianyu_data.db"
+```
+
+**验收**：两个备份文件存在、md5 与实际库一致、tar 能列出内容（`tar -tzf … | head`）。
+
+---
+
+## 2. 部署（先干跑，再执行）
+
+```powershell
+# 2.1 干跑：必须逐条审 deletion 列表，确认不含 data/ logs/ backups/ global_config.yml .git
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "rsync -an --delete --exclude data/ --exclude logs/ --exclude backups/ --exclude global_config.yml --exclude .git/ --exclude __pycache__/ /mnt/sda1/_NAS/_config/xianyu-l4/ /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/ | head -60"
+
+# 2.2 正式同步（★ 只有 2.1 的人工复核通过后才执行）
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "rsync -a --delete --exclude data/ --exclude logs/ --exclude backups/ --exclude global_config.yml --exclude .git/ --exclude __pycache__/ /mnt/sda1/_NAS/_config/xianyu-l4/ /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/"
+
+# 2.3 复核：生产目录里应能看到 L4 的标记文件
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "ls /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/conn /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/services /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/api | head -20; ls /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/auto_updater.py 2>&1 | tail -1"
+```
+
+**验收**：`conn/ services/ api/` 都在（L4 新增），`auto_updater.py` 已不存在（S0 删掉的远端更新器），
+`data/`、`logs/`、`global_config.yml` 的 mtime/大小未变。
+
+---
+
+## 3. 上线前门禁复核（在**测试容器**上跑，生产只负责部署）
+
+| # | 门禁 | 命令 | 期望 |
+|---|---|---|---|
+| 1 | AST 契约 | `python tools\api_contract.py check`（本机） | `契约一致 ✓`（216 基线 / 206 现存 + 10 工厂） |
+| 2 | 运行时路由表 | 容器 `python3 tools/api_contract.py runtime-check` | `运行时基线 216 条 / 当前 216 条` |
+| 3 | 容器全量用例 | 交接文档 §1 的 39 模块命令（独立库副本） | **366 通过 / OK** |
+| 4 | WebUI 识图 + 真实链路 | 20 页面巡检 + 关键页截图 + 建/测/删渠道 | 0 JS 错误；SC3 链路走到发送分支 |
+| 5 | 残留 | `docker exec -e SQL_LOG_ENABLED=false -w /app xianyu-l4-test python3 tools/check_residue.py` | `{}  (干净)` |
+
+### 风控类修复逐项核对（P7 必查四项）
+
+| 缺陷 | 核对面 | 怎么验 |
+|---|---|---|
+| **F-1** 单连接原则 | 所有发送/读取都走主连接，无额外建连 | `grep -rn "websockets.connect" XianyuAutoAsync.py` 只应出现在建主连接处；`fetch_conversation_last_message` 走 `create_chat` |
+| **C-07/C-08** 跨实例刷新并发 | `try_acquire_auto_refresh` / `release_auto_refresh` 唯一入口 | `tests.test_conn_cookie_refresh_mutex` 12 例全过（含跨实例拒绝、TTL 自愈、迟到 finally 不误清） |
+| **C-03** 取消后线程失控 | ⚠️ **已知未修**（见 §6） | 上线前需用户确认"接受该残留"或先给处置方案 |
+| **S3-①** 手动 vs 自动刷新 | 手动侧抢同一个"在飞"名额 | `tests.test_conn_cookie_refresh_mutex` 的 3 个新用例；真实链路：`POST /password-login` 返回可读提示 |
+| **S3-②** F-3 残留窗口 | 未落地的"未确认 cid"立刻作废 | `tests.test_domain_cid_trust` 12 例（含运行时：作废内存 + 持久化行 / 已确认的保留） |
+| **B-1** SC3 渠道 | 迁移 1.8 + 测试通知分支 | `tests.test_notification_serverchan3`(17) + `tests.test_db_notification_channel_sc3`(5) |
+
+---
+
+## 4. 启动与观察
+
+```powershell
+# 4.1 启动（用生产自己的工程名与 compose 文件）
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "cd /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix && docker compose -f docker-compose-cn.yml -p xianyu-auto-reply-fix up -d 2>&1 | tail -3; sleep 30; docker ps --filter name=xianyu-auto-reply-fix --format '{{.Status}}'"
+
+# 4.2 迁移是否按预期执行（决定性日志）
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "docker logs --tail 400 xianyu-auto-reply-fix 2>&1 | grep -E 'db_version|1.8|notification_channels|serverchan3' | tail -12"
+
+# 4.3 业务面观察点（前 30 分钟）
+#   · 无 'database is locked'（有则说明仍有并发写）
+#   · 无 '被挤爆啦 / RGV587'（F-1 单连接原则是否守住）
+#   · 无 'CHECK constraint failed'
+#   · WebUI 登录 → 仪表盘 / 通知渠道 / 账号管理 三页识图复核
+```
+
+**回滚触发器（任一出现就回滚，不要"再看看"）**：
+账号被平台风控（验证码/滑块频率异常升高）、`database is locked` 持续出现、订单/发货数据异常。
+
+---
+
+## 5. 回滚
+
+```powershell
+# 5.1 代码级回滚（推荐先试这条：生产树自带上游 git 历史）
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "cd /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix && docker compose -f docker-compose-cn.yml -p xianyu-auto-reply-fix stop && git checkout -- . && git checkout 7b9eabb -- . && docker compose -f docker-compose-cn.yml -p xianyu-auto-reply-fix up -d"
+
+# 5.2 整树回滚（最稳）：恢复 1.1 的 tar
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "docker compose -f /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/docker-compose-cn.yml -p xianyu-auto-reply-fix down; rm -rf /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix; tar -xzf /mnt/sda1/_NAS/_backups/xianyu-prod-preL4-20260916.tar.gz -C /mnt/sda1/_NAS/_config && cd /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix && docker compose -f docker-compose-cn.yml -p xianyu-auto-reply-fix up -d"
+
+# 5.3 数据库回滚（仅当 5.1/5.2 后仍发现库异常）
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "docker compose -f /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/docker-compose-cn.yml -p xianyu-auto-reply-fix stop; cp -a /mnt/sda1/_NAS/_backups/xianyu_data.db.preL4 /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/data/xianyu_data.db; docker compose -f /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/docker-compose-cn.yml -p xianyu-auto-reply-fix up -d"
+```
+
+**一条重要的安全性质（已推演）**：1.8 迁移只做两件事 —— 把 `notification_channels` 的 CHECK 列表加长、把 `db_version` 置为 `1.8`。
+上游代码的版本门禁全是 `current_version < "1.x"`，遇到 `"1.8"` 一律为假 ⇒ **不会触发降级/重建**；
+加长的 CHECK 对上游只写已知类型的路径无影响。因此 **5.1（只回滚代码、保留已迁移的库）是安全的**，
+不必为了回滚而上 5.3。
+
+---
+
+## 6. 上线前必须明确的已知项（不要带着未知上线）
+
+| 项 | 状态 | 影响 |
+|---|---|---|
+| **C-03 另一半**：`_run_sync_method_on_fresh_thread` 仍是裸 daemon 线程（无 timeout/join，取消后线程与浏览器仍存活） | ⏸ **未修**，等用户定处置（改 kernel / 调用方超时 / 接受残留） | 极端情况下（滑块卡死）会留下一个僵尸线程 + 一个浏览器进程，直到它自己结束 |
+| SC3 真机推送 | ⏸ 未验收（测试容器无外网 + 缺真实 SendKey） | 渠道可配置、可保存、可触发；**"App 侧收到"未验证** |
+| 行数目标 | 不可达（已三次实测，见 `S1-STATUS.md`） | 仅影响"精简"叙事，不影响功能 |
+
+---
+
+## 7. 验收清单（逐项打勾）
+
+- [ ] 备份完成且 md5 校验通过（§1）
+- [ ] 干跑 deletion 列表人工复核通过（§2.1）
+- [ ] 同步后 `data/`、`logs/`、`global_config.yml` 未被动过（§2.3）
+- [ ] 四道门禁 + 残留全绿（§3）
+- [ ] 风控四项逐项核对（含 C-03 的处置决定）（§3）
+- [ ] 启动后日志出现 `升级到版本1.8` 且无 CHECK 失败（§4.2）
+- [ ] 30 分钟观察无 `database is locked` / 无 `RGV587` / 无风控异常（§4.3）
+- [ ] WebUI 三页识图复核（仪表盘 / 通知渠道 / 账号管理）
+- [ ] 回滚路径已实测可用（建议在维护窗口内先演练 5.1 一遍）

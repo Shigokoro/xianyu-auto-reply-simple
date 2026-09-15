@@ -171,6 +171,62 @@ class TestServerchan3SchemaMigration(unittest.TestCase):
         ).fetchone()[0]
         self.assertEqual(kept, 1, "幂等守卫下数据必须原样保留")
 
+    # ------------------------------------------------ P7 降险：生产形状（带数据）的迁移
+    def test_04_rebuild_preserves_rows_and_bindings(self):
+        """★ 生产库不是空表：渠道行 + 消息通知绑定在重建后都要原样可用。
+
+        上一批只在空表上验过迁移（0 行），而 P7 要面对的是有真实数据的库 ——
+        重建表会 DROP + RENAME，绑定关系（message_notifications.channel_id）与
+        既有行都必须活下来，否则上线就会静默丢配置。
+        """
+        mgr = self._open()
+        channel_id = mgr.create_notification_channel(
+            "TEST-B1-KEEP", "bark", '{"device_key":"k"}', user_id=1)
+        self.assertTrue(channel_id)
+        self.assertTrue(mgr.set_message_notification("TEST-B1-COOKIE", channel_id, True))
+
+        self._downgrade_to_v17_shape(mgr)          # 造出 1.7 形状（数据保留）
+        bindings = mgr.conn.execute(
+            "SELECT channel_id FROM message_notifications WHERE cookie_id = 'TEST-B1-COOKIE'"
+        ).fetchall()
+        self.assertEqual([r[0] for r in bindings], [channel_id], "前置条件：绑定指向该渠道")
+        mgr.conn.close()
+
+        mgr2 = self._open()                        # init_db → 1.8 → 重建
+        self.assertIn("'serverchan3'", self._ddl(mgr2.conn))
+
+        row = mgr2.conn.execute(
+            "SELECT name, type, config FROM notification_channels WHERE id = ?", (channel_id,)
+        ).fetchone()
+        self.assertIsNotNone(row, "重建后原渠道行必须还在，且 id 不变")
+        self.assertEqual(row[0], "TEST-B1-KEEP")
+        self.assertEqual(row[1], "bark", "已知类型不得被兜底改写成 qq")
+        self.assertIn("device_key", row[2], "config 必须原样保留")
+
+        joined = mgr2.conn.execute(
+            "SELECT nc.name FROM message_notifications mn "
+            "JOIN notification_channels nc ON mn.channel_id = nc.id "
+            "WHERE mn.cookie_id = 'TEST-B1-COOKIE'"
+        ).fetchall()
+        self.assertEqual([r[0] for r in joined], ["TEST-B1-KEEP"],
+                         "★ 绑定必须仍能 JOIN 到同一个渠道（P7 上线前的关键不变量）")
+
+    def test_05_rebuild_does_not_reuse_ids(self):
+        """AUTOINCREMENT 序号必须跟着数据走：重建后新插入不得复用旧 id。
+
+        复用 id 的后果不是"难看"而是**删错渠道**（前端按 id 删），所以这条要钉死。
+        """
+        mgr = self._open()
+        first = mgr.create_notification_channel("TEST-B1-ID-A", "qq", "{}", user_id=1)
+        self._downgrade_to_v17_shape(mgr)
+        mgr.conn.close()
+
+        mgr2 = self._open()
+        second = mgr2.create_notification_channel(
+            "TEST-B1-ID-B", "serverchan3", SC3_CONFIG, user_id=1)
+        self.assertTrue(second)
+        self.assertGreater(second, first, "重建后新插入的 id 必须大于既有最大 id")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
