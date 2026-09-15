@@ -317,6 +317,23 @@ class XianyuLive:
     _auth_recovery_lock = threading.Lock()
     _auth_recovery_lock_ttl = 240
 
+    # ★ C-07/C-08：自动 Cookie 刷新的**跨实例**互斥。
+    #   为什么不能只靠 self.cookie_refresh_lock（实例级 asyncio.Lock）：
+    #   _execute_cookie_refresh 是 fire-and-forget 的（create_task 后不存引用），
+    #   实例被替换（重启 / 滑块重登 / 手动刷新）时，旧实例那个任务最长还能跑 180 秒
+    #   仍在操作**同一个账号**的浏览器；而新实例拿到的是**另一个锁对象**，
+    #   两把锁互不相识 —— 同一账号就同时有两个浏览器在跑。
+    #   平台把同账号并发会话当风险行为（F-1 已实证：会被踢掉主连接、Cookie 失效），
+    #   所以这里按 cookie_id 做跨实例互斥。
+    #   用 TTL 兜底：持有者若异常消失（进程被杀、任务被强制丢弃），
+    #   条目也会在 TTL 后自动失效，不会把该账号的自动刷新永久锁死。
+    _auto_refresh_inflight = {}  # {cookie_id: {'token': str, 'acquired_at': float, 'expires_at': float}}
+    _auto_refresh_lock = threading.Lock()
+    _auto_refresh_ttl = 240  # 秒（刷新链路自身超时 180 秒 + 60 秒余量）
+    # token 用类级自增序号：id(object()) 会被内存复用，time.time() 在 Windows 上只有约 15ms
+    # 粒度，两者都可能让"释放 + 重新申请"拿到同一个 token，从而被迟到的 finally 误清。
+    _auto_refresh_seq = 0
+
     # 通用预热 token：用于手动刷新/恢复预检成功后的新实例首轮复用
     _auth_prewarmed_tokens = {}  # {cookie_id: {'token': str, 'timestamp': float, 'source': str}}
     _auth_prewarmed_token_ttl = 180
@@ -1650,6 +1667,15 @@ class XianyuLive:
                     tasks_to_cancel.append(("业务流看门狗", self.stream_watchdog_task))
                 else:
                     logger.debug(f"【{self.cookie_id}】业务流看门狗已完成，跳过")
+
+            # ★ C-07：fire-and-forget 的 Cookie 刷新子任务也要收进来。
+            #   它不在 self.cookie_refresh_task（那是调度循环）里，
+            #   旧代码因此永远取消不到它 —— 实例停了，浏览器还在跑。
+            if getattr(self, 'cookie_refresh_exec_task', None):
+                if not self.cookie_refresh_exec_task.done():
+                    tasks_to_cancel.append(("Cookie刷新子任务", self.cookie_refresh_exec_task))
+                else:
+                    logger.debug(f"【{self.cookie_id}】Cookie刷新子任务已完成，跳过")
             
             if not tasks_to_cancel:
                 logger.info(f"【{self.cookie_id}】没有后台任务需要取消（所有任务已完成或不存在）")
@@ -1658,6 +1684,7 @@ class XianyuLive:
                 self.token_refresh_task = None
                 self.cleanup_task = None
                 self.cookie_refresh_task = None
+                self.cookie_refresh_exec_task = None
                 self.stream_watchdog_task = None
                 return
             
@@ -1793,6 +1820,7 @@ class XianyuLive:
             self.token_refresh_task = None
             self.cleanup_task = None
             self.cookie_refresh_task = None
+            self.cookie_refresh_exec_task = None
             self.stream_watchdog_task = None
             logger.info(f"【{self.cookie_id}】后台任务引用已全部重置")
 
@@ -2193,6 +2221,11 @@ class XianyuLive:
         self.cookie_refresh_interval = 10800  # 3小时 = 10800秒
         self.last_cookie_refresh_time = 0
         self.cookie_refresh_lock = asyncio.Lock()  # 使用Lock防止重复执行Cookie刷新
+        # ★ C-07：刷新任务的**引用**。旧代码 create_task 后不存引用，
+        #   实例停止/替换时这个任务既不在 self.cookie_refresh_task 里，
+        #   也不在 _cancel_background_tasks 的清单里 —— 于是浏览器还在跑，
+        #   账号却在"重启"，新实例马上又会发起一次刷新（同账号两个浏览器）。
+        self.cookie_refresh_exec_task = None
         self.cookie_refresh_enabled = True  # 是否启用Cookie刷新功能
 
         # 扫码登录Cookie刷新标志
@@ -2414,6 +2447,52 @@ class XianyuLive:
         if allow_handoff_recovery and phase == 'handoff_recovery':
             return False
         return True
+
+    @classmethod
+    def _cleanup_auto_refresh_inflight(cls):
+        now = time.time()
+        with cls._auto_refresh_lock:
+            expired = [cid for cid, st in cls._auto_refresh_inflight.items()
+                       if now > st.get('expires_at', 0)]
+            for cid in expired:
+                cls._auto_refresh_inflight.pop(cid, None)
+
+    @classmethod
+    def try_acquire_auto_refresh(cls, cookie_id: str, owner: str = "") -> Optional[str]:
+        """★ C-07/C-08：申请该账号的自动 Cookie 刷新权，成功返回不可伪造的 token。
+
+        语义是**严格不重入**：同一账号只要有一次刷新在飞（无论属于哪个实例），
+        后来者一律被拒 —— 这正是旧代码缺的那一环（实例级锁挡不住换实例）。
+        """
+        if not cookie_id:
+            return None
+        cls._cleanup_auto_refresh_inflight()
+        now = time.time()
+        with cls._auto_refresh_lock:
+            existing = cls._auto_refresh_inflight.get(cookie_id)
+            if existing and now <= existing.get('expires_at', 0):
+                return None
+            cls._auto_refresh_seq += 1
+            token = f"{owner or 'anon'}:{cls._auto_refresh_seq}"
+            cls._auto_refresh_inflight[cookie_id] = {
+                'token': token,
+                'acquired_at': now,
+                'expires_at': now + cls._auto_refresh_ttl,
+            }
+        return token
+
+    @classmethod
+    def release_auto_refresh(cls, cookie_id: str, token: str = None):
+        """释放刷新权。token 不匹配时**不释放** —— 防止迟到的 finally 清掉后来者的条目。"""
+        if not cookie_id:
+            return
+        with cls._auto_refresh_lock:
+            existing = cls._auto_refresh_inflight.get(cookie_id)
+            if not existing:
+                return
+            if token and existing.get('token') != token:
+                return
+            cls._auto_refresh_inflight.pop(cookie_id, None)
 
     @classmethod
     def begin_manual_refresh(cls, cookie_id: str, source: str = "manual_refresh") -> Dict[str, Any]:
@@ -14818,13 +14897,32 @@ class XianyuLive:
                             remaining_minutes = int(remaining_time // 60)
                             remaining_seconds = int(remaining_time % 60)
                             logger.warning(f"【{self.cookie_id}】收到消息后冷却中，还需等待 {remaining_minutes}分{remaining_seconds}秒 才能执行Cookie刷新")
-                        # 检查是否已有Cookie刷新任务在执行
-                        elif self.cookie_refresh_lock.locked():
-                            logger.warning(f"【{self.cookie_id}】Cookie刷新任务已在执行中，跳过本次触发")
                         else:
-                            logger.info(f"【{self.cookie_id}】开始执行Cookie刷新任务...")
-                            # 在独立的任务中执行Cookie刷新，避免阻塞主循环
-                            asyncio.create_task(self._execute_cookie_refresh(current_time))
+                            # ★ C-07/C-08：跨实例互斥判定（旧的 self.cookie_refresh_lock.locked()
+                            #   只挡得住同一个实例 —— 实例被替换后是新锁对象，挡不住）。
+                            refresh_token = XianyuLive.try_acquire_auto_refresh(
+                                self.cookie_id, owner=f"{self.cookie_id}:{id(self):x}"
+                            )
+                            if not refresh_token:
+                                logger.warning(f"【{self.cookie_id}】Cookie刷新任务已在执行中，跳过本次触发")
+                            else:
+                                logger.info(f"【{self.cookie_id}】开始执行Cookie刷新任务...")
+                                # 在独立的任务中执行Cookie刷新，避免阻塞主循环
+                                try:
+                                    self.cookie_refresh_exec_task = asyncio.create_task(
+                                        self._execute_cookie_refresh(current_time, refresh_token=refresh_token)
+                                    )
+                                    self.cookie_refresh_exec_task.add_done_callback(
+                                        self._on_cookie_refresh_exec_done
+                                    )
+                                except Exception as create_error:
+                                    # create_task 本身失败（事件循环正在关闭）时必须立刻归还刷新权，
+                                    # 否则该账号的自动刷新会被锁到 TTL 到期。
+                                    XianyuLive.release_auto_refresh(self.cookie_id, refresh_token)
+                                    logger.error(
+                                        f"【{self.cookie_id}】启动Cookie刷新任务失败: "
+                                        f"{self._safe_str(create_error)}"
+                                    )
 
                     # 每分钟检查一次是否需要执行
                     await self._interruptible_sleep(60)
@@ -14848,8 +14946,25 @@ class XianyuLive:
             # 确保任务能正常结束
             logger.info(f"【{self.cookie_id}】Cookie刷新循环已退出")
 
-    async def _execute_cookie_refresh(self, current_time):
-        """独立执行Cookie刷新任务，避免阻塞主循环"""
+    def _on_cookie_refresh_exec_done(self, task):
+        """★ C-07：刷新子任务结束时清引用，异常不再静默（同类问题见 C-13）。"""
+        if getattr(self, 'cookie_refresh_exec_task', None) is task:
+            self.cookie_refresh_exec_task = None
+        try:
+            exc = task.exception()
+        except asyncio.CancelledError:
+            return
+        except Exception:
+            return
+        if exc is not None:
+            logger.error(f"【{self.cookie_id}】Cookie刷新子任务异常退出: {self._safe_str(exc)}")
+
+    async def _execute_cookie_refresh(self, current_time, refresh_token: Optional[str] = None):
+        """独立执行Cookie刷新任务，避免阻塞主循环
+
+        ★ C-07/C-08：refresh_token 由调度方在**派发时**取得（跨实例互斥），
+        本方法负责在退出时归还 —— 成功 / 异常 / 超时 / 被取消四条路径都会走到 finally。
+        """
 
         # 使用Lock确保原子性，防止重复执行
         async with self.cookie_refresh_lock:
@@ -14931,6 +15046,18 @@ class XianyuLive:
                 # 异常也要更新时间，避免频繁重试
                 self.last_cookie_refresh_time = current_time
             finally:
+                # ★ C-07/C-08：**先**归还跨实例刷新权。
+                #   放在最前面且自带 try：下面的 ensure_heartbeat() 也可能抛
+                #   CancelledError，若把归还写在后面就会被跳过，账号的自动刷新
+                #   要一直等到 TTL 到期才能恢复。
+                if refresh_token:
+                    try:
+                        XianyuLive.release_auto_refresh(self.cookie_id, refresh_token)
+                    except Exception as release_error:
+                        logger.debug(
+                            f"【{self.cookie_id}】归还Cookie刷新权失败: {self._safe_str(release_error)}"
+                        )
+
                 # 确保心跳任务恢复（如果WebSocket仍然连接）
                 # ★ C-06：同样走唯一入口；里面会先收掉旧任务再建，不会留下孤儿。
                 if self.ws and not self.ws.closed:

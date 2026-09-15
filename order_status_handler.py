@@ -69,6 +69,18 @@ class OrderStatusHandler:
         'ORDER_REFUND_CANCEL_FALLBACK_STATUS', 'completed'
     ) or 'completed'
 
+    # ★ F6 自检：允许被当作"退款撤销回退目标"的状态全集。
+    #   与 db_manager.KNOWN_ORDER_STATUSES 一致（tests 里有漂移锁定测试）。
+    #   不在模块级 import db_manager：两者由 Start.py 注入全局变量后互相调用，
+    #   模块级互相 import 会成环。
+    REFUND_FALLBACK_ALLOWED_STATUSES = frozenset({
+        'processing', 'pending_payment', 'pending_ship', 'partial_success',
+        'partial_pending_finalize', 'shipped', 'completed', 'refunding',
+        'refund_cancelled', 'cancelled',
+    })
+    # 环境变量被配错时的收敛目标（completed 是状态表里 refunding 的合法后继）
+    DEFAULT_REFUND_FALLBACK_STATUS = 'completed'
+
     def __init__(self):
         """初始化订单状态处理器"""
         # 加载配置
@@ -886,12 +898,13 @@ class OrderStatusHandler:
                         #   生产实证：pre_refund_status 189 行全为 NULL（见下），
                         #   内存历史又在重启后归零，所以这条兜底是必然被走到的路径。
                         #   改为回退到表结构允许的 completed（"退款中 -> 完成（取消退款）"）。
+                        fallback_status = self._resolve_refund_fallback_status(current_status)
                         logger.warning(
                             f"⚠️ 退款撤销但无法获取上一次状态（内存历史为空且 pre_refund_status 未落库），"
-                            f"回退到 {self.PRE_REFUND_FALLBACK_STATUS}"
+                            f"回退到 {fallback_status}"
                             f"（旧行为是保持 {current_status}，会让订单永久卡在退款中）"
                         )
-                        new_status = self.PRE_REFUND_FALLBACK_STATUS
+                        new_status = fallback_status
 
                 pre_refund_status_to_save = ...
                 clear_pre_refund_status = False
@@ -905,11 +918,11 @@ class OrderStatusHandler:
                         #   或 processing —— 前者被显式排除，于是这些订单的退款前状态永远不落库。
                         #   加上内存历史不持久化，退款撤销时必然拿不到上一次状态。
                         #   现在：即便当前状态不可用，也写一个可用的回退目标。
-                        pre_refund_status_to_save = self.PRE_REFUND_FALLBACK_STATUS
+                        pre_refund_status_to_save = self._resolve_refund_fallback_status(current_status)
                         logger.warning(
                             f"⚠️ 订单 {order_id} 进入退款中，但当前状态不可用"
                             f"（{current_status!r}），pre_refund_status 回退到 "
-                            f"{self.PRE_REFUND_FALLBACK_STATUS}（否则退款撤销时无从回退）"
+                            f"{pre_refund_status_to_save}（否则退款撤销时无从回退）"
                         )
                 elif current_status == 'refunding' and new_status != 'refunding':
                     clear_pre_refund_status = True
@@ -960,6 +973,35 @@ class OrderStatusHandler:
                 logger.error(f"详细错误信息: {traceback.format_exc()}")
                 return False
     
+    def _resolve_refund_fallback_status(self, current_status: str) -> str:
+        """★ F6 自检：把可配置的回退目标收口成"一定是已映射状态"的值。
+
+        环境变量 ORDER_REFUND_CANCEL_FALLBACK_STATUS 是运维入口，可能被配成
+        未映射的值（例如 'paid' —— 正是 F9 在外部同步路径上要拦下的东西）。
+        而这个值会被**直接写进** order_status（回退路径绕过状态表校验）或
+        pre_refund_status（后续还原进 order_status），所以必须在使用点校验一次，
+        否则 F9 拦下的东西会从这条配置旁路重新进库。
+
+        目标不在 current_status 的常规转换表里时**不拦**（回退路径本来就绕过
+        状态表 —— 见上面用 pre_refund_status 还原状态的既有行为），只留一条
+        warning 便于排查。
+        """
+        candidate = str(self.PRE_REFUND_FALLBACK_STATUS or '').strip().lower()
+        if candidate not in self.REFUND_FALLBACK_ALLOWED_STATUSES:
+            logger.error(
+                f"❌ 退款撤销回退目标非法: {self.PRE_REFUND_FALLBACK_STATUS!r}"
+                f"（不是已映射的订单状态），改用 {self.DEFAULT_REFUND_FALLBACK_STATUS}"
+            )
+            candidate = self.DEFAULT_REFUND_FALLBACK_STATUS
+        if current_status in self.VALID_TRANSITIONS:
+            allowed = self._get_allowed_transitions(current_status)
+            if candidate not in allowed:
+                logger.warning(
+                    f"⚠️ 退款撤销回退目标 {candidate} 不在 {current_status!r} 的常规转换表 "
+                    f"{allowed} 中；回退路径会绕过状态表校验直接写入"
+                )
+        return candidate
+
     def _is_valid_status_transition(self, current_status: str, new_status: str) -> bool:
         """检查状态转换是否合理
         

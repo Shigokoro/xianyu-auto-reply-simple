@@ -972,10 +972,23 @@ class SliderVerificationGuardsTest(unittest.TestCase):
         )
 
     def test_try_cleanup_stale_chromium_singleton_lock_skips_foreign_host_lock(self):
+        """跨主机 **且锁里的 PID 仍存活** 时必须拒绝清理。
+
+        ★ 用例修正（L4 自审）：冻结基线里的这条用例把 _is_process_alive mock 成 False
+        （PID 已死）却期望"拒绝清理"，与内核既有行为直接冲突 ——
+        _try_cleanup_stale_chromium_singleton_lock 的判定是：
+
+          * 主机名不同 + 锁内 PID 在本 PID 命名空间仍存活 -> 拒绝清理（真正的守卫，即本用例）
+          * 主机名不同 + PID 已不存在 -> 视为容器重建/换机遗留的失效锁 -> 清理
+            （同文件 ..._allows_dead_docker_container_rollover_lock 覆盖这一支）
+
+        基线代码与基线用例本身互相矛盾（套件因此永远是红的），
+        内核属 D1 保护范围（原样保留、不做改动），所以按既定语义修正用例。
+        """
         slider = XianyuSliderStealth.__new__(XianyuSliderStealth)
         slider.pure_user_id = "singleton_cleanup_foreign_host_test"
         slider._get_current_hostname = lambda: "local-host"
-        slider._is_process_alive = lambda pid: False
+        slider._is_process_alive = lambda pid: True          # ★ 跨主机且进程仍存活
         removed_paths = []
         profile_dir = os.path.join(os.getcwd(), "browser_data", "user_foreign_host_lock")
 
@@ -985,8 +998,33 @@ class SliderVerificationGuardsTest(unittest.TestCase):
              mock.patch("kernel.slider_stealth.os.unlink", side_effect=lambda path: removed_paths.append(path)):
             cleaned = slider._try_cleanup_stale_chromium_singleton_lock(profile_dir)
 
-        self.assertFalse(cleaned)
+        self.assertFalse(cleaned, "跨主机且 PID 存活时必须拒绝清理（该守卫的真正不变量）")
         self.assertEqual(removed_paths, [])
+
+    def test_try_cleanup_stale_chromium_singleton_lock_cleans_foreign_host_lock_with_dead_pid(self):
+        """被旧用例掩盖的另一半语义：跨主机 + PID 已死 -> 按失效锁清理。"""
+        slider = XianyuSliderStealth.__new__(XianyuSliderStealth)
+        slider.pure_user_id = "singleton_cleanup_foreign_host_dead_pid_test"
+        slider._get_current_hostname = lambda: "local-host"
+        slider._is_process_alive = lambda pid: False
+        removed_paths = []
+        profile_dir = os.path.join(os.getcwd(), "browser_data", "user_foreign_host_dead_lock")
+
+        with mock.patch("kernel.slider_stealth.os.path.islink", return_value=True), \
+             mock.patch("kernel.slider_stealth.os.readlink", return_value="remote-host-4321"), \
+             mock.patch("kernel.slider_stealth.os.path.lexists", return_value=True), \
+             mock.patch("kernel.slider_stealth.os.unlink", side_effect=lambda path: removed_paths.append(path)):
+            cleaned = slider._try_cleanup_stale_chromium_singleton_lock(profile_dir)
+
+        self.assertTrue(cleaned, "跨主机但 PID 已不存在 = 容器重建遗留的失效锁，应清理")
+        self.assertEqual(
+            removed_paths,
+            [
+                os.path.join(profile_dir, "SingletonLock"),
+                os.path.join(profile_dir, "SingletonCookie"),
+                os.path.join(profile_dir, "SingletonSocket"),
+            ],
+        )
 
     def test_detect_post_slider_blocking_state_ignores_detached_punish_frame(self):
         page = _FakePage(
