@@ -2476,7 +2476,7 @@ class DefaultReplyIn(BaseModel):
 
 class NotificationChannelIn(BaseModel):
     name: str
-    type: str = "qq"
+    type: str = "webhook"  # 默认渠道类型（QQ 通知渠道已移除：硬编码第三方服务器）
     config: str
 
 

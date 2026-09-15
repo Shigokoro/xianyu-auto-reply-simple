@@ -3000,7 +3000,7 @@ class XianyuSliderStealth:
             return True, ''
         probe_url = os.environ.get(
             'XY_OUTBOUND_IP_PROBE_URL',
-            'https://api.ipify.org?format=json',
+            ''  # 默认关闭出网 IP 探测（不受信任的第三方；需要时显式设置 XY_OUTBOUND_IP_PROBE_URL），
         ).strip()
         if not probe_url:
             return True, ''

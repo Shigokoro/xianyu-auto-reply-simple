@@ -51,7 +51,7 @@
   <link rel="stylesheet" href="/static/lib/bootstrap-icons/bootstrap-icons.css">
 
   <link rel="stylesheet" href="/static/css/app.css">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="/static/lib/chart.js/chart.min.js"></script>
 </head>
 <body>
   <!-- 移动端菜单切换按钮 -->
@@ -1764,7 +1764,7 @@
                 <div class="stat-item mb-3">
                   <div class="d-flex justify-content-between">
                     <span>API类型</span>
-                    <span class="badge bg-info" id="apiCards">0</span>
+                    
                   </div>
                 </div>
                 <div class="stat-item mb-3">
@@ -1878,7 +1878,7 @@
           <i class="bi bi-bell me-2"></i>
           通知渠道管理
         </h2>
-        <p class="text-muted mb-0">管理消息通知渠道，支持QQ通知等多种方式</p>
+        <p class="text-muted mb-0"></p>
       </div>
       <div class="content-body">
         <!-- 通知渠道类型选择 -->
@@ -1894,22 +1894,6 @@
 
             <!-- 通知渠道类型按钮 -->
             <div class="row g-2">
-              <!-- <div class="col-sm-6 col-md-4 col-lg-3 col-xl-2">
-                <div class="card h-100 channel-type-card" onclick="showAddChannelModal('qq')">
-                  <div class="card-body text-center">
-                    <div class="channel-icon">
-                      <i class="bi bi-chat-dots-fill text-primary"></i>
-                    </div>
-                    <h6 class="card-title">QQ通知</h6>
-                    <p class="card-text text-muted">QQ机器人消息</p>
-                    <div class="mt-auto">
-                      <button class="btn btn-outline-primary btn-sm">
-                        <i class="bi bi-plus-circle me-1"></i>配置
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div> -->
 
               <div class="col-sm-6 col-md-4 col-lg-3 col-xl-2">
                 <div class="card h-100 channel-type-card" onclick="showAddChannelModal('dingtalk')">
@@ -4239,7 +4223,7 @@
             <div class="row mb-3">
               <div class="col-md-6">
                 <label for="channelName" class="form-label">渠道名称 <span class="text-danger">*</span></label>
-                <input type="text" class="form-control" id="channelName" placeholder="例如：我的QQ通知" required>
+                <input type="text" class="form-control" id="channelName"  required>
               </div>
               <div class="col-md-6">
                 <label for="channelEnabled" class="form-label">状态</label>
@@ -4290,7 +4274,7 @@
             <div class="row mb-3">
               <div class="col-md-6">
                 <label for="editChannelName" class="form-label">渠道名称 <span class="text-danger">*</span></label>
-                <input type="text" class="form-control" id="editChannelName" placeholder="例如：我的QQ通知" required>
+                <input type="text" class="form-control" id="editChannelName"  required>
               </div>
               <div class="col-md-6">
                 <label for="editChannelEnabled" class="form-label">状态</label>
@@ -4381,157 +4365,10 @@
               <label class="form-label">卡券类型 <span class="text-danger">*</span></label>
               <select class="form-select" id="cardType" onchange="toggleCardTypeFields()" required>
                 <option value="">请选择类型</option>
-                <option value="api">API接口</option>
-                <option value="yifan_api">亦凡API</option>
                 <option value="text">固定文字</option>
                 <option value="data">批量数据</option>
                 <option value="image">图片</option>
               </select>
-            </div>
-
-            <!-- API配置 -->
-            <div id="apiFields" class="card mb-3" style="display: none;">
-              <div class="card-header">
-                <h6 class="mb-0">API配置</h6>
-              </div>
-              <div class="card-body">
-                <div class="mb-3">
-                  <label class="form-label">API地址</label>
-                  <input type="url" class="form-control" id="apiUrl" placeholder="https://api.example.com/get-card">
-                </div>
-                <div class="row">
-                  <div class="col-md-6">
-                    <label class="form-label">请求方法</label>
-                    <select class="form-select" id="apiMethod">
-                      <option value="GET">GET</option>
-                      <option value="POST">POST</option>
-                    </select>
-                  </div>
-                  <div class="col-md-6">
-                    <label class="form-label">超时时间(秒)</label>
-                    <input type="number" class="form-control" id="apiTimeout" value="10" min="1" max="60">
-                  </div>
-                </div>
-                <div class="mb-3">
-                  <label class="form-label">请求头 (JSON格式)</label>
-                  <textarea class="form-control" id="apiHeaders" rows="3" placeholder='{"Authorization": "Bearer token", "Content-Type": "application/json"}'></textarea>
-                </div>
-                <div class="mb-3">
-                  <label class="form-label">请求参数 (JSON格式)</label>
-                  <textarea class="form-control" id="apiParams" rows="3" placeholder='{"type": "card", "count": 1}'></textarea>
-
-                  <!-- POST类型参数提示 -->
-                  <div id="postParamsHelp" class="mt-2" style="display: none;">
-                    <small class="form-text text-muted">
-                      <i class="bi bi-info-circle me-1"></i>
-                      <strong>POST请求可用参数（可选）：</strong>
-                    </small>
-                    <div class="mt-2">
-                      <div class="row">
-                        <div class="col-md-6">
-                          <div class="param-item mb-2">
-                            <code class="param-name">order_id</code>
-                            <span class="text-muted ms-2">订单编号</span>
-                          </div>
-                          <div class="param-item mb-2">
-                            <code class="param-name">item_id</code>
-                            <span class="text-muted ms-2">商品编号</span>
-                          </div>
-                          <div class="param-item mb-2">
-                            <code class="param-name">item_detail</code>
-                            <span class="text-muted ms-2">商品详情</span>
-                          </div>
-                          <div class="param-item mb-2">
-                            <code class="param-name">order_amount</code>
-                            <span class="text-muted ms-2">订单金额</span>
-                          </div>
-                          <div class="param-item mb-2">
-                            <code class="param-name">timestamp</code>
-                            <span class="text-muted ms-2">10位时间戳</span>
-                          </div>
-                        </div>
-                        <div class="col-md-6">
-                          <div class="param-item mb-2">
-                            <code class="param-name">order_quantity</code>
-                            <span class="text-muted ms-2">订单数量</span>
-                          </div>
-                          <div class="param-item mb-2">
-                            <code class="param-name">spec_name</code>
-                            <span class="text-muted ms-2">规格名称</span>
-                          </div>
-                          <div class="param-item mb-2">
-                            <code class="param-name">spec_value</code>
-                            <span class="text-muted ms-2">规格值</span>
-                          </div>
-                          <div class="param-item mb-2">
-                            <code class="param-name">cookie_id</code>
-                            <span class="text-muted ms-2">cookies账号id</span>
-                          </div>
-                          <div class="param-item mb-2">
-                            <code class="param-name">buyer_id</code>
-                            <span class="text-muted ms-2">买家id</span>
-                          </div>
-                        </div>
-                      </div>
-                      <div class="alert alert-info mt-2 mb-0">
-                        <small>
-                          <i class="bi bi-lightbulb me-1"></i>
-                          <strong>使用说明：</strong>这些参数都是可选的，您可以根据API需要选择使用。例如：
-                          <br>
-                          <code>{"order_id": "{order_id}", "item_id": "{item_id}", "quantity": "{order_quantity}"}</code>
-                        </small>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- 亦凡API配置 -->
-            <div id="yifanApiFields" class="card mb-3" style="display: none;">
-              <div class="card-header">
-                <h6 class="mb-0">亦凡API配置</h6>
-              </div>
-              <div class="card-body">
-                <div class="mb-3">
-                  <label class="form-label">商户ID <span class="text-danger">*</span></label>
-                  <input type="text" class="form-control" id="yifanUserId" placeholder="请输入商户ID">
-                  <small class="form-text text-muted">由亦凡平台提供的商户ID</small>
-                </div>
-                <div class="mb-3">
-                  <label class="form-label">商户KEY <span class="text-danger">*</span></label>
-                  <input type="text" class="form-control" id="yifanUserKey" placeholder="请输入商户KEY">
-                  <small class="form-text text-muted">由亦凡平台提供的商户密钥，在会员中心-对接信息里面查看</small>
-                </div>
-                <div class="mb-3">
-                  <label class="form-label">商品ID <span class="text-danger">*</span></label>
-                  <input type="text" class="form-control" id="yifanGoodsId" placeholder="请输入商品ID">
-                  <small class="form-text text-muted">由亦凡平台提供的商品ID</small>
-                </div>
-                <div class="mb-3">
-                  <label class="form-label">回调地址</label>
-                  <input type="url" class="form-control" id="yifanCallbackUrl" placeholder="http://116.196.116.76/yifan.php">
-                  <small class="form-text text-muted">订单状态回调通知地址（选填，留空使用我自己搭建的回调地址，有条件的可以参考亦凡API文档自己搭建回调地址）</small>
-                </div>
-                <div class="mb-3">
-                  <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" id="yifanRequireAccount">
-                    <label class="form-check-label" for="yifanRequireAccount">
-                      <strong>需要充值账号</strong>
-                    </label>
-                  </div>
-                  <small class="form-text text-muted">
-                    <i class="bi bi-info-circle me-1"></i>
-                    开启后，系统会在发货前询问客户充值账号，客户确认后才会下单
-                  </small>
-                </div>
-                <div class="alert alert-info mb-0">
-                  <small>
-                    <i class="bi bi-lightbulb me-1"></i>
-                    <strong>使用说明：</strong>亦凡API用于自动发货卡劵类商品。配置完成后，系统会自动调用亦凡API进行下单和发货。
-                  </small>
-                </div>
-              </div>
             </div>
 
             <!-- 固定文字配置 -->
@@ -4707,157 +4544,10 @@
             <div class="mb-3">
               <label class="form-label">卡券类型 <span class="text-danger">*</span></label>
               <select class="form-select" id="editCardType" onchange="toggleEditCardTypeFields()" required>
-                <option value="api">API接口</option>
-                <option value="yifan_api">亦凡API</option>
                 <option value="text">固定文字</option>
                 <option value="data">批量数据</option>
                 <option value="image">图片</option>
               </select>
-            </div>
-
-            <!-- API配置 -->
-            <div id="editApiFields" class="card mb-3" style="display: none;">
-              <div class="card-header">
-                <h6 class="mb-0">API配置</h6>
-              </div>
-              <div class="card-body">
-                <div class="mb-3">
-                  <label class="form-label">API地址</label>
-                  <input type="url" class="form-control" id="editApiUrl">
-                </div>
-                <div class="row">
-                  <div class="col-md-6">
-                    <label class="form-label">请求方法</label>
-                    <select class="form-select" id="editApiMethod">
-                      <option value="GET">GET</option>
-                      <option value="POST">POST</option>
-                    </select>
-                  </div>
-                  <div class="col-md-6">
-                    <label class="form-label">超时时间(秒)</label>
-                    <input type="number" class="form-control" id="editApiTimeout" value="10" min="1" max="60">
-                  </div>
-                </div>
-                <div class="mb-3">
-                  <label class="form-label">请求头 (JSON格式)</label>
-                  <textarea class="form-control" id="editApiHeaders" rows="3"></textarea>
-                </div>
-                <div class="mb-3">
-                  <label class="form-label">请求参数 (JSON格式)</label>
-                  <textarea class="form-control" id="editApiParams" rows="3"></textarea>
-
-                  <!-- POST类型参数提示 -->
-                  <div id="editPostParamsHelp" class="mt-2" style="display: none;">
-                    <small class="form-text text-muted">
-                      <i class="bi bi-info-circle me-1"></i>
-                      <strong>POST请求可用参数（可选）：</strong>
-                    </small>
-                    <div class="mt-2">
-                      <div class="row">
-                        <div class="col-md-6">
-                          <div class="param-item mb-2">
-                            <code class="param-name">order_id</code>
-                            <span class="text-muted ms-2">订单编号</span>
-                          </div>
-                          <div class="param-item mb-2">
-                            <code class="param-name">item_id</code>
-                            <span class="text-muted ms-2">商品编号</span>
-                          </div>
-                          <div class="param-item mb-2">
-                            <code class="param-name">item_detail</code>
-                            <span class="text-muted ms-2">商品详情</span>
-                          </div>
-                          <div class="param-item mb-2">
-                            <code class="param-name">order_amount</code>
-                            <span class="text-muted ms-2">订单金额</span>
-                          </div>
-                          <div class="param-item mb-2">
-                            <code class="param-name">timestamp</code>
-                            <span class="text-muted ms-2">10位时间戳</span>
-                          </div>
-                        </div>
-                        <div class="col-md-6">
-                          <div class="param-item mb-2">
-                            <code class="param-name">order_quantity</code>
-                            <span class="text-muted ms-2">订单数量</span>
-                          </div>
-                          <div class="param-item mb-2">
-                            <code class="param-name">spec_name</code>
-                            <span class="text-muted ms-2">规格名称</span>
-                          </div>
-                          <div class="param-item mb-2">
-                            <code class="param-name">spec_value</code>
-                            <span class="text-muted ms-2">规格值</span>
-                          </div>
-                          <div class="param-item mb-2">
-                            <code class="param-name">cookie_id</code>
-                            <span class="text-muted ms-2">cookies账号id</span>
-                          </div>
-                          <div class="param-item mb-2">
-                            <code class="param-name">buyer_id</code>
-                            <span class="text-muted ms-2">买家id</span>
-                          </div>
-                        </div>
-                      </div>
-                      <div class="alert alert-info mt-2 mb-0">
-                        <small>
-                          <i class="bi bi-lightbulb me-1"></i>
-                          <strong>使用说明：</strong>这些参数都是可选的，您可以根据API需要选择使用。例如：
-                          <br>
-                          <code>{"order_id": "{order_id}", "item_id": "{item_id}", "quantity": "{order_quantity}"}</code>
-                        </small>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- 亦凡API配置 -->
-            <div id="editYifanApiFields" class="card mb-3" style="display: none;">
-              <div class="card-header">
-                <h6 class="mb-0">亦凡API配置</h6>
-              </div>
-              <div class="card-body">
-                <div class="mb-3">
-                  <label class="form-label">商户ID <span class="text-danger">*</span></label>
-                  <input type="text" class="form-control" id="editYifanUserId" placeholder="请输入商户ID">
-                  <small class="form-text text-muted">由亦凡平台提供的商户ID</small>
-                </div>
-                <div class="mb-3">
-                  <label class="form-label">商户KEY <span class="text-danger">*</span></label>
-                  <input type="text" class="form-control" id="editYifanUserKey" placeholder="请输入商户KEY">
-                  <small class="form-text text-muted">由亦凡平台提供的商户密钥，在会员中心-对接信息里面查看</small>
-                </div>
-                <div class="mb-3">
-                  <label class="form-label">商品ID <span class="text-danger">*</span></label>
-                  <input type="text" class="form-control" id="editYifanGoodsId" placeholder="请输入商品ID">
-                  <small class="form-text text-muted">由亦凡平台提供的商品ID</small>
-                </div>
-                <div class="mb-3">
-                  <label class="form-label">回调地址</label>
-                  <input type="url" class="form-control" id="editYifanCallbackUrl" placeholder="http://116.196.116.76/yifan.php">
-                  <small class="form-text text-muted">订单状态回调通知地址（选填，留空使用我自己搭建的回调地址，有条件的可以参考亦凡API文档自己搭建回调地址）</small>
-                </div>
-                <div class="mb-3">
-                  <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" id="editYifanRequireAccount">
-                    <label class="form-check-label" for="editYifanRequireAccount">
-                      <strong>需要充值账号</strong>
-                    </label>
-                  </div>
-                  <small class="form-text text-muted">
-                    <i class="bi bi-info-circle me-1"></i>
-                    开启后，系统会在发货前询问客户充值账号，客户确认后才会下单
-                  </small>
-                </div>
-                <div class="alert alert-info mb-0">
-                  <small>
-                    <i class="bi bi-lightbulb me-1"></i>
-                    <strong>使用说明：</strong>亦凡API用于自动发货卡劵类商品。配置完成后，系统会自动调用亦凡API进行下单和发货。
-                  </small>
-                </div>
-              </div>
             </div>
 
             <!-- 固定文字配置 -->
@@ -5141,7 +4831,7 @@
 
   <!-- JS依赖 -->
   <script src="/static/lib/bootstrap/bootstrap.bundle.min.js"></script>
-  <script src="/static/js/app.js?v=1.0.0"></script>
+  <script src="/static/js/app.js?v=1.1.0"></script>
 
   <!-- 默认回复管理模态框 -->
   <div class="modal fade" id="defaultReplyModal" tabindex="-1" aria-labelledby="defaultReplyModalLabel" aria-hidden="true">

@@ -138,9 +138,9 @@ class TestDeliveryMarkingContract(unittest.TestCase):
         """★ F-16 主修复点：分组发送成功后立刻打标记。"""
         self._send_path_marks_before_finalize("_handle_auto_delivery")
 
-    def test_yifan_path_marks_before_finalize(self):
-        """★ F-16 第二处（审计未提到）：亦凡账号确认发货路径。"""
-        self._send_path_marks_before_finalize("handle_message")
+    # 2026-09-16 移除：亦凡API（远端发卡）整条路径已按用户要求删除，
+    # 该路径的 F-16 不变式随之不存在；同一不变式仍由上面两条用例守着
+    # （_handle_auto_delivery / _handle_simple_message_auto_delivery）。
 
     def test_simple_message_auto_delivery_marks_before_finalize(self):
         self._send_path_marks_before_finalize("_handle_simple_message_auto_delivery")

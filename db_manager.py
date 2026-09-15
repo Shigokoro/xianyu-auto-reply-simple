@@ -1916,7 +1916,6 @@ Cookie数量: {cookie_count}
 
             logger.info("notification_channels表类型升级完成")
             logger.info("✅ 现在支持以下所有通知渠道类型:")
-            logger.info("   - qq (QQ通知)")
             logger.info("   - ding_talk/dingtalk (钉钉通知)")
             logger.info("   - feishu/lark (飞书通知)")
             logger.info("   - bark (Bark通知)")
@@ -8323,89 +8322,6 @@ Cookie数量: {cookie_count}
                     f"sid={sid}, buyer_id={buyer_id}, item_id={item_id}, error={e}"
                 )
                 return []
-
-    def update_order_yifan_status(self, order_id: str, yifan_orderno: str = None,
-                                  delivery_status: str = None, callback_data: str = None):
-        """
-        更新订单的亦凡API状态
-        
-        Args:
-            order_id: 订单ID（用户订单号）
-            yifan_orderno: 亦凡平台订单号
-            delivery_status: 发货状态（delivered/processing/failed等）
-            callback_data: 回调原始数据（JSON字符串）
-        
-        Returns:
-            bool: 是否更新成功
-        """
-        with self.lock:
-            try:
-                cursor = self.conn.cursor()
-                
-                # 首先检查订单是否存在
-                cursor.execute("SELECT order_id, order_status FROM orders WHERE order_id = ?", (order_id,))
-                existing_order = cursor.fetchone()
-                if not existing_order:
-                    logger.warning(f"订单不存在: {order_id}")
-                    return False
-                current_order_status = existing_order[1] if len(existing_order) > 1 else None
-                
-                # 检查是否存在yifan相关字段，如果不存在则添加
-                try:
-                    cursor.execute("SELECT yifan_orderno FROM orders LIMIT 1")
-                except:
-                    # 字段不存在，需要添加
-                    logger.info("为orders表添加亦凡回调相关字段...")
-                    cursor.execute("ALTER TABLE orders ADD COLUMN yifan_orderno TEXT")
-                    cursor.execute("ALTER TABLE orders ADD COLUMN delivery_status TEXT")
-                    cursor.execute("ALTER TABLE orders ADD COLUMN callback_data TEXT")
-                    cursor.execute("ALTER TABLE orders ADD COLUMN chat_id TEXT")
-                    self.conn.commit()
-                    logger.info("亦凡回调字段添加完成")
-                
-                # 构建更新语句
-                update_fields = []
-                update_values = []
-                
-                if yifan_orderno is not None:
-                    update_fields.append("yifan_orderno = ?")
-                    update_values.append(yifan_orderno)
-                
-                if delivery_status is not None:
-                    update_fields.append("delivery_status = ?")
-                    update_values.append(delivery_status)
-
-                    merged_order_status = self.resolve_external_order_status(
-                        current_order_status,
-                        delivery_status,
-                        source='yifan_status'
-                    )
-                    normalized_current_status = self._normalize_order_status(current_order_status)
-                    if merged_order_status and merged_order_status != normalized_current_status:
-                        update_fields.append("order_status = ?")
-                        update_values.append(merged_order_status)
-                
-                if callback_data is not None:
-                    update_fields.append("callback_data = ?")
-                    update_values.append(callback_data)
-                
-                update_fields.append("updated_at = CURRENT_TIMESTAMP")
-                update_values.append(order_id)
-                
-                # 执行更新
-                sql = f"UPDATE orders SET {', '.join(update_fields)} WHERE order_id = ?"
-                cursor.execute(sql, update_values)
-                
-                self.conn.commit()
-                logger.info(f"更新订单亦凡状态成功: {order_id} -> {delivery_status}")
-                return True
-                
-            except Exception as e:
-                logger.error(f"更新订单亦凡状态失败: {order_id} - {e}")
-                self.conn.rollback()
-                return False
-
-
 
     def update_order_chat_id(self, order_id: str, chat_id: str):
         """

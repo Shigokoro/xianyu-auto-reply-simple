@@ -7401,24 +7401,11 @@ const outgoingConfigs = {
 // 【通知渠道菜单】相关功能
 // ================================
 
+// 本地内联占位图（不再请求第三方占位图服务，避免外链依赖）
+const ITEM_IMAGE_PLACEHOLDER = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMDAiIGhlaWdodD0iMjAwIiB2aWV3Qm94PSIwIDAgMjAwIDIwMCI+PHJlY3Qgd2lkdGg9IjIwMCIgaGVpZ2h0PSIyMDAiIGZpbGw9IiNlOWVjZWYiLz48cmVjdCB4PSI0MCIgeT0iNTIiIHdpZHRoPSIxMjAiIGhlaWdodD0iOTYiIHJ4PSIxMCIgZmlsbD0iI2RlZTJlNiIgc3Ryb2tlPSIjYWRiNWJkIiBzdHJva2Utd2lkdGg9IjQiLz48Y2lyY2xlIGN4PSI3MiIgY3k9Ijg0IiByPSIxMiIgZmlsbD0iI2FkYjViZCIvPjxwYXRoIGQ9Ik00OCAxNDBsMzYtNDIgMjYgMzAgMTgtMjAgMjQgMzJ6IiBmaWxsPSIjYWRiNWJkIi8+PC9zdmc+';
+
 // 通知渠道类型配置
 const channelTypeConfigs = {
-    qq: {
-    title: 'QQ通知',
-    description: '需要添加QQ号 <code>3607695896</code> 为好友才能正常接收消息通知',
-    icon: 'bi-chat-dots-fill',
-    color: 'primary',
-    fields: [
-        {
-        id: 'qq_number',
-        label: '接收QQ号码',
-        type: 'text',
-        placeholder: '输入QQ号码',
-        required: true,
-        help: '用于接收通知消息的QQ号码'
-        }
-    ]
-    },
     dingtalk: {
     title: '钉钉通知',
     description: '请设置钉钉机器人Webhook URL，支持自定义机器人和群机器人',
@@ -8010,9 +7997,7 @@ async function editNotificationChannel(channelId) {
         configData = JSON.parse(channel.config || '{}');
     } catch (e) {
         // 兼容旧格式（直接字符串）
-        if (channel.type === 'qq') {
-        configData = { qq_number: channel.config };
-        } else if (channel.type === 'dingtalk' || channel.type === 'ding_talk') {
+        if (channel.type === 'dingtalk' || channel.type === 'ding_talk') {
         configData = { webhook_url: channel.config };
         } else if (channel.type === 'feishu' || channel.type === 'lark') {
         configData = { webhook_url: channel.config };
@@ -8688,12 +8673,6 @@ function renderCardsList(cards) {
     // 类型标签
     let typeBadge = '';
     switch(card.type) {
-        case 'api':
-        typeBadge = '<span class="badge bg-info">API接口</span>';
-        break;
-        case 'yifan_api':
-        typeBadge = '<span class="badge bg-purple">亦凡卡劵API</span>';
-        break;
         case 'text':
         typeBadge = '<span class="badge bg-success">固定文字</span>';
         break;
@@ -8715,8 +8694,6 @@ function renderCardsList(cards) {
     if (card.type === 'data' && card.data_content) {
         const lines = card.data_content.split('\n').filter(line => line.trim());
         dataCount = lines.length;
-    } else if (card.type === 'api') {
-        dataCount = '∞';
     } else if (card.type === 'text') {
         dataCount = '1';
     } else if (card.type === 'image') {
@@ -8773,12 +8750,10 @@ function renderCardsList(cards) {
 // 更新卡券统计
 function updateCardsStats(cards) {
     const totalCards = cards.length;
-    const apiCards = cards.filter(card => card.type === 'api').length;
     const textCards = cards.filter(card => card.type === 'text').length;
     const dataCards = cards.filter(card => card.type === 'data').length;
 
     document.getElementById('totalCards').textContent = totalCards;
-    document.getElementById('apiCards').textContent = apiCards;
     document.getElementById('textCards').textContent = textCards;
     document.getElementById('dataCards').textContent = dataCards;
 }
@@ -8803,104 +8778,9 @@ function toggleCardTypeFields() {
         }
     };
 
-    setDisplay('apiFields', cardType === 'api');
-    setDisplay('yifanApiFields', cardType === 'yifan_api');
     setDisplay('textFields', cardType === 'text');
     setDisplay('dataFields', cardType === 'data');
     setDisplay('imageFields', cardType === 'image');
-
-    // 如果是API类型，初始化API方法监听
-    if (cardType === 'api') {
-        toggleApiParamsHelp();
-        // 添加API方法变化监听
-        const apiMethodSelect = document.getElementById('apiMethod');
-        if (apiMethodSelect) {
-            apiMethodSelect.removeEventListener('change', toggleApiParamsHelp);
-            apiMethodSelect.addEventListener('change', toggleApiParamsHelp);
-        }
-    }
-}
-
-// 切换API参数提示显示
-function toggleApiParamsHelp() {
-    const apiMethodElement = document.getElementById('apiMethod');
-    if (!apiMethodElement) return;
-    
-    const apiMethod = apiMethodElement.value;
-    const postParamsHelp = document.getElementById('postParamsHelp');
-
-    if (postParamsHelp) {
-        postParamsHelp.style.display = apiMethod === 'POST' ? 'block' : 'none';
-
-        // 如果显示参数提示，添加点击事件
-        if (apiMethod === 'POST') {
-            initParamClickHandlers('apiParams', 'postParamsHelp');
-        }
-    }
-}
-
-// 初始化参数点击处理器
-function initParamClickHandlers(textareaId, containerId) {
-    const container = document.getElementById(containerId);
-    const textarea = document.getElementById(textareaId);
-
-    if (!container || !textarea) return;
-
-    // 移除现有的点击事件监听器
-    const paramNames = container.querySelectorAll('.param-name');
-    paramNames.forEach(paramName => {
-        paramName.removeEventListener('click', handleParamClick);
-    });
-
-    // 添加新的点击事件监听器
-    paramNames.forEach(paramName => {
-        paramName.addEventListener('click', function() {
-            handleParamClick(this, textarea);
-        });
-    });
-}
-
-// 处理参数点击事件
-function handleParamClick(paramElement, textarea) {
-    const paramName = paramElement.textContent.trim();
-    const paramValue = `{${paramName}}`;
-
-    try {
-        // 获取当前textarea的值
-        let currentValue = textarea.value.trim();
-
-        // 如果当前值为空或不是有效的JSON，创建新的JSON对象
-        if (!currentValue || currentValue === '{}') {
-            const newJson = {};
-            newJson[paramName] = paramValue;
-            textarea.value = JSON.stringify(newJson, null, 2);
-        } else {
-            // 尝试解析现有的JSON
-            let jsonObj;
-            try {
-                jsonObj = JSON.parse(currentValue);
-            } catch (e) {
-                // 如果解析失败，创建新的JSON对象
-                jsonObj = {};
-            }
-
-            // 添加新参数
-            jsonObj[paramName] = paramValue;
-
-            // 更新textarea
-            textarea.value = JSON.stringify(jsonObj, null, 2);
-        }
-
-        // 触发change事件
-        textarea.dispatchEvent(new Event('change'));
-
-        // 显示成功提示
-        showToast(`已添加参数: ${paramName}`, 'success');
-
-    } catch (error) {
-        console.error('添加参数时出错:', error);
-        showToast('添加参数失败', 'danger');
-    }
 }
 
 // 切换多规格字段显示
@@ -9179,16 +9059,6 @@ function clearAddCardForm() {
     // 清空类型相关字段
     setElementValue('textContent', '');
     setElementValue('dataContent', '');
-    setElementValue('apiUrl', '');
-    setElementValue('apiMethod', 'GET');
-    setElementValue('apiHeaders', '');
-    setElementValue('apiParams', '');
-    setElementValue('apiTimeout', '10');
-    setElementValue('yifanUserId', '');
-    setElementValue('yifanUserKey', '');
-    setElementValue('yifanGoodsId', '');
-    setElementValue('yifanCallbackUrl', '');
-    setElementValue('yifanRequireAccount', false);
 
     // 重置字段显示
     toggleCardTypeFields();
@@ -9246,61 +9116,6 @@ async function saveCard() {
 
     // 根据类型添加特定配置
     switch(cardType) {
-        case 'api':
-        // 验证和解析JSON字段
-        let headers = '{}';
-        let params = '{}';
-
-        try {
-            const headersInput = document.getElementById('apiHeaders').value.trim();
-            if (headersInput) {
-            JSON.parse(headersInput); // 验证JSON格式
-            headers = headersInput;
-            }
-        } catch (e) {
-            showToast('请求头格式错误，请输入有效的JSON', 'warning');
-            return;
-        }
-
-        try {
-            const paramsInput = document.getElementById('apiParams').value.trim();
-            if (paramsInput) {
-            JSON.parse(paramsInput); // 验证JSON格式
-            params = paramsInput;
-            }
-        } catch (e) {
-            showToast('请求参数格式错误，请输入有效的JSON', 'warning');
-            return;
-        }
-
-        cardData.api_config = {
-            url: document.getElementById('apiUrl').value,
-            method: document.getElementById('apiMethod').value,
-            timeout: parseInt(document.getElementById('apiTimeout').value),
-            headers: headers,
-            params: params
-        };
-        break;
-        case 'yifan_api':
-        // 验证必填字段
-        const yifanUserId = document.getElementById('yifanUserId').value.trim();
-        const yifanUserKey = document.getElementById('yifanUserKey').value.trim();
-        const yifanGoodsId = document.getElementById('yifanGoodsId').value.trim();
-
-        if (!yifanUserId || !yifanUserKey || !yifanGoodsId) {
-            showToast('请填写商户ID、商户KEY和商品ID', 'warning');
-            return;
-        }
-
-        // 亦凡API配置也存储在api_config字段中
-        cardData.api_config = {
-            user_id: yifanUserId,
-            user_key: yifanUserKey,
-            goods_id: yifanGoodsId,
-            callback_url: document.getElementById('yifanCallbackUrl').value.trim(),
-            require_account: document.getElementById('yifanRequireAccount').checked
-        };
-        break;
         case 'text':
         cardData.text_content = document.getElementById('textContent').value;
         break;
@@ -9440,12 +9255,6 @@ function renderDeliveryRulesList(rules) {
     let cardTypeBadge = '<span class="badge bg-secondary">未知</span>';
     if (rule.card_type) {
         switch(rule.card_type) {
-        case 'api':
-            cardTypeBadge = '<span class="badge bg-info">API接口</span>';
-            break;
-        case 'yifan_api':
-            cardTypeBadge = '<span class="badge bg-purple">亦凡卡劵API</span>';
-            break;
         case 'text':
             cardTypeBadge = '<span class="badge bg-success">固定文字</span>';
             break;
@@ -9566,9 +9375,6 @@ async function loadCardsForSelect() {
             // 添加类型信息
             let typeText;
             switch(card.type) {
-                case 'api':
-                    typeText = 'API';
-                    break;
                 case 'text':
                     typeText = '固定文字';
                     break;
@@ -9684,24 +9490,7 @@ async function editCard(cardId) {
         console.log('编辑卡券 - 规格2值:', card.spec_value_2);
 
         // 根据类型填充特定字段
-        if (card.type === 'api' && card.api_config) {
-        // 记住原始 api_config，保存时合并回去，避免表单未覆盖的扩展字段被丢弃
-        window._editingCardApiConfig = card.api_config;
-        // headers/params 可能是对象（后端存的是嵌套 JSON），需要序列化后再填入文本框，
-        // 否则会变成 "[object Object]" 导致保存时 JSON 校验报错
-        const _fmtJsonField = (v) => (typeof v === 'string' ? v : JSON.stringify(v || {}, null, 2));
-        document.getElementById('editApiUrl').value = card.api_config.url || '';
-        document.getElementById('editApiMethod').value = card.api_config.method || 'GET';
-        document.getElementById('editApiTimeout').value = card.api_config.timeout || 10;
-        document.getElementById('editApiHeaders').value = _fmtJsonField(card.api_config.headers);
-        document.getElementById('editApiParams').value = _fmtJsonField(card.api_config.params);
-        } else if (card.type === 'yifan_api' && card.api_config) {
-        document.getElementById('editYifanUserId').value = card.api_config.user_id || '';
-        document.getElementById('editYifanUserKey').value = card.api_config.user_key || '';
-        document.getElementById('editYifanGoodsId').value = card.api_config.goods_id || '';
-        document.getElementById('editYifanCallbackUrl').value = card.api_config.callback_url || '';
-        document.getElementById('editYifanRequireAccount').checked = card.api_config.require_account || false;
-        } else if (card.type === 'text') {
+        if (card.type === 'text') {
         document.getElementById('editTextContent').value = card.text_content || '';
         } else if (card.type === 'data') {
         document.getElementById('editDataContent').value = card.data_content || '';
@@ -9759,37 +9548,9 @@ async function editCard(cardId) {
 function toggleEditCardTypeFields() {
     const cardType = document.getElementById('editCardType').value;
 
-    document.getElementById('editApiFields').style.display = cardType === 'api' ? 'block' : 'none';
-    document.getElementById('editYifanApiFields').style.display = cardType === 'yifan_api' ? 'block' : 'none';
     document.getElementById('editTextFields').style.display = cardType === 'text' ? 'block' : 'none';
     document.getElementById('editDataFields').style.display = cardType === 'data' ? 'block' : 'none';
     document.getElementById('editImageFields').style.display = cardType === 'image' ? 'block' : 'none';
-
-    // 如果是API类型，初始化API方法监听
-    if (cardType === 'api') {
-        toggleEditApiParamsHelp();
-        // 添加API方法变化监听
-        const editApiMethodSelect = document.getElementById('editApiMethod');
-        if (editApiMethodSelect) {
-            editApiMethodSelect.removeEventListener('change', toggleEditApiParamsHelp);
-            editApiMethodSelect.addEventListener('change', toggleEditApiParamsHelp);
-        }
-    }
-}
-
-// 切换编辑API参数提示显示
-function toggleEditApiParamsHelp() {
-    const apiMethod = document.getElementById('editApiMethod').value;
-    const editPostParamsHelp = document.getElementById('editPostParamsHelp');
-
-    if (editPostParamsHelp) {
-        editPostParamsHelp.style.display = apiMethod === 'POST' ? 'block' : 'none';
-
-        // 如果显示参数提示，添加点击事件
-        if (apiMethod === 'POST') {
-            initParamClickHandlers('editApiParams', 'editPostParamsHelp');
-        }
-    }
 }
 
 // 更新卡券
@@ -9842,62 +9603,6 @@ async function updateCard() {
 
     // 根据类型添加特定配置
     switch(cardType) {
-        case 'api':
-        // 验证和解析JSON字段
-        let headers = '{}';
-        let params = '{}';
-
-        try {
-            const headersInput = document.getElementById('editApiHeaders').value.trim();
-            if (headersInput) {
-            JSON.parse(headersInput);
-            headers = headersInput;
-            }
-        } catch (e) {
-            showToast('请求头格式错误，请输入有效的JSON', 'warning');
-            return;
-        }
-
-        try {
-            const paramsInput = document.getElementById('editApiParams').value.trim();
-            if (paramsInput) {
-            JSON.parse(paramsInput);
-            params = paramsInput;
-            }
-        } catch (e) {
-            showToast('请求参数格式错误，请输入有效的JSON', 'warning');
-            return;
-        }
-
-        // 以原始 api_config 为底合并表单字段，保留表单未覆盖的扩展配置
-        cardData.api_config = Object.assign({}, window._editingCardApiConfig || {}, {
-            url: document.getElementById('editApiUrl').value,
-            method: document.getElementById('editApiMethod').value,
-            timeout: parseInt(document.getElementById('editApiTimeout').value) || 10,
-            headers: headers,
-            params: params
-        });
-        break;
-        case 'yifan_api':
-        // 验证必填字段
-        const editYifanUserId = document.getElementById('editYifanUserId').value.trim();
-        const editYifanUserKey = document.getElementById('editYifanUserKey').value.trim();
-        const editYifanGoodsId = document.getElementById('editYifanGoodsId').value.trim();
-
-        if (!editYifanUserId || !editYifanUserKey || !editYifanGoodsId) {
-            showToast('请填写商户ID、商户KEY和商品ID', 'warning');
-            return;
-        }
-
-        // 亦凡API配置也存储在api_config字段中
-        cardData.api_config = {
-            user_id: editYifanUserId,
-            user_key: editYifanUserKey,
-            goods_id: editYifanGoodsId,
-            callback_url: document.getElementById('editYifanCallbackUrl').value.trim(),
-            require_account: document.getElementById('editYifanRequireAccount').checked
-        };
-        break;
         case 'text':
         cardData.text_content = document.getElementById('editTextContent').value;
         break;
@@ -10080,9 +9785,6 @@ async function loadCardsForEditSelect() {
             // 添加类型信息
             let typeText;
             switch(card.type) {
-                case 'api':
-                    typeText = 'API';
-                    break;
                 case 'text':
                     typeText = '固定文字';
                     break;
@@ -20949,7 +20651,7 @@ function createItemCard(item) {
     col.className = 'col-md-6 col-lg-4 col-xl-3 mb-4';
 
     // 修复字段映射：使用main_image而不是image_url
-    const imageUrl = item.main_image || item.image_url || 'https://via.placeholder.com/200x200?text=图片加载失败';
+    const imageUrl = item.main_image || item.image_url || ITEM_IMAGE_PLACEHOLDER;
     const wantCount = item.want_count || 0;
 
     console.log('处理后的数据:', {
@@ -20964,7 +20666,7 @@ function createItemCard(item) {
     col.innerHTML = `
         <div class="card item-card h-100">
             <img src="${escapeHtml(imageUrl)}" class="item-image" alt="${escapeHtml(item.title)}"
-                 onerror="this.src='https://via.placeholder.com/200x200?text=图片加载失败'"
+                 onerror="this.src='${ITEM_IMAGE_PLACEHOLDER}'"
                  style="width: 100%; height: 200px; object-fit: cover; border-radius: 10px;">
             <div class="card-body d-flex flex-column">
                 <h6 class="card-title" title="${escapeHtml(item.title)}">

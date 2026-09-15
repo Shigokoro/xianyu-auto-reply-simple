@@ -118,10 +118,6 @@ AUTO_REPLY = config.get('AUTO_REPLY', {
 })
 MANUAL_MODE = config.get('MANUAL_MODE', {})
 LOG_CONFIG = config.get('LOG_CONFIG', {})
-YIFAN_API = config.get('YIFAN_API', {
-    'callback_url': 'http://116.196.116.76/yifan.php',
-    'query_url': 'http://116.196.116.76/yifan.php'
-})
 RISK_CONTROL = config.get('RISK_CONTROL', {
     'night_mode_enabled': False,
     'night_start_hour': 1,

@@ -83,6 +83,33 @@ def main():
     except Exception as exc:  # noqa: BLE001
         print("  ERR:", exc)
 
+    print("--- cards 类型分布（只打类型，不打卡密/密钥）---")
+    try:
+        cols = [r[1] for r in cur.execute("pragma table_info(cards)")]
+        print("  cols =", cols)
+        tcol = norm(cols, "card_type", "type", "channel")
+        if tcol:
+            for row in cur.execute(
+                "select %s, count(*) from cards group by %s order by 2 desc" % (tcol, tcol)
+            ):
+                print("  cards.type =", row)
+        else:
+            print("  未找到类型列")
+    except Exception as exc:  # noqa: BLE001
+        print("  ERR:", exc)
+
+    print("--- delivery_rules 渠道字段概览（不含密钥）---")
+    try:
+        cols = [r[1] for r in cur.execute("pragma table_info(delivery_rules)")]
+        print("  cols =", cols)
+        pick = [c for c in cols if any(k in c.lower() for k in ("id", "type", "channel", "card", "enabled"))]
+        pick = pick[:6] or cols[:4]
+        sql = "select %s from delivery_rules limit 10" % ", ".join(pick)
+        for row in cur.execute(sql):
+            print("  rule =", row)
+    except Exception as exc:  # noqa: BLE001
+        print("  ERR:", exc)
+
     con.close()
     return 0
 

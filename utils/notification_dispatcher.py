@@ -108,7 +108,6 @@ def normalize_channel_type(channel_type: Any) -> str:
         'dingding': 'dingtalk',
         'feishu': 'feishu',
         'lark': 'feishu',
-        'qq': 'qq',
         'email': 'email',
         'webhook': 'webhook',
         'wechat': 'wechat',
@@ -223,38 +222,6 @@ def build_face_verify_notification(
         verification_url=verification_target,
         verification_type=verification_type_label,
     )
-
-
-async def _send_qq_notification(config_data: Dict[str, Any], message: str, *, account_id: str = '') -> bool:
-    qq_number = (config_data.get('qq_number') or config_data.get('config', '') or '').strip()
-    if not qq_number:
-        logger.warning(f"【{account_id}】QQ通知配置为空")
-        return False
-
-    api_url = (
-        (config_data.get('api_url') or '').strip()
-        or str(os.getenv('QQ_NOTIFICATION_API_URL') or '').strip()
-    )
-    if not api_url:
-        try:
-            from db_manager import db_manager
-            api_url = (db_manager.get_system_setting('qq_notification_api_url') or '').strip()
-        except Exception:
-            api_url = ''
-
-    if not api_url:
-        logger.warning(f"【{account_id}】未配置QQ通知API地址，已跳过发送")
-        return False
-
-    params = {'qq': qq_number, 'msg': message}
-
-    async with aiohttp.ClientSession() as session:
-        async with session.get(api_url, params=params, timeout=10) as response:
-            if response.status in (200, 502):
-                logger.info(f"【{account_id}】QQ通知发送成功")
-                return True
-            logger.warning(f"【{account_id}】QQ通知发送失败: HTTP {response.status}")
-            return False
 
 
 async def _send_dingtalk_notification(config_data: Dict[str, Any], message: str, *, title: str, account_id: str = '') -> bool:
@@ -607,8 +574,6 @@ async def _send_telegram_notification(config_data: Dict[str, Any], message: str,
 
 async def send_channel_notification(channel_type: Any, config_data: Dict[str, Any], message: str, *, title: str = '闲鱼管理系统通知', notification_type: str = 'info', attachment_path: Optional[str] = None, account_id: str = '') -> bool:
     normalized_type = normalize_channel_type(channel_type)
-    if normalized_type == 'qq':
-        return await _send_qq_notification(config_data, message, account_id=account_id)
     if normalized_type == 'dingtalk':
         return await _send_dingtalk_notification(config_data, message, title=title, account_id=account_id)
     if normalized_type == 'feishu':
