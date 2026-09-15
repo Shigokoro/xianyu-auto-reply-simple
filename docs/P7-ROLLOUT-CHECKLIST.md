@@ -88,15 +88,63 @@
 ---
 
 ## 1. 备份（先做，且先干跑）
-```powershell
-# 1.1 整树备份（排除 1.2G 的 logs；data/ 必含）
-& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "mkdir -p /mnt/sda1/_NAS/_backups && tar --exclude=xianyu-auto-reply-fix/logs -czf /mnt/sda1/_NAS/_backups/xianyu-prod-preL4-20260916.tar.gz -C /mnt/sda1/_NAS/_config xianyu-auto-reply-fix && ls -lh /mnt/sda1/_NAS/_backups/ | tail -3"
 
-# 1.2 只备份数据库（最小回滚集）+ 记录校验和
-& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "cp -a /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/data/xianyu_data.db /mnt/sda1/_NAS/_backups/xianyu_data.db.preL4 && md5sum /mnt/sda1/_NAS/_backups/xianyu_data.db.preL4 /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/data/xianyu_data.db"
+> ★ 两个已核实的前提（免得又写出跑不通的命令）：
+> ① 备份目录 `/mnt/sda1/_NAS/_backups` **目前不存在**（父目录 `/mnt/sda1/_NAS` 可写）；
+> ② NAS 是 **BusyBox**：`tar --exclude=` **不存在**，只能用 `-X 排除文件`
+>   （已实测 `tar -czf X.tgz -X 排除文件 -C 目录 目标名`：排除生效、解包可读、反向验证不排除时会带上）。
+
+### 1.0 先固化生产树的本地改动（**否则回滚会丢**）
+
+生产树相对上游 `7b9eabb` 有 **29 处未提交改动**（24 个 `M` + 5 个 `??`）：
+
+```
+M: docker-compose-cn.yml / docker-compose.yml / entrypoint.sh / Dockerfile / Dockerfile-cn /
+   XianyuAutoAsync.py / db_manager.py / reply_server.py / auto_rate_task.py / auto_red_flower_task.py /
+   message_filter_service.py / secure_confirm_decrypted.py / debug-xvfb.sh /
+   static/{index.html,js/app.js,css/about.css,css/items.css,version.txt,update_log.txt,
+          userscripts/goofish-dark-mode.user.js} / utils/{item_publisher,refresh_util,
+          slider_orchestrator,xianyu_slider_stealth}.py
+?: manual_taobao_login_window.py / utils/item_pagination.py / utils/product_sku.py /
+   启用恢复模式.bat / 退出恢复模式.bat
 ```
 
-**验收**：两个备份文件存在、md5 与实际库一致、tar 能列出内容（`tar -tzf … | head`）。
+⇒ 这些**不在任何 git 提交里**。整树 tar 备份能保住它们；为了让"代码级回滚"也可用，
+额外把本地差异导出成**可读 patch**。
+
+```powershell
+# 1.1 建备份目录 + 固化 git 状态与本地差异（只读生产）
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "mkdir -p /mnt/sda1/_NAS/_backups && cd /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix && git rev-parse HEAD > /mnt/sda1/_NAS/_backups/prod-git-head.txt && git status --porcelain > /mnt/sda1/_NAS/_backups/prod-git-status.txt && git diff > /mnt/sda1/_NAS/_backups/prod-local-changes.patch && wc -l /mnt/sda1/_NAS/_backups/prod-local-changes.patch /mnt/sda1/_NAS/_backups/prod-git-status.txt"
+
+# 1.2 整树备份（排除 1.2G 的 logs；data/ 与 browser_data/ 必含）—— BusyBox tar 实测形式
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "printf '%s\n' xianyu-auto-reply-fix/logs > /tmp/_bak_ex.txt && tar -czf /mnt/sda1/_NAS/_backups/xianyu-prod-preL4-20260916.tar.gz -X /tmp/_bak_ex.txt -C /mnt/sda1/_NAS/_config xianyu-auto-reply-fix && ls -lh /mnt/sda1/_NAS/_backups/ | tail -4 && echo -n 'logs entries (want 0): ' && tar -tzf /mnt/sda1/_NAS/_backups/xianyu-prod-preL4-20260916.tar.gz | grep -c 'logs/'"
+
+# 1.3 最小回滚集：数据库 + **加密密钥文件**（两个都不能落下）+ 校验和
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "cp -a /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/data/xianyu_data.db /mnt/sda1/_NAS/_backups/xianyu_data.db.preL4 && cp -a /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/data/.secret_encryption.key /mnt/sda1/_NAS/_backups/secret_encryption.key.preL4 && md5sum /mnt/sda1/_NAS/_backups/xianyu_data.db.preL4 /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/data/xianyu_data.db"
+```
+
+**验收**：备份目录里有 `*.tar.gz` + `prod-local-changes.patch` + `prod-git-status.txt` + DB + 密钥文件；
+tar 里**顶层 `logs/` 条目数为 0**；patch 规模与上面 24 个改动相称；两处 md5 一致。
+
+#### 本步骤已实测的数据（2026-09-16，只读干跑：tar 流 → 列目录，不落备份文件）
+
+| 项 | 实测 |
+|---|---|
+| 存档条目总数 | **16,049** |
+| 顶层 `logs/` 条目 | **0**（排除生效） |
+| `browser_data/` 条目 | 15,707（含 348MB 指纹目录 ✓） |
+| `data/` 条目 / 数据库 / `.secret_encryption.key` / `global_config.yml` | 9 / **1** / **1** / **1** ✓ |
+| `.git/` 条目 | 52（**有意保留**：整树回滚后仍可用 git） |
+| 备份体积预期 | 整树 1,762MB − logs 1,242MB ≈ **520MB**（`-z` 压缩后更小） |
+| 剩余 9 条含 `logs/` 的匹配 | 全是 `.git/logs/…`（git 自己的 reflog），**不是**运行时日志目录 ✓ |
+
+> ⚠️ **长操作必须显式给超时**：`rsh.ps1` 原先的 `-TimeoutSec` 是**装饰参数**（从未转发给 `ssh_run.py`，
+> 后者把 `timeout=120` 写死），任何超过 120 秒的远端命令都会 `paramiko PipeTimeout` ——
+> 备份（几百 MB）必然踩到。**该缺陷已修复并双向验证**（3 秒截断 / 25 秒成功），
+> 备份这类长操作请显式写 `-TimeoutSec 1800`。
+>
+> 另：远端命令里**避免 `$(...)` 与输入重定向 `<`**（PowerShell→ssh 传输会切分/吃掉它们），
+> 需要计数就用 `wc -l 文件` / `grep -c 模式 文件` 的**文件参数形式**，再由本机解析输出。
 
 ---
 
@@ -293,21 +341,29 @@ Copy-Item tools\deps_candidates.json Z:\_NAS\_config\xianyu-l4\tools\ -Force
 
 ## 5. 回滚
 
+> ★ 生产树有 **29 处本地未提交改动**（见 §1.0）⇒ **`git checkout` 不是首选**：它会丢弃那 24 个文件的修改。
+> 首选是**整树恢复**（备份 tar 里含全部本地改动）；只有在 §1.1 的 patch 已保存时才考虑代码级回滚。
+
 ```powershell
-# 5.1 代码级回滚（推荐先试这条：生产树自带上游 git 历史）
-& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "cd /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix && docker compose -f docker-compose-cn.yml -p xianyu-auto-reply-fix stop && git checkout -- . && git checkout 7b9eabb -- . && docker compose -f docker-compose-cn.yml -p xianyu-auto-reply-fix up -d"
+# 5.1【首选】整树恢复：先把坏掉的树**改名留存**（便于事后归因），再从备份解包
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "docker compose -f /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/docker-compose-cn.yml -p xianyu-auto-reply-fix down; mv /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix.broken; tar -xzf /mnt/sda1/_NAS/_backups/xianyu-prod-preL4-20260916.tar.gz -C /mnt/sda1/_NAS/_config && cd /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix && docker compose -f docker-compose-cn.yml -p xianyu-auto-reply-fix up -d && sleep 25 && docker ps --filter name=xianyu-auto-reply-fix --format '{{.Status}}'"
 
-# 5.2 整树回滚（最稳）：恢复 1.1 的 tar
-& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "docker compose -f /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/docker-compose-cn.yml -p xianyu-auto-reply-fix down; rm -rf /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix; tar -xzf /mnt/sda1/_NAS/_backups/xianyu-prod-preL4-20260916.tar.gz -C /mnt/sda1/_NAS/_config && cd /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix && docker compose -f docker-compose-cn.yml -p xianyu-auto-reply-fix up -d"
+# 5.2【次选】只回指定代码文件（保留 data/ logs/ browser_data/ 的当前状态）
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "rm -rf /tmp/_restore && mkdir -p /tmp/_restore && tar -xzf /mnt/sda1/_NAS/_backups/xianyu-prod-preL4-20260916.tar.gz -C /tmp/_restore xianyu-auto-reply-fix/db_manager.py xianyu-auto-reply-fix/reply_server.py xianyu-auto-reply-fix/XianyuAutoAsync.py && cp -a /tmp/_restore/xianyu-auto-reply-fix/. /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/ && echo RESTORED_SELECTED && rm -rf /tmp/_restore"
 
-# 5.3 数据库回滚（仅当 5.1/5.2 后仍发现库异常）
+# 5.3【仅当 patch 已保存】代码级回滚（会丢弃 24 处生产本地修改；回滚后须再 apply 补回）
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "cd /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix && docker compose -f docker-compose-cn.yml -p xianyu-auto-reply-fix stop && git checkout -- . && git checkout 7b9eabb -- . && git apply --stat /mnt/sda1/_NAS/_backups/prod-local-changes.patch && docker compose -f docker-compose-cn.yml -p xianyu-auto-reply-fix up -d"
+
+# 5.4 数据库回滚（**仅在库本身异常时**；库与密钥文件要配套）
 & 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "docker compose -f /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/docker-compose-cn.yml -p xianyu-auto-reply-fix stop; cp -a /mnt/sda1/_NAS/_backups/xianyu_data.db.preL4 /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/data/xianyu_data.db; docker compose -f /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/docker-compose-cn.yml -p xianyu-auto-reply-fix up -d"
 ```
 
-**一条重要的安全性质（已推演）**：1.8 迁移只做两件事 —— 把 `notification_channels` 的 CHECK 列表加长、把 `db_version` 置为 `1.8`。
-上游代码的版本门禁全是 `current_version < "1.x"`，遇到 `"1.8"` 一律为假 ⇒ **不会触发降级/重建**；
-加长的 CHECK 对上游只写已知类型的路径无影响。因此 **5.1（只回滚代码、保留已迁移的库）是安全的**，
-不必为了回滚而上 5.3。
+**一条重要的安全性质（已用生产自己的代码验证）**：1.8 迁移只做两件事 —— 把 `notification_channels` 的 CHECK 加长、
+把 `db_version` 置为 `1.8`。上游 `db_manager.py` 的版本门禁只到 `current_version < "1.7"`（共 7 个），
+遇到 `"1.8"` 一律为假 ⇒ **不会触发降级/重建**；加长的 CHECK 对上游只写已知类型的路径无影响。
+因此 **5.1/5.2（回滚代码、保留已迁移的库）都是安全的**，不必为了回滚而上 5.4。
+
+**回滚演练建议**：上线窗口内先跑一次 5.2（只回几个文件、再恢复），确认备份可解包可用；确认后再放开业务。
 
 ---
 

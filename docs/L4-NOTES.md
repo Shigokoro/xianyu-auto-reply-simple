@@ -324,3 +324,24 @@ WS 已「建立成功」、但未注册、无心跳、不消费消息，账号�
 | 测试 | 95 个（容器全绿；本机 86 + 9 skipped） |
 | 提交 | `1b04b8a` → `b086e6b` |
 | 下一阶段 | **S1-P4 域层**：delivery → orders → reply 逐域切换 |
+
+---
+
+## 十一、NAS 侧踩坑（2026-09-16 实测，P7 准备期）
+
+> 这一段是"判据自己骗自己"的合集：**命令不存在 / 参数没生效**，都会被误读成"检查通过"。
+> 规矩：每个新判据都要**反向验证一次**（喂一个"应当失败"的输入，确认它真的失败）。
+
+| # | 坑 | 真相 | 正确姿势 |
+|---|---|---|---|
+| 1 | `ss -ltn \|\| echo 'ports free'` 报"端口空闲" | NAS 上**没有 `ss`/`netstat`**，命令不存在直接进了 `\|\|` 分支 | 用 `docker ps --format '{{.Ports}}'` 的**映射判据**（0 条 = 空闲） |
+| 2 | 主机 `python3` 改库"成功" | NAS 上**没有 `python3`**（也没有 `sqlite3`） | 用镜像自带的 python3：`docker run --rm -i -v <dir>:/data --entrypoint python3 <image> -`（stdin 喂脚本） |
+| 3 | `rsync -a --delete` 部署 | NAS 上**没有 `rsync`**；且实测会删掉 **15,655 个**生产文件（含 348MB `browser_data/` 指纹目录 —— 动它就是风控风险） | 改用 BusyBox `tar`：**加量覆盖**（只写不删）+ 白名单删除 |
+| 4 | `tar --exclude=…` | BusyBox tar **不支持 `--exclude`**，只有 `-X 排除文件` | `tar -cf - -X /tmp/_ex.txt . \| tar -C <dst> -xf -`（含反向验证：不排除时会带上） |
+| 5 | `comm` / `diff` 做集合差 | NAS 上**两者都没有**（`md5sum`/`cmp` 有） | `grep -vxF -f A B` |
+| 6 | `rsh.ps1 -TimeoutSec 1800` 形同摆设 | 该参数**从未转发**给 `ssh_run.py`（后者写死 `timeout=120`）→ 超过 120 秒必 `PipeTimeout`（备份必踩） | **已修复**：转发为第 5 参数 + `$Cmd` 加引号；双向验证（3 秒截断 / 25 秒成功） |
+| 7 | 远端命令里的 `$(...)`、`<`、双引号 | PowerShell→ssh 传输会**切分参数 / 吃掉双引号**（`argv[5]` 变成命令片段） | 只写单引号；计数用 `wc -l 文件`、`grep -c 模式 文件` 的文件参数形式，本机解析 |
+| 8 | 依赖扫描用正则 `import x` | 把**文档字符串里的示例代码**也当成依赖 → 报出 258 个假包名 | 用 `ast` 解析（`tools/p7_deps_check.py`） |
+
+**结论性提醒**：NAS 侧能用的是 `tar`(BusyBox) / `cp` / `find` / `grep` / `sed` / `awk` / `md5sum` / `cmp` /
+`sort` / `wc` / `du` / `git` / `docker`（含 `docker compose` v5.3.0）；`rsync`/`python3`/`sqlite3`/`ss`/`comm`/`diff` 都**没有**。
