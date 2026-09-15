@@ -4460,10 +4460,52 @@ class XianyuLive:
         try:
             from db_manager import db_manager
             success = True
-            if status_to_write and status_to_write != previous_status:
-                success = db_manager.insert_or_update_order(order_id=order_id, order_status=status_to_write, cookie_id=cookie_id)
 
-            if success and status_to_write in {'partial_success', 'partial_pending_finalize'} and previous_status != status_to_write:
+            # F3 修复（两处：用陈旧状态做决定 + 绕过状态机直写）
+            #
+            #   1) previous_status 是本函数开头抓的快照，它与下面这次写入之间还隔着
+            #      _summarize_delivery_progress 的多次 DB 读。WS 线程 / 定时任务 /
+            #      API 线程会并发写同一张 orders 表 —— 窗口真实存在。
+            #      用快照判断"要不要写"，会把刚刚被置为 cancelled（交易关闭）或
+            #      completed（买家确认收货）的订单又覆盖回 shipped。
+            #      实证后果：completed 被覆盖成 shipped 后，
+            #      get_pending_auto_comment_orders（要求 order_status = completed）
+            #      永远查不到该订单 -> 自动评价/求小红花永久丢失。
+            #      所以这里重新读一次当前状态再判断。
+            #
+            #   2) 上面那次 handle_auto_delivery_order_status 的返回值被丢弃了，
+            #      状态机判定"不允许"并不能阻止下面的直写（它绕过 VALID_TRANSITIONS、
+            #      绕过 pre_refund_status 维护、也不发 order.updated 事件）。
+            #      现在写入前显式过一遍状态机。
+            fresh_order = db_manager.get_order_by_id(order_id) if order_id else None
+            fresh_status = (
+                db_manager._normalize_order_status(fresh_order.get('order_status'))
+                if fresh_order else None
+            )
+
+            if status_to_write and status_to_write != fresh_status:
+                allowed = True
+                if self.order_status_handler and fresh_status:
+                    try:
+                        allowed = self.order_status_handler._is_valid_status_transition(
+                            fresh_status, status_to_write
+                        )
+                    except Exception as validate_error:
+                        # 校验器是纯逻辑，抛异常属于代码缺陷；保持旧行为不阻断发货，但要吵
+                        logger.warning(
+                            f"【{self.cookie_id}】发货进度状态校验异常，按允许处理: "
+                            f"{self._safe_str(validate_error)}"
+                        )
+                        allowed = True
+                if allowed:
+                    success = db_manager.insert_or_update_order(order_id=order_id, order_status=status_to_write, cookie_id=cookie_id)
+                else:
+                    logger.warning(
+                        f"【{self.cookie_id}】拒绝用发货进度覆盖订单状态: order_id={order_id}, "
+                        f"{fresh_status} -> {status_to_write}（状态机判定不合法，保留 {fresh_status}）"
+                    )
+
+            if success and status_to_write in {'partial_success', 'partial_pending_finalize'} and fresh_status != status_to_write:
                 try:
                     from order_event_hub import publish_order_update_event
                     publish_order_update_event(order_id, source='delivery_progress_sync')
@@ -4510,10 +4552,21 @@ class XianyuLive:
             pass
 
         # 订单状态退回待发货：否则 _sync_order_delivery_progress 会保留 shipped 不再回退
+        #
+        # F4 修复：这里原来写的是 order_status = paid ——
+        #   "paid" 不在 _normalize_order_status 的 status_map 里，会被"按原值保存"，
+        #   于是一个非法状态 paid 落进 orders 表（全仓库仅此一处）。
+        #   后果与 unknown 同类：_get_order_status_priority(paid) = 0（最低），
+        #   销售额统计与自动评价都会跳过它。注释写的意图本就是"退回待发货"，
+        #   对应内部状态 pending_ship。
+        #
+        #   这里刻意直写而不走状态机：这是人工强制重发前的显式重置，
+        #   目的正是把 shipped 拉回 pending_ship，而 VALID_TRANSITIONS[shipped]
+        #   不允许这个回退 —— 走状态机反而做不成这件事。
         try:
             db_manager.insert_or_update_order(
                 order_id=order_id,
-                order_status='paid',
+                order_status='pending_ship',
                 cookie_id=self.cookie_id,
             )
         except Exception as status_error:
