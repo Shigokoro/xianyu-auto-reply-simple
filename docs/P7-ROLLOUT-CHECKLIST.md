@@ -151,6 +151,51 @@ python tools\p7_env_audit.py --prod-env prod_env.txt
 
 ---
 
+## 2.6 配置与依赖核对：结论（只读）
+
+### global_config.yml：三处键集合完全一致
+
+| 文件 | 键数 |
+|---|---|
+| 生产 `…/xianyu-auto-reply-fix/global_config.yml` | 85 |
+| 测试 `…/xianyu-l4/global_config.yml` | 85 |
+| L4 仓库 `global_config.yml` | 85 |
+
+双向差异为空 —— 用两种**独立方法**各验一次（简易 YAML 解析；缩进键名 grep + 排序比对），
+⇒ 上线后代码不会遇到"配置里少某个键"。
+
+### requirements.txt：集合完全一致（各 31 条，双向差异为空）
+
+### 第三方 import：镜像内**逐个真 import**（不是比文本）
+
+```powershell
+# ① 本机扫描（ast 解析）→ ② 同步清单 → ③ 容器内零引号命令
+python tools\p7_deps_check.py --scan
+Copy-Item tools\deps_candidates.json Z:\_NAS\_config\xianyu-l4\tools\ -Force
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "docker exec -w /app xianyu-l4-test python3 tools/p7_deps_check.py --check"
+```
+
+结果：候选 95 → 第三方 **24** → **ok=21 / fail=3**：
+
+| FAIL | 判定 |
+|---|---|
+| `win32gui` / `win32con` | **Windows 专用**，且在 `if platform.system() != "Windows": return` 之后才 import（内层还有 try）⇒ Linux 上永不执行 ✓ |
+| `patchright` | **有意的可选后端**：`try: from patchright…; except ImportError: = None`，默认后端是 `playwright`，使用时还要再判 `is not None` ⇒ 静默回落、不崩 ✓<br>**运维注意：不要设 `XY_SLIDER_AUTOMATION_BACKEND=patchright`**（镜像里没这个包，设了也不会生效） |
+
+### 浏览器二进制（滑块链路依赖）
+
+`PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`，目录含 `chromium-1217` / `chromium_headless_shell-1217`；
+容器内**实测 headless 启动成功**：`chromium_ok version = 147.0.7727.15` ✓
+
+> **方法论：本会话第 3 次"判据自己骗自己"**
+> 依赖扫描第一版用正则扫 `import x` 行，把**文档字符串里的示例代码**也算成依赖，报出 258 个假包名；
+> 改用 `ast` 后是 95 个候选。前两次分别是：① NAS 上没有 `ss`/`python3` → 端口检查落进 `||` 分支
+> **假通过**；② `os.environ['X'] = 'utf-8'`（**赋值**）被当成读取 → 误报"缺了会 KeyError"。
+> 三次都是同一类错：**判据本身没被验证过**。现在的规矩是：每个新判据都要**反向验证一次**
+> （喂一个"应当失败"的输入，确认它真的会失败）。
+
+---
+
 ## 3. 上线前门禁复核（在**测试容器**上跑，生产只负责部署）
 > **推荐一键跑**（把下面四道 + 部署源一致性 + 环境信息串起来，退出码 0 = 全绿，约 2 分钟）：
 >
