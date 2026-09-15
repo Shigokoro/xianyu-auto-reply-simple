@@ -21350,21 +21350,8 @@ async function loadSystemVersion() {
             systemVersionBadge.onclick = () => showChangelogModal();
         }
 
-        refreshHotUpdateButtonState();
-
-        if (!isHotUpdateAutoCheckEnabled()) {
-            return;
-        }
-
-        // 调用后端检查更新（复用热更新接口）
-        try {
-            const checkResult = await checkHotUpdate();
-            if (checkResult && checkResult.has_update) {
-                refreshHotUpdateButtonState(checkResult);
-            }
-        } catch (e) {
-            console.warn('版本检查失败:', e.message);
-        }
+        // 已脱离远端版本：不再联网检查更新。
+        // 版本号与更新日志全部取自本地 static/version.txt 与 static/update_log.txt。
 
     } catch (error) {
         console.error('版本加载失败:', error);

@@ -166,11 +166,9 @@ def _get_announcement_remote_url() -> str:
     if configured_url:
         return configured_url
 
-    owner = str(os.getenv('UPDATE_GITHUB_OWNER') or 'GuDong2003').strip() or 'GuDong2003'
-    repo = str(os.getenv('UPDATE_GITHUB_REPO') or 'xianyu-auto-reply-fix').strip() or 'xianyu-auto-reply-fix'
-    branch = str(os.getenv('DASHBOARD_ANNOUNCEMENT_BRANCH') or 'main').strip() or 'main'
-    file_path = str(os.getenv('DASHBOARD_ANNOUNCEMENT_FILE') or 'announcement.json').strip().lstrip('/')
-    return f"https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{file_path}"
+    # 已脱离远端版本（S0 独立化）：默认不再联网从上游仓库拉取公告，
+    # 改为只读本地 announcement.json。如需恢复远端公告，显式设置 DASHBOARD_ANNOUNCEMENT_URL。
+    return ""
 
 
 def _get_announcement_local_path() -> Path:
@@ -339,6 +337,9 @@ def _normalize_dashboard_announcement_snapshot(payload: Any) -> Optional[Dict[st
 
 def _try_load_dashboard_announcement_snapshot_from_remote() -> Tuple[bool, Optional[Dict[str, Any]]]:
     remote_url = _get_announcement_remote_url()
+    if not remote_url:
+        # 未配置远端公告地址 -> 直接走本地 announcement.json
+        return False, None
     try:
         request = urllib_request.Request(
             remote_url,
@@ -15585,6 +15586,17 @@ async def refresh_order_status(order_id: str, current_user: Dict[str, Any] = Dep
 # ==================== 自动更新接口 ====================
 
 from auto_updater import get_updater, UpdateStatus, init_updater
+
+# ==================== 在线更新通道已停用 ====================
+# 本项目已脱离远端版本（PLAN.md 决策 D2 + S0 独立化），不再从上游仓库拉取/覆盖代码。
+# 下面所有 /api/update/* 的"更新流程"路由统一改用本依赖，调用时直接返回 410 并说明原因，
+# 保留路由定义是为了让前端拿到明确提示而不是 404。
+# 注意：/api/update/restart 是本地功能（系统重启按钮），不在停用范围内。
+REMOTE_UPDATE_DISABLED_DETAIL = "本项目已脱离远端版本，在线更新通道已关闭；请直接维护本地代码。"
+
+
+async def remote_update_disabled(current_user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
+    raise HTTPException(status_code=410, detail=REMOTE_UPDATE_DISABLED_DETAIL)
 from pydantic import BaseModel as PydanticBaseModel
 
 class UpdateCheckResponse(PydanticBaseModel):
@@ -15622,7 +15634,7 @@ class UpdateResultResponse(PydanticBaseModel):
 
 
 @app.get('/api/update/check')
-async def check_for_updates(current_user: Dict[str, Any] = Depends(get_current_user)):
+async def check_for_updates(current_user: Dict[str, Any] = Depends(remote_update_disabled)):
     """
     检查是否有可用更新
     
@@ -15698,7 +15710,7 @@ async def check_for_updates(current_user: Dict[str, Any] = Depends(get_current_u
 
 
 @app.post('/api/update/apply')
-async def apply_updates(current_user: Dict[str, Any] = Depends(get_current_user)):
+async def apply_updates(current_user: Dict[str, Any] = Depends(remote_update_disabled)):
     """
     应用更新
     
@@ -15736,7 +15748,7 @@ async def apply_updates(current_user: Dict[str, Any] = Depends(get_current_user)
 
 
 @app.get('/api/update/progress')
-async def get_update_progress(current_user: Dict[str, Any] = Depends(get_current_user)):
+async def get_update_progress(current_user: Dict[str, Any] = Depends(remote_update_disabled)):
     """
     获取更新进度
     
@@ -15769,7 +15781,7 @@ async def get_update_progress(current_user: Dict[str, Any] = Depends(get_current
 
 
 @app.get('/api/update/local-hashes')
-async def get_local_file_hashes(current_user: Dict[str, Any] = Depends(get_current_user)):
+async def get_local_file_hashes(current_user: Dict[str, Any] = Depends(remote_update_disabled)):
     """
     获取本地文件哈希值
     
@@ -15803,7 +15815,7 @@ async def get_local_file_hashes(current_user: Dict[str, Any] = Depends(get_curre
 
 
 @app.post('/api/update/cleanup-backups')
-async def cleanup_old_backups(days: int = 7, current_user: Dict[str, Any] = Depends(get_current_user)):
+async def cleanup_old_backups(days: int = 7, current_user: Dict[str, Any] = Depends(remote_update_disabled)):
     """
     清理旧的备份文件
     
@@ -15836,7 +15848,7 @@ async def cleanup_old_backups(days: int = 7, current_user: Dict[str, Any] = Depe
 
 
 @app.get('/api/update/file-changes')
-async def get_file_changes(current_user: Dict[str, Any] = Depends(get_current_user)):
+async def get_file_changes(current_user: Dict[str, Any] = Depends(remote_update_disabled)):
     """
     比较当前文件与上次更新后的哈希清单
     
@@ -15866,7 +15878,7 @@ async def get_file_changes(current_user: Dict[str, Any] = Depends(get_current_us
 
 
 @app.post('/api/update/save-hashes')
-async def save_current_hashes(current_user: Dict[str, Any] = Depends(get_current_user)):
+async def save_current_hashes(current_user: Dict[str, Any] = Depends(remote_update_disabled)):
     """
     手动保存当前文件的哈希清单
     
@@ -15898,7 +15910,7 @@ async def save_current_hashes(current_user: Dict[str, Any] = Depends(get_current
 
 
 @app.get('/api/update/saved-hashes')
-async def get_saved_hashes(current_user: Dict[str, Any] = Depends(get_current_user)):
+async def get_saved_hashes(current_user: Dict[str, Any] = Depends(remote_update_disabled)):
     """
     获取上次保存的文件哈希清单
     """

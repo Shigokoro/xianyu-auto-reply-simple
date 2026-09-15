@@ -10,10 +10,7 @@
       "dismissible": true,
       "published_at": "2026-05-19T02:00:00+08:00",
       "start_at": "2026-05-19T02:00:00+08:00",
-      "end_at": "",
-      "action_type": "url",
-      "action_text": "查看项目说明",
-      "action_url": "https://github.com/GuDong2003/xianyu-auto-reply-fix"
+      "end_at": ""
     },
     {
       "id": "2026-04-08-issue-feedback",
