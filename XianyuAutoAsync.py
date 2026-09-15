@@ -14090,6 +14090,62 @@ class XianyuLive:
             pass
         return None
 
+    async def _pause_heartbeat(self) -> bool:
+        """暂停心跳（Cookie 刷新期间避免与浏览器操作冲突）。
+
+        ★ C-06 修复：旧代码只调 `self.heartbeat_task.cancel()`，**既不 await 也不置 None**，
+        于是引用悬在一个正在退出的任务上，后面的条件判断全都不准。
+        本方法会 cancel + await + 置 None，返回"原本是否在跑"。
+        """
+        task = self.heartbeat_task
+        if task is None or task.done():
+            self.heartbeat_task = None
+            return False
+        task.cancel()
+        try:
+            await asyncio.gather(task, return_exceptions=True)
+        except Exception:
+            pass
+        self.heartbeat_task = None
+        logger.warning(f"【{self.cookie_id}】已暂停心跳任务（引用已清理）")
+        return True
+
+    async def ensure_heartbeat(self, ws=None):
+        """心跳任务的**唯一**创建入口（★ C-06 修复）。
+
+        旧代码有三处在创建心跳任务，只有主循环那一处有保护：
+            main()                          有保护（先 _reset_background_tasks）
+            _execute_cookie_refresh() 恢复   无保护 —— 直接 create_task 覆盖引用
+            _execute_cookie_refresh() finally 无保护 —— 条件成立就 create_task 覆盖
+
+        三者交叉即可产生孤儿：刷新期间 WS 断开重连，主循环建了绑新 ws 的心跳 #A；
+        刷新结束时又建了心跳 #B 覆盖 self.heartbeat_task —— #A 从此无人引用，
+        却仍在**当前活跃连接**上继续发心跳，直到该连接关闭才自我退出。
+        结果：同一条连接上跑两个心跳循环，pending_heartbeat_mids 被重复写入。
+        实测 09-14 全天：启动心跳 37 次 / 成功连接 32 次 / 心跳循环退出 38 次（退出多于启动）。
+
+        现在收敛到这一个入口：先 cancel + await 旧的，再创建新的。
+        任何地方都不应再直接 `asyncio.create_task(self.heartbeat_loop(...))`。
+        """
+        target_ws = ws if ws is not None else self.ws
+        if target_ws is None or getattr(target_ws, "closed", False):
+            return None
+
+        old = self.heartbeat_task
+        if old is not None:
+            if not old.done():
+                old.cancel()
+            try:
+                await asyncio.gather(old, return_exceptions=True)
+            except Exception:
+                pass
+        self.heartbeat_task = None
+
+        task = asyncio.create_task(self.heartbeat_loop(target_ws))
+        self.heartbeat_task = task
+        logger.info(f"【{self.cookie_id}】心跳任务已启动（唯一入口 ensure_heartbeat）")
+        return task
+
     async def send_heartbeat(self, ws):
         """发送心跳包"""
         # 检查WebSocket连接状态，如果已关闭则不发送
@@ -14468,11 +14524,8 @@ class XianyuLive:
                 logger.info(f"【{self.cookie_id}】开始Cookie刷新任务，暂时暂停心跳以避免连接冲突...")
 
                 # 暂时暂停心跳任务，避免与浏览器操作冲突
-                heartbeat_was_running = False
-                if self.heartbeat_task and not self.heartbeat_task.done():
-                    heartbeat_was_running = True
-                    self.heartbeat_task.cancel()
-                    logger.warning(f"【{self.cookie_id}】已暂停心跳任务")
+                # ★ C-06：走 _pause_heartbeat（cancel + await + 置 None），不再裸 cancel
+                heartbeat_was_running = await self._pause_heartbeat()
 
                 # 为整个Cookie刷新任务添加超时保护（3分钟，缩短时间减少影响）
                 success = await asyncio.wait_for(
@@ -14481,9 +14534,11 @@ class XianyuLive:
                 )
 
                 # 重新启动心跳任务
-                if heartbeat_was_running and self.ws and not self.ws.closed:
+                # ★ C-06：只做"确保有且只有一个心跳"，不无条件覆盖引用。
+                #   若刷新期间主循环已经重连并建好了绑新 ws 的心跳，这里不会再造一个孤儿。
+                if heartbeat_was_running:
                     logger.warning(f"【{self.cookie_id}】重新启动心跳任务")
-                    self.heartbeat_task = asyncio.create_task(self.heartbeat_loop(self.ws))
+                    await self.ensure_heartbeat()
 
                 if success:
                     self.last_cookie_refresh_time = current_time
@@ -14539,10 +14594,10 @@ class XianyuLive:
                 self.last_cookie_refresh_time = current_time
             finally:
                 # 确保心跳任务恢复（如果WebSocket仍然连接）
-                if (self.ws and not self.ws.closed and
-                    (not self.heartbeat_task or self.heartbeat_task.done())):
-                    logger.info(f"【{self.cookie_id}】Cookie刷新完成，心跳任务正常运行")
-                    self.heartbeat_task = asyncio.create_task(self.heartbeat_loop(self.ws))
+                # ★ C-06：同样走唯一入口；里面会先收掉旧任务再建，不会留下孤儿。
+                if self.ws and not self.ws.closed:
+                    logger.info(f"【{self.cookie_id}】Cookie刷新完成，确保心跳任务正常")
+                    await self.ensure_heartbeat()
 
                 if clear_message_received_flag:
                     # 仅在刷新链路确认恢复可用后，才清空消息接收标志。
@@ -18180,14 +18235,11 @@ class XianyuLive:
                             # 记录后台任务启动前的状态
                             logger.warning(f"【{self.cookie_id}】准备启动后台任务 - 当前状态: heartbeat={self.heartbeat_task}, token_refresh={self.token_refresh_task}, cleanup={self.cleanup_task}, cookie_refresh={self.cookie_refresh_task}, stream_watchdog={self.stream_watchdog_task}")
                             
-                            # 如果存在心跳任务引用，先清理（心跳任务依赖WebSocket，必须重启）
-                            if self.heartbeat_task:
-                                logger.warning(f"【{self.cookie_id}】检测到旧心跳任务引用，先清理...")
-                                self._reset_background_tasks()
-
                             # 启动心跳任务（依赖WebSocket，每次重连都需要重启）
+                            # ★ C-06：心跳任务只能从这个入口创建 ——
+                            #   ensure_heartbeat 会先 cancel + await 旧任务再建新的。
                             logger.info(f"【{self.cookie_id}】启动心跳任务...")
-                            self.heartbeat_task = asyncio.create_task(self.heartbeat_loop(websocket))
+                            await self.ensure_heartbeat(websocket)
 
                             # 启动其他后台任务（不依赖WebSocket，只在首次连接时启动）
                             tasks_started = []
