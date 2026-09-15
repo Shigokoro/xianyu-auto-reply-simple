@@ -1191,6 +1191,11 @@ def _on_resident_task_error(name: str, exc: BaseException) -> None:
 
 _resident_tasks = TaskRegistry(on_error=_on_resident_task_error, logger=logger)
 
+# ★ C-13/C-15 接线（第 3 处）：请求期间派生的后台作业也按名字管理。
+#   与 _resident_tasks 分开是为了可观测性 —— 常驻循环与请求作业在这里是两类东西。
+#   命名约定：<族>:<id>（族内用同一个前缀，便于将来按会话整组取消）。
+_reply_tasks = TaskRegistry(on_error=_on_resident_task_error, logger=logger)
+
 
 # 启动定时任务调度器
 @app.on_event("startup")
@@ -5764,14 +5769,19 @@ async def manual_cookie_import(
             'user_id': user_id,
         }
 
-        task = asyncio.create_task(_execute_manual_cookie_import(
-            session_id,
-            account_id,
-            cookie_value,
-            show_browser,
-            user_id,
-            current_user,
-        ))
+        # ★ C-13/C-15：按 qr 会话号命名 —— 同名幂等（同一 session 不会被起两条）；
+        #   会话清理时按同名 cancel，名字不会无限堆积。
+        task = _reply_tasks.ensure(
+            "manual-cookie-import:" + session_id,
+            lambda: _execute_manual_cookie_import(
+                session_id,
+                account_id,
+                cookie_value,
+                show_browser,
+                user_id,
+                current_user,
+            ),
+        )
         manual_cookie_import_sessions[session_id]['task'] = task
 
         return {
@@ -5803,6 +5813,8 @@ async def check_manual_cookie_import_status(
         ]
         for sid in expired_sessions:
             if sid in manual_cookie_import_sessions:
+                # ★ C-13/C-15：会话走了就把同名后台任务一并取消（名字不堆积）
+                _reply_tasks.cancel("manual-cookie-import:" + sid)
                 del manual_cookie_import_sessions[sid]
 
         if session_id not in manual_cookie_import_sessions:
@@ -5946,9 +5958,13 @@ async def password_login(
         }
         
         # 启动后台登录任务
-        task = asyncio.create_task(_execute_password_login(
-            session_id, account_id, account, password, show_browser, user_id, current_user
-        ))
+        # ★ C-13/C-15：同上，按 session_id 命名 + 会话清理时 cancel
+        task = _reply_tasks.ensure(
+            "password-login:" + session_id,
+            lambda: _execute_password_login(
+                session_id, account_id, account, password, show_browser, user_id, current_user
+            ),
+        )
         password_login_sessions[session_id]['task'] = task
         
         return {
@@ -5994,6 +6010,8 @@ async def check_password_login_status(
                     except Exception as cleanup_err:
                         log_with_user('error', f"清理过期密码登录截图时出错: {str(cleanup_err)}", current_user)
             if sid in password_login_sessions:
+                # ★ C-13/C-15：会话走了就把同名后台任务一并取消（名字不堆积）
+                _reply_tasks.cancel("password-login:" + sid)
                 del password_login_sessions[sid]
         
         if session_id not in password_login_sessions:
@@ -6409,7 +6427,8 @@ async def check_qr_code_status(session_id: str, current_user: Dict[str, Any] = D
                                 'error': str(bg_e)
                             }
 
-                    asyncio.create_task(_process_cookies_background())
+                    # ★ C-15：同名幂等 —— 「确认」被点两次不会再起第二条扫描循环
+                    _reply_tasks.ensure("process_cookies_background", _process_cookies_background)
 
                 # 立即返回"已确认"状态
                 return {'status': 'confirmed', 'message': '已确认，正在获取Cookie...'}
@@ -6442,6 +6461,8 @@ def _cleanup_qr_lite_sessions():
         if st.get('finished') and now - st.get('finished_at', st.get('started_at', now)) > QR_LITE_SESSION_TTL
     ]
     for sid in stale:
+        # ★ C-13/C-15：会话清理时取消同名后台任务
+        _reply_tasks.cancel("qr-login-lite:" + sid)
         qr_lite_sessions.pop(sid, None)
 
 
@@ -6527,7 +6548,11 @@ async def generate_qr_code_lite(current_user: Dict[str, Any] = Depends(get_curre
             'user_id': current_user.get('user_id'),
         }
 
-        asyncio.create_task(_run_qr_login_lite(session_id, current_user))
+        # ★ C-13/C-15：轻量扫码登录的后台任务也登记进 registry（异常不再静默）
+        _reply_tasks.ensure(
+            "qr-login-lite:" + session_id,
+            lambda: _run_qr_login_lite(session_id, current_user),
+        )
 
         # 等 build_initial_cookies + node tfstk + mini_login + generate.do 出二维码
         deadline = time.time() + 30
@@ -10821,6 +10846,8 @@ def _cleanup_order_history_sync_jobs() -> None:
             expired_job_ids.append(job_id)
 
     for job_id in expired_job_ids:
+        # ★ C-13/C-15：作业过期时取消同名后台任务
+        _reply_tasks.cancel("order-history-sync:" + job_id)
         order_history_sync_jobs.pop(job_id, None)
         order_history_sync_tasks.pop(job_id, None)
 
@@ -11116,7 +11143,11 @@ async def start_order_history_sync(request: OrderHistorySyncRequest, current_use
         }
         order_history_sync_jobs[job_id] = job
 
-        task = asyncio.create_task(_run_order_history_sync_job(job_id))
+        # ★ C-13/C-15：订单历史同步作业按 job_id 命名（异常进 on_error，清理时按名 cancel）
+        task = _reply_tasks.ensure(
+            "order-history-sync:" + job_id,
+            lambda: _run_order_history_sync_job(job_id),
+        )
         order_history_sync_tasks[job_id] = task
 
         def _on_task_done(done_task: asyncio.Task) -> None:
@@ -13362,8 +13393,8 @@ async def restart_application(current_user: Dict[str, Any] = Depends(get_current
             # 退出当前进程
             os._exit(0)
         
-        # 创建后台任务
-        asyncio.create_task(delayed_restart())
+        # 创建后台任务（★ C-15：同名幂等 —— 连点两次"重启"不会再排第二个重启任务）
+        _reply_tasks.ensure("delayed_restart", delayed_restart)
         
         return {
             "success": True,
