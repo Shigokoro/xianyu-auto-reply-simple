@@ -100,21 +100,63 @@
 
 ---
 
-## 2. 部署（先干跑，再执行）
+## 2. 部署（**加量覆盖 + 白名单删除**，不用 rsync）
+
+> ★ **原方案已作废**。清单第一版写的是 `rsync -a --delete`。只读干跑推翻了两点：
+> ① **NAS 上没有 rsync**（BusyBox 环境；只有 `tar`/`cp`/`find`/`grep`/`sha` 类工具，`comm`/`diff` 也没有）；
+> ② 就算有，`--delete` 会删掉 **15,655 个**生产文件 —— 绝大部分是 `browser_data/`（**348MB 的账号级
+> 持久化浏览器目录**：`kernel/slider_stealth.py:2362` 用 `<cwd>/browser_data/user_<uid>` 复用指纹与登录态），
+> 删它等于**丢浏览器指纹**，正是风控最怕的事。现已改为下面这套。
+
+### 2.1 受保护清单（**绝不覆盖、绝不删除**）
+
+| 路径 | 为什么 |
+|---|---|
+| `data/` | 生产库 + `.secret_encryption.key`（加密凭据的钥匙） |
+| `logs/` | 1.2G 运行日志（保留现场） |
+| `backups/` | 应用自建备份 |
+| **`browser_data/`** | **348MB 账号级浏览器 profile（指纹/登录态）—— 风控相关，动不得** |
+| `global_config.yml` | 生产配置（容器里 `:ro` 挂载） |
+| `.git/` | 上游历史，回滚退路 |
+| `__pycache__/` | 运行时产物 |
+| `static/uploads/` | 运行时上传 —— 含**人脸验证截图**（上游 `7b9eabb` 专修"避免展示过期历史截图"） |
+| `*.log` | 运行时日志 |
+
+> 部署源树里还有 7 个遗留调试脚本（`_cl.py` `_cl2.py` `_ins2.py` `_ins3.py` `_probelive.py` `_res.py` `_res2.py`，
+> 仓库未跟踪）+ 15 张人脸验证截图 + `realtime*.log`：**都不能带进生产**，已在排除清单里。
+
+### 2.2 部署（BusyBox `tar` + `-X` 排除文件；本机已实测 `-X` 生效）
 
 ```powershell
-# 2.1 干跑：必须逐条审 deletion 列表，确认不含 data/ logs/ backups/ global_config.yml .git
-& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "rsync -an --delete --exclude data/ --exclude logs/ --exclude backups/ --exclude global_config.yml --exclude .git/ --exclude __pycache__/ /mnt/sda1/_NAS/_config/xianyu-l4/ /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/ | head -60"
+# ① 排除清单（受保护路径 + 运行时产物 + 遗留脚本）；BusyBox tar 不支持 --exclude，只支持 -X 文件
+$excl = "./data`n./logs`n./backups`n./browser_data`n./global_config.yml`n./.git`n./__pycache__`n./static/uploads`n./docs`n./*.log`n./_cl.py`n./_cl2.py`n./_ins2.py`n./_ins3.py`n./_probelive.py`n./_res.py`n./_res2.py"
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "cd /mnt/sda1/_NAS/_config/xianyu-l4 && printf '%s\n' $excl > /tmp/_ex.txt && wc -l /tmp/_ex.txt"
 
-# 2.2 正式同步（★ 只有 2.1 的人工复核通过后才执行）
-& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "rsync -a --delete --exclude data/ --exclude logs/ --exclude backups/ --exclude global_config.yml --exclude .git/ --exclude __pycache__/ /mnt/sda1/_NAS/_config/xianyu-l4/ /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/"
+# ② 复核"将被写入的文件"里没有受保护路径（应为空）
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "cd /mnt/sda1/_NAS/_config/xianyu-l4 && tar -cf - -X /tmp/_ex.txt . | tar -tf - > /tmp/_will_copy.txt; wc -l < /tmp/_will_copy.txt; grep -E '^\./(data|logs|backups|browser_data)/|^\./global_config\.yml$|^\./(static/uploads|docs)/|\.log$' /tmp/_will_copy.txt | head; echo '（上面应为空）'"
 
-# 2.3 复核：生产目录里应能看到 L4 的标记文件
-& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "ls /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/conn /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/services /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/api | head -20; ls /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/auto_updater.py 2>&1 | tail -1"
+# ③ 正式部署（**只写不删**）
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "cd /mnt/sda1/_NAS/_config/xianyu-l4 && tar -cf - -X /tmp/_ex.txt . | tar -C /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix -xf - && echo DEPLOY_OK"
+
+# ④ 复核：L4 新增目录到位 + 受保护文件时间戳/体积未变
+& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "ls /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/conn /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/services /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/api | head -20; ls -l /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/data/xianyu_data.db /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/data/.secret_encryption.key /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/global_config.yml; du -sh /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/browser_data"
 ```
 
-**验收**：`conn/ services/ api/` 都在（L4 新增），`auto_updater.py` 已不存在（S0 删掉的远端更新器），
-`data/`、`logs/`、`global_config.yml` 的 mtime/大小未变。
+### 2.3 删除（**白名单、逐条列明**，不做批量删除）
+
+加量覆盖已把 L4 文件全部写到位；上游残留文件**只要没人引用就无害**。只读比对显示
+"只存在于生产、且不在 `browser_data/` 下"的仅 **44 个**，其中值得删的只有：
+
+| 文件 | 依据 |
+|---|---|
+| `auto_updater.py` | L4 代码已无任何引用（全仓 grep 只剩一句解释性注释）；远端更新链路 S0 已切断 |
+| `release_precheck.py` / `generate_update_manifest.py` / `debug_manual_password_login.py` / `debug_manual_cookie_slider.py` | 上游开发/更新脚本，同样无引用；**可留可删**（留=无害，删=清爽） |
+
+**不删**：`update_backup/`(19) · `trajectory_history/`(5) · `utils/` 里多出的 6 个 · `static/` 里多出的 3 个 ·
+`nginx/` · 历史 `realtime*.log` —— 删了没收益，却有"删错东西"的风险。
+
+**验收**：`conn/ services/ api/` 都在；`data/xianyu_data.db`、`.secret_encryption.key`、`global_config.yml`
+的 mtime 未变；`browser_data` 体积仍 ≈348M（**没被动过**）。
 
 ---
 

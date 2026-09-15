@@ -85,19 +85,55 @@ if ($PreflightOnly) {
 }
 
 # ---------------------------------------------------------------- 1. 建演练目录并拷生产副本
-Step '1. 拷生产树副本（排除 logs/，日志 1.2G 与迁移无关）'
+Step '1. 拷生产树副本（排除 logs/ —— 1.2G，与迁移无关）'
 if ($Cleanup) {
     Invoke-Rsh "cd $RehDir 2>/dev/null && docker compose -p xianyu-l4-rehearsal down 2>&1 | tail -2; rm -rf $RehDir; echo cleaned" | Write-Host
     Ok '演练目录已清理'
     exit 0
 }
-Invoke-Rsh "rm -rf $RehDir && mkdir -p $RehDir && rsync -a --exclude logs/ $ProdDir/ $RehDir/ && du -sh $RehDir && ls $RehDir/data/xianyu_data.db" | Write-Host
-Ok '生产副本就绪'
+# ★ NAS 是 BusyBox 环境：没有 rsync，tar 也只支持 -X（不支持 --exclude）
+$copy = @"
+rm -rf $RehDir && mkdir -p $RehDir
+cat > /tmp/_reh_copy_ex.txt <<'EOF'
+./logs
+EOF
+cd $ProdDir && tar -cf - -X /tmp/_reh_copy_ex.txt . | tar -C $RehDir -xf -
+du -sh $RehDir
+ls -l $RehDir/data/xianyu_data.db $RehDir/global_config.yml
+"@
+Invoke-Rsh $copy | Write-Host
+Ok '生产副本就绪（含 data/ 与 global_config.yml，不含 1.2G 的 logs/）'
 
-# ---------------------------------------------------------------- 2. 覆盖 L4 运行时文件（保留 data/ 与 global_config.yml）
-Step '2. 同步 L4 运行时文件（排除 data/ logs/ backups/ global_config.yml .git）'
-Invoke-Rsh "rsync -a --delete --exclude data/ --exclude logs/ --exclude backups/ --exclude global_config.yml --exclude .git/ --exclude __pycache__/ $L4Dir/ $RehDir/ && ls $RehDir/conn $RehDir/services $RehDir/api && (ls $RehDir/auto_updater.py 2>&1 | tail -1)" | Write-Host
-Ok 'L4 代码已覆盖'
+# ---------------------------------------------------------------- 2. 覆盖 L4 运行时文件（**只写不删**）
+Step '2. 同步 L4 运行时文件（tar 加量覆盖；受保护路径只写不删）'
+$excl = @'
+./data
+./logs
+./backups
+./browser_data
+./global_config.yml
+./.git
+./__pycache__
+./static/uploads
+./docs
+./*.log
+./_cl.py
+./_cl2.py
+./_ins2.py
+./_ins3.py
+./_probelive.py
+./_res.py
+./_res2.py
+'@
+$sync = @"
+cat > /tmp/_reh_sync_ex.txt <<'EOF'
+$($excl.Trim())
+EOF
+cd $L4Dir && tar -cf - -X /tmp/_reh_sync_ex.txt . | tar -C $RehDir -xf - && echo SYNC_OK
+ls $RehDir/conn $RehDir/services $RehDir/api | head -12
+"@
+Invoke-Rsh $sync | Write-Host
+Ok 'L4 代码已覆盖（保留 data/ 与 global_config.yml；browser_data 用副本自带的）'
 
 # ---------------------------------------------------------------- 3. 降险：cookie 置空
 Step '3. cookie 处置（默认置空，避免演练里用真身份连闲鱼）'
