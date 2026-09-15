@@ -4533,6 +4533,12 @@ class XianyuLive:
                 if allowed:
                     success = db_manager.insert_or_update_order(order_id=order_id, order_status=status_to_write, cookie_id=cookie_id)
                 else:
+                    # ★ 自审发现：这里必须把 success 置 False。
+                    #   success 的初值是 True，而下面那个发事件的判断是
+                    #       if success and status_to_write in {...} and fresh_status != status_to_write:
+                    #   于是"写入被拒绝"时仍然会为一次**没有发生的状态变更**
+                    #   广播 order.updated 事件 —— 多标签页会刷出一个并不存在的状态。
+                    success = False
                     logger.warning(
                         f"【{self.cookie_id}】拒绝用发货进度覆盖订单状态: order_id={order_id}, "
                         f"{fresh_status} -> {status_to_write}（状态机判定不合法，保留 {fresh_status}）"

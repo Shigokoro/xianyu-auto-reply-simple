@@ -428,3 +428,51 @@ blacklist_service.list_platform_blacklist   (D5：保留不启用)
 | 对应路由（注册/验证码/邮件验证/找回密码） | `reply_server.py` |
 
 删除需要**前后端同步**（前端有引用，不能只删后端），属 P5b 前端改造。
+## 第 9 轮（2026-09-16）· 对抗性自审
+
+35 轮里所有测试都是我自己写的 —— **自己验自己有盲区**。
+收尾前做一轮对抗性审查：逐条问「这个修复会不会引入新问题」。
+
+### 发现 1（真问题，已修）
+
+**被状态机拒绝的写入仍会广播 `order.updated` 事件。**
+
+```python
+success = True
+...
+if allowed:
+    success = db_manager.insert_or_update_order(...)
+else:
+    logger.warning("拒绝用发货进度覆盖订单状态...")     # ← 没动 success
+
+if success and status_to_write in {...} and fresh_status != status_to_write:
+    publish_order_update_event(...)                      # ← 照发不误
+```
+
+`success` 初值是 `True`，所以写入被拒绝时仍会为**一次没有发生的变更**发事件 ——
+多标签页会据此刷出一个并不存在的状态。已修（拒绝分支置 `success = False`）。
+
+### 发现 2（不是问题，但记录）
+
+**跨事件循环 `ws.send()` 的实测结论。**
+
+`Start.py:574` 把 uvicorn 跑在独立线程 + 独立事件循环；F-1 修复后手动发货接口
+会经 `ConnectionGuard` 拿到**主连接**的 socket 再发送。写了决定性实验验证：
+
+```
+跨循环调用结果: {'ok': True}
+连接数 1 -> 1        ← F-1 单连接原则成立
+发出的发送帧 = 1     ← 发货帧确实经主连接发出
+```
+
+**结论：跨循环发送在本环境下可用，F-1 的手动发货路径安全。**
+
+补充：这个模式**本来就有**（`reply_server.py:2331 / 13741` 从 API 路由直接碰
+`live_instance.ws`）。严格说 asyncio transport 不保证跨线程安全，
+但替代方案是"额外建连"——那正是 F-1 要消灭的东西。两害相权取其轻。
+
+### 教材 5：异步上下文里不能同步等待线程
+
+实验第一版写了 `t.join(timeout=25)`，在 async 函数里**同步阻塞事件循环** →
+心跳停发 8 秒 → 看门狗触发重连 → 输出显示「连接数 1 → 2」，
+一度以为是「多了一条连接」。改用 `await asyncio.to_thread(t.join, 25)` 后稳定为 1。
