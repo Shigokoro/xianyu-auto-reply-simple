@@ -9,6 +9,17 @@
 
 ## 0. 已核实的生产侧事实（只读探查所得，不是推测）
 
+> ### 执行前先跑自检（全只读，一条命令回答"现在能不能开跑"）
+>
+> ```powershell
+> & 'G:\AI\dsh_projectWorkArea\xianyu-l4\tools\p7_preflight.ps1'           # 全量（含四道门禁快速模式）
+> & 'G:\AI\dsh_projectWorkArea\xianyu-l4\tools\p7_preflight.ps1' -SkipGate # 更快
+> ```
+>
+> 覆盖 6 组共 17 项：NAS 工具可用性 / 生产容器与关键路径 / 本地改动数是否仍为 **29** / compose 能否渲染 /
+> 磁盘余量 / env 审计 / 依赖审计 / 四道门禁 / 演练脚本安全断言。
+> **退出码 0 = 可进入人工确认环节；1 = 先修，别上线**。（本机首次实跑：16 PASS + 1 WARN[备份目录未建，预期]，exit 0）
+
 | 项 | 值 |
 |---|---|
 | compose 工程名 | `xianyu-auto-reply-fix` |
