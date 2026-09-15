@@ -1,0 +1,2263 @@
+{
+ "generated_at": "2026-09-16",
+ "method": "docs/P5-EVIDENCE-REPORT.md",
+ "authority": {
+  "ast_baseline": "docs/api-contract-baseline.json",
+  "runtime_baseline": "docs/api-contract-runtime.json",
+  "log_source": "/mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/logs (挂进容器 /app/logs)",
+  "log_files": [
+   "xianyu_2026-09-15.log",
+   "xianyu_2026-09-16.log",
+   "xianyu_2026-09-08.log.zip",
+   "xianyu_2026-09-09.log.zip",
+   "xianyu_2026-09-10.log.zip",
+   "xianyu_2026-09-11.log.zip",
+   "xianyu_2026-09-12.log.zip",
+   "xianyu_2026-09-13.log.zip",
+   "xianyu_2026-09-14.log.zip"
+  ],
+  "log_bytes": 16730485,
+  "log_lines": 498825,
+  "api_request_lines": 25221,
+  "access_log_line": "reply_server.py log_requests() -> \"API请求: {method} {path}\"（每条请求一行）"
+ },
+ "controls": {
+  "positive_log": [
+   {
+    "route": "GET /health",
+    "exact": 21004,
+    "raw_path_occurrences": 42007
+   },
+   {
+    "route": "POST /login",
+    "exact": 57,
+    "raw_path_occurrences": 270
+   },
+   {
+    "route": "GET /items",
+    "exact": 156,
+    "raw_path_occurrences": 362
+   },
+   {
+    "route": "GET /cookies",
+    "exact": 8,
+    "raw_path_occurrences": 1088
+   },
+   {
+    "route": "GET /product-materials",
+    "exact": 3,
+    "raw_path_occurrences": 6
+   },
+   {
+    "route": "GET /api/message-filters",
+    "exact": 3,
+    "raw_path_occurrences": 6
+   },
+   {
+    "route": "GET /api/blacklist/personal",
+    "exact": 3,
+    "raw_path_occurrences": 6
+   },
+   {
+    "route": "GET /api/chat/accounts",
+    "exact": 10,
+    "raw_path_occurrences": 20
+   },
+   {
+    "route": "GET /api/orders",
+    "exact": 171,
+    "raw_path_occurrences": 492
+   }
+  ],
+  "positive_frontend": [
+   {
+    "needle": "/api/chat/accounts",
+    "hits": 1
+   },
+   {
+    "needle": "/api/message-filters",
+    "hits": 5
+   },
+   {
+    "needle": "/system-settings",
+    "hits": 9
+   }
+  ],
+  "negative_frontend": {
+   "needle": "/zzz-nonexistent-route-9f3a/",
+   "hits": 0
+  },
+  "note": "对照全达标才允许产出清单；GET /health 21004 次（30s 一次）自证日志窗口无缺口"
+ },
+ "totals": {
+  "baseline_routes": 216,
+  "routes_with_zero_log_hits": 150,
+  "deleted": [
+   "GET /ai-reply-settings",
+   "POST /items/search"
+  ],
+  "remaining": 214
+ },
+ "routes": [
+  {
+   "route": "DELETE /admin/data/{table_name}",
+   "log_exact_hits": 1,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 7,
+   "frontend_anchor_hits": 7,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "DELETE /admin/data/{table_name}/{record_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 7,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /admin/risk-control-logs/{log_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /admin/users/{user_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /ai-config-presets/{preset_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /api/blacklist/personal/{record_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 5,
+   "frontend_anchor_hits": 5,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /api/message-filters/{rule_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 3,
+   "frontend_anchor_hits": 3,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /api/orders/{order_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 11,
+   "frontend_anchor_hits": 11,
+   "docs_hits": 0,
+   "tests_hits": 2,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /cards/{card_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 4,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /cookies/{cid}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 31,
+   "frontend_anchor_hits": 31,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /cookies/{cid}/comment-templates/{template_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 3,
+   "frontend_anchor_hits": 31,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /default-replies/{cid}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 5,
+   "frontend_anchor_hits": 5,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /delivery-rules/{rule_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 4,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 3,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /face-verification/screenshot/{account_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /item-reply/batch",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /item-reply/{cookie_id}/{item_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 3,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /items/batch",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /items/{cookie_id}/{item_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 8,
+   "frontend_anchor_hits": 16,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /keywords/{cid}/{index}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 7,
+   "frontend_anchor_hits": 11,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /message-notifications/account/{cid}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /message-notifications/{notification_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 3,
+   "frontend_anchor_hits": 3,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /notification-channels/{channel_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 3,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /product-materials/{material_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "DELETE /scheduled-tasks/{task_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /",
+   "log_exact_hits": 44,
+   "log_any_method_hits": 45,
+   "frontend_template_hits": 2243,
+   "frontend_anchor_hits": -1,
+   "docs_hits": 241,
+   "tests_hits": 372,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /admin",
+   "log_exact_hits": 128,
+   "log_any_method_hits": 129,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 23,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /admin/backup/download",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /admin/cookies",
+   "log_exact_hits": 10,
+   "log_any_method_hits": 10,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /admin/data/{table_name}",
+   "log_exact_hits": 15,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 7,
+   "frontend_anchor_hits": 7,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /admin/data/{table_name}/export",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 7,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /admin/log-files",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /admin/logs",
+   "log_exact_hits": 8,
+   "log_any_method_hits": 8,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /admin/logs/export",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /admin/risk-control-logs",
+   "log_exact_hits": 11,
+   "log_any_method_hits": 11,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /admin/slider-verification-stats",
+   "log_exact_hits": 11,
+   "log_any_method_hits": 11,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /admin/users",
+   "log_exact_hits": 12,
+   "log_any_method_hits": 12,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /ai-config-presets",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 3,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /ai-reply-settings",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 0,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "deleted"
+  },
+  {
+   "route": "GET /ai-reply-settings/{cookie_id}",
+   "log_exact_hits": 188,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 4,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /api/announcement",
+   "log_exact_hits": 112,
+   "log_any_method_hits": 112,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /api/blacklist/personal",
+   "log_exact_hits": 3,
+   "log_any_method_hits": 3,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 7,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /api/blacklist/personal/export",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /api/chat/accounts",
+   "log_exact_hits": 10,
+   "log_any_method_hits": 10,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /api/chat/blacklist-status",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /api/chat/items/{cid}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /api/chat/keywords/{cid}/item/{item_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 3,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /api/chat/messages",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /api/chat/sessions",
+   "log_exact_hits": 2,
+   "log_any_method_hits": 2,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /api/chat/stream",
+   "log_exact_hits": 7,
+   "log_any_method_hits": 7,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /api/login-captcha-enabled",
+   "log_exact_hits": 37,
+   "log_any_method_hits": 37,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /api/message-filters",
+   "log_exact_hits": 3,
+   "log_any_method_hits": 3,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 5,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /api/orders",
+   "log_exact_hits": 171,
+   "log_any_method_hits": 171,
+   "frontend_template_hits": 3,
+   "frontend_anchor_hits": 14,
+   "docs_hits": 0,
+   "tests_hits": 2,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /api/orders/history-sync/{job_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /api/orders/stream",
+   "log_exact_hits": 37,
+   "log_any_method_hits": 37,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /api/sales",
+   "log_exact_hits": 114,
+   "log_any_method_hits": 114,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /api/sales/summary",
+   "log_exact_hits": 220,
+   "log_any_method_hits": 220,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /api/task-logs",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /backup/export",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /captcha/check-required",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /captcha/generate",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /cards",
+   "log_exact_hits": 62,
+   "log_any_method_hits": 62,
+   "frontend_template_hits": 5,
+   "frontend_anchor_hits": 9,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /cards/{card_id}",
+   "log_exact_hits": 4,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 4,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /cookie/{cid}/details",
+   "log_exact_hits": 1,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 3,
+   "frontend_anchor_hits": 9,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /cookie/{cid}/proxy",
+   "log_exact_hits": 1,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 9,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /cookies",
+   "log_exact_hits": 8,
+   "log_any_method_hits": 8,
+   "frontend_template_hits": 4,
+   "frontend_anchor_hits": 35,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /cookies/check",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /cookies/details",
+   "log_exact_hits": 393,
+   "log_any_method_hits": 393,
+   "frontend_template_hits": 14,
+   "frontend_anchor_hits": 14,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /cookies/{cid}/auto-comment",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 31,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /cookies/{cid}/auto-confirm",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 31,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /cookies/{cid}/auto-red-flower",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 31,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /cookies/{cid}/comment-templates",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 5,
+   "frontend_anchor_hits": 31,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /cookies/{cid}/conversations/{conversation_id}/history",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 31,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /cookies/{cid}/pause-duration",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 31,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /cookies/{cid}/remark",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 31,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /cookies/{cid}/runtime-status",
+   "log_exact_hits": 120,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 31,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /default-replies",
+   "log_exact_hits": 2,
+   "log_any_method_hits": 2,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 6,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /default-replies/{cid}",
+   "log_exact_hits": 188,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 5,
+   "frontend_anchor_hits": 5,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /delivery-logs/recent",
+   "log_exact_hits": 111,
+   "log_any_method_hits": 111,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /delivery-rules",
+   "log_exact_hits": 25,
+   "log_any_method_hits": 25,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 6,
+   "docs_hits": 0,
+   "tests_hits": 5,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /delivery-rules/stats",
+   "log_exact_hits": 31,
+   "log_any_method_hits": 31,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /delivery-rules/{rule_id}",
+   "log_exact_hits": 48,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 4,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 3,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /face-verification/screenshot/{account_id}",
+   "log_exact_hits": 4,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /health",
+   "log_exact_hits": 21004,
+   "log_any_method_hits": 21004,
+   "frontend_template_hits": 0,
+   "frontend_anchor_hits": 0,
+   "docs_hits": 5,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /item-reply/{cookie_id}/{item_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 3,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /itemReplays",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /itemReplays/cookie/{cookie_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /items",
+   "log_exact_hits": 156,
+   "log_any_method_hits": 156,
+   "frontend_template_hits": 3,
+   "frontend_anchor_hits": 19,
+   "docs_hits": 0,
+   "tests_hits": 12,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /items/cookie/{cookie_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /items/{cid}",
+   "log_exact_hits": 1,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 16,
+   "frontend_anchor_hits": 16,
+   "docs_hits": 0,
+   "tests_hits": 8,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /items/{cookie_id}/{item_id}",
+   "log_exact_hits": 4,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 8,
+   "frontend_anchor_hits": 16,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /keywords-export/{cid}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /keywords-with-item-id/{cid}",
+   "log_exact_hits": 1,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 4,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /keywords/{cid}",
+   "log_exact_hits": 204,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 11,
+   "frontend_anchor_hits": 11,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /login-captcha-settings",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /login-info-status",
+   "log_exact_hits": 37,
+   "log_any_method_hits": 37,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /login.html",
+   "log_exact_hits": 3,
+   "log_any_method_hits": 3,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /logs",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 5,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /logs/stats",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /manual-cookie-import/check/{session_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /message-notifications",
+   "log_exact_hits": 7,
+   "log_any_method_hits": 7,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /message-notifications/{cid}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 3,
+   "frontend_anchor_hits": 3,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /notification-channels",
+   "log_exact_hits": 7,
+   "log_any_method_hits": 7,
+   "frontend_template_hits": 4,
+   "frontend_anchor_hits": 6,
+   "docs_hits": 0,
+   "tests_hits": 5,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /notification-channels/{channel_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 3,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /notification-templates",
+   "log_exact_hits": 7,
+   "log_any_method_hits": 7,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 5,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /notification-templates/{template_type}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 4,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /notification-templates/{template_type}/default",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /password-login/check/{session_id}",
+   "log_exact_hits": 237,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /product-materials",
+   "log_exact_hits": 3,
+   "log_any_method_hits": 3,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /product-materials/{material_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /publish-logs",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /qr-login-lite/check/{session_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /qr-login/check/{session_id}",
+   "log_exact_hits": 30,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /qr-login/cooldown-status/{cookie_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /registration-status",
+   "log_exact_hits": 42,
+   "log_any_method_hits": 42,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 1,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /risk-control-logs",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /scheduled-tasks",
+   "log_exact_hits": 111,
+   "log_any_method_hits": 111,
+   "frontend_template_hits": 3,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /system-settings",
+   "log_exact_hits": 238,
+   "log_any_method_hits": 238,
+   "frontend_template_hits": 5,
+   "frontend_anchor_hits": 9,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /user-settings",
+   "log_exact_hits": 219,
+   "log_any_method_hits": 219,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 7,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "GET /user-settings/{key}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 5,
+   "frontend_anchor_hits": 5,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "GET /verify",
+   "log_exact_hits": 144,
+   "log_any_method_hits": 144,
+   "frontend_template_hits": 6,
+   "frontend_anchor_hits": 7,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "PATCH /api/blacklist/personal/{record_id}/toggle",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 5,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PATCH /api/message-filters/{rule_id}/toggle",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 3,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /accounts/{cid}/polish-items",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /admin/backup/upload",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /ai-config-presets",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 3,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /ai-reply-test/{cookie_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /api/auto-comment/batch-rate",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /api/auto-red-flower/run-once",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /api/blacklist/personal",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 3,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 7,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /api/blacklist/personal/batch-delete",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /api/blacklist/personal/import",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /api/chat/avatars",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /api/chat/blacklist-toggle",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /api/chat/connect/{cid}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 0,
+   "frontend_anchor_hits": 0,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend_dynamic"
+  },
+  {
+   "route": "POST /api/chat/disconnect/{cid}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 0,
+   "frontend_anchor_hits": 0,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend_dynamic"
+  },
+  {
+   "route": "POST /api/chat/keywords/{cid}/copy",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 3,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /api/chat/keywords/{cid}/item/{item_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 3,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /api/chat/send",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /api/message-filters",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 3,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 5,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /api/orders/history-sync",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 3,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /api/orders/history-sync/{job_id}/cancel",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /api/orders/recover",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /api/orders/{order_id}/confirm-retry",
+   "log_exact_hits": 5,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 11,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "POST /api/orders/{order_id}/deliver",
+   "log_exact_hits": 13,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 11,
+   "docs_hits": 0,
+   "tests_hits": 1,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "POST /api/orders/{order_id}/refresh",
+   "log_exact_hits": 14,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 11,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "POST /api/update/restart",
+   "log_exact_hits": 1,
+   "log_any_method_hits": 1,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "POST /backup/import",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /cards",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 62,
+   "frontend_template_hits": 5,
+   "frontend_anchor_hits": 9,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /change-admin-password",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /cookie/{cid}/account-info",
+   "log_exact_hits": 1,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 9,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "POST /cookie/{cid}/proxy",
+   "log_exact_hits": 1,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 9,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "POST /cookies",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 8,
+   "frontend_template_hits": 4,
+   "frontend_anchor_hits": 35,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /cookies/{cid}/comment-templates",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 5,
+   "frontend_anchor_hits": 31,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /cookies/{cid}/session-keepalive",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 31,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /default-replies/{cid}/clear-records",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 5,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /delivery-rules",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 25,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 6,
+   "docs_hits": 0,
+   "tests_hits": 5,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /generate-captcha",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /item-publish",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /items/get-all-from-account",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /items/get-by-page",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /items/search",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 0,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "deleted"
+  },
+  {
+   "route": "POST /items/search_multiple",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /keywords-import/{cid}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /keywords-with-item-id/{cid}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 4,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /keywords/{cid}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 11,
+   "frontend_anchor_hits": 11,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /keywords/{cid}/image",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 11,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /keywords/{cid}/image-batch",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 11,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /login",
+   "log_exact_hits": 57,
+   "log_any_method_hits": 57,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 6,
+   "docs_hits": 0,
+   "tests_hits": 2,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "POST /logout",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /logs/clear",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /manual-cookie-import",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /message-notifications/{cid}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 3,
+   "frontend_anchor_hits": 3,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /notification-channels",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 7,
+   "frontend_template_hits": 4,
+   "frontend_anchor_hits": 6,
+   "docs_hits": 0,
+   "tests_hits": 5,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /notification-templates/test",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /notification-templates/{template_type}/reset",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /password-login",
+   "log_exact_hits": 14,
+   "log_any_method_hits": 14,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 5,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "POST /password-login/cancel/{session_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /product-materials",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 3,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /product-publish",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /qr-login-lite/generate",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /qr-login/generate",
+   "log_exact_hits": 3,
+   "log_any_method_hits": 3,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "POST /qr-login/refresh-cookies",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /qr-login/reset-cooldown/{cookie_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /scheduled-tasks",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 111,
+   "frontend_template_hits": 3,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /send-message",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /system/reload-cache",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /upload-image",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "POST /verify-captcha",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /admin/users/{user_id}/admin-status",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /ai-reply-settings/{cookie_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 4,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /api/message-filters/{rule_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 3,
+   "frontend_anchor_hits": 3,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /cards/{card_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 4,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /cards/{card_id}/image",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /cookies/{cid}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 31,
+   "frontend_anchor_hits": 31,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /cookies/{cid}/auto-comment",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 31,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /cookies/{cid}/auto-confirm",
+   "log_exact_hits": 2,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 31,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "PUT /cookies/{cid}/auto-red-flower",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 31,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /cookies/{cid}/comment-templates/{template_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 3,
+   "frontend_anchor_hits": 31,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /cookies/{cid}/comment-templates/{template_id}/activate",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 31,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /cookies/{cid}/pause-duration",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 31,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /cookies/{cid}/remark",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 31,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /cookies/{cid}/status",
+   "log_exact_hits": 4,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 31,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "PUT /default-replies/{cid}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 5,
+   "frontend_anchor_hits": 5,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /delivery-rules/{rule_id}",
+   "log_exact_hits": 6,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 4,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 3,
+   "verdict": "in_use_log"
+  },
+  {
+   "route": "PUT /item-reply/{cookie_id}/{item_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 3,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /items/{cookie_id}/{item_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 8,
+   "frontend_anchor_hits": 16,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /items/{cookie_id}/{item_id}/multi-quantity-delivery",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 16,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /items/{cookie_id}/{item_id}/multi-spec",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 16,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /login-captcha-settings",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /login-info-settings",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /notification-channels/{channel_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 3,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /notification-templates/{template_type}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 4,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /product-materials/{material_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 2,
+   "frontend_anchor_hits": 2,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /scheduled-tasks/{task_id}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 1,
+   "frontend_anchor_hits": 1,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /system-settings/{key}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 4,
+   "frontend_anchor_hits": 4,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  },
+  {
+   "route": "PUT /user-settings/{key}",
+   "log_exact_hits": 0,
+   "log_any_method_hits": 0,
+   "frontend_template_hits": 5,
+   "frontend_anchor_hits": 5,
+   "docs_hits": 0,
+   "tests_hits": 0,
+   "verdict": "in_use_frontend"
+  }
+ ]
+}

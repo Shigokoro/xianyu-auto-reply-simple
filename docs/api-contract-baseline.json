@@ -704,20 +704,6 @@
   "response_keys": [],
   "response_model": ""
  },
- "GET /ai-reply-settings": {
-  "auth": true,
-  "body_lines": 15,
-  "error_details": {},
-  "generic500_wrapped": false,
-  "handler": "get_all_ai_reply_settings",
-  "line": 10369,
-  "raises": [
-   "500"
-  ],
-  "request_model": "",
-  "response_keys": [],
-  "response_model": ""
- },
  "GET /ai-reply-settings/{cookie_id}": {
   "auth": true,
   "body_lines": 18,
@@ -3118,29 +3104,6 @@
    "page_number",
    "page_size",
    "success"
-  ],
-  "response_model": ""
- },
- "POST /items/search": {
-  "auth": true,
-  "body_lines": 47,
-  "error_details": {},
-  "generic500_wrapped": false,
-  "handler": "search_items",
-  "line": 9982,
-  "raises": [
-   "500"
-  ],
-  "request_model": "ItemSearchRequest",
-  "response_keys": [
-   "data",
-   "is_real_data",
-   "keyword",
-   "page",
-   "page_size",
-   "source",
-   "success",
-   "total"
   ],
   "response_model": ""
  },

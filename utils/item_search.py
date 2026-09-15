@@ -1180,66 +1180,6 @@ class XianyuSearcher:
 
 # 搜索器工具函数
 
-async def search_xianyu_items(keyword: str, page: int = 1, page_size: int = 20) -> Dict[str, Any]:
-    """
-    搜索闲鱼商品的便捷函数，带重试机制
-
-    Args:
-        keyword: 搜索关键词
-        page: 页码
-        page_size: 每页数量
-
-    Returns:
-        搜索结果
-    """
-    max_retries = 2
-    retry_delay = 5  # 秒，增加重试间隔
-
-    for attempt in range(max_retries + 1):
-        searcher = None
-        try:
-            # 每次搜索都创建新的搜索器实例，避免浏览器状态混乱
-            searcher = XianyuSearcher()
-
-            logger.info(f"开始单页搜索，尝试次数: {attempt + 1}/{max_retries + 1}")
-            result = await searcher.search_items(keyword, page, page_size)
-
-            # 如果成功获取到数据，直接返回
-            if result.get('items') or not result.get('error'):
-                logger.info(f"单页搜索成功，获取到 {len(result.get('items', []))} 条数据")
-                return result
-
-        except Exception as e:
-            error_msg = str(e)
-            logger.error(f"搜索商品失败 (尝试 {attempt + 1}/{max_retries + 1}): {error_msg}")
-
-            # 如果是最后一次尝试，返回错误
-            if attempt == max_retries:
-                return {
-                    'items': [],
-                    'total': 0,
-                    'error': f"搜索失败，已重试 {max_retries} 次: {error_msg}"
-                }
-
-            # 等待后重试
-            logger.info(f"等待 {retry_delay} 秒后重试...")
-            await asyncio.sleep(retry_delay)
-
-        finally:
-            # 确保搜索器被正确关闭
-            if searcher:
-                try:
-                    await searcher.close_browser()
-                except Exception as close_error:
-                    logger.warning(f"关闭搜索器时出错: {str(close_error)}")
-
-    # 理论上不会到达这里
-    return {
-        'items': [],
-        'total': 0,
-        'error': "未知错误"
-    }
-
 
 async def search_multiple_pages_xianyu(keyword: str, total_pages: int = 1) -> Dict[str, Any]:
     """

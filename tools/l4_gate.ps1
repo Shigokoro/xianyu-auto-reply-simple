@@ -86,14 +86,14 @@ Write-Head '1. AST 契约门禁（本机）'
 $contract = (python tools\api_contract.py check 2>&1 | Out-String)
 $contractLine = ($contract -split "`n" | Where-Object { $_ -match '契约' } | Select-Object -Last 1)
 Write-Host "  $($contractLine.Trim())"
-Add-Result 'AST 契约' ($contract -match '契约一致') '基线 216 / 现存 206 + 10 工厂运行时注册'
+Add-Result 'AST 契约' ($contract -match '契约一致') '基线 214 / 现存 204 + 10 工厂运行时注册'
 
 # ---------------------------------------------------------------- 2. 运行时路由表门禁
 Write-Head '2. 运行时路由表门禁（容器）'
 $runtime = (Invoke-Rsh "docker exec -w /app $Container python3 tools/api_contract.py runtime-check 2>&1 | tail -2" 300)
 $runtimeLine = ($runtime -split "`n" | Where-Object { $_ -match '运行时基线' } | Select-Object -Last 1)
 Write-Host "  $($runtimeLine.Trim())"
-Add-Result '运行时路由表' ($runtime -match '运行时基线 216 条 / 当前 216 条') $(if ($runtimeLine) { $runtimeLine.Trim() } else { '未见基线行' })
+Add-Result '运行时路由表' ($runtime -match '运行时基线 214 条 / 当前 214 条') $(if ($runtimeLine) { $runtimeLine.Trim() } else { '未见基线行' })
 
 # ---------------------------------------------------------------- 3. 容器全量用例
 if ($SkipSuite) {

@@ -110,9 +110,6 @@
  "GET /ai-config-presets": {
   "name": "list_ai_config_presets"
  },
- "GET /ai-reply-settings": {
-  "name": "get_all_ai_reply_settings"
- },
  "GET /ai-reply-settings/{cookie_id}": {
   "name": "get_ai_reply_settings"
  },
@@ -478,9 +475,6 @@
  },
  "POST /items/get-by-page": {
   "name": "get_items_by_page"
- },
- "POST /items/search": {
-  "name": "search_items"
  },
  "POST /items/search_multiple": {
   "name": "search_multiple_pages"
