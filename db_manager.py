@@ -7351,8 +7351,18 @@ Cookie数量: {cookie_count}
                         update_fields.append("bargain_success_detected = ?")
                         update_values.append(1 if bargain_success_detected else 0)
                     if order_status is not None:
-                        update_fields.append("order_status = ?")
-                        update_values.append(normalized_order_status or 'unknown')
+                        if normalized_order_status:
+                            update_fields.append("order_status = ?")
+                            update_values.append(normalized_order_status)
+                        else:
+                            # F1: 调用方"没有状态信息"不等于"状态是 unknown"。
+                            #   旧代码在这里写 unknown，会把数据库里已知的
+                            #   completed / shipped / pending_ship 直接降级成 unknown，
+                            #   信息丢失且不可逆。这里改为保留原值不覆盖。
+                            logger.warning(
+                                f"订单 {order_id} 本次未提供有效状态（传入 {order_status!r}），"
+                                f"保留数据库中的原状态不覆盖"
+                            )
                     if clear_pre_refund_status:
                         update_fields.append("pre_refund_status = NULL")
                     elif has_pre_refund_status:
@@ -7381,13 +7391,22 @@ Cookie数量: {cookie_count}
                 else:
                     # 插入新订单时，净化无效 buyer_id
                     sanitized_buyer_id = buyer_id if self._is_valid_buyer_id(buyer_id) else None
+                    # F1: 新建行时若本次解析不出状态，仍落库为 unknown（列默认值也是它），
+                    #   但要显式记下来 —— 旧代码是静默写入，导致生产库里 146 行 unknown
+                    #   长期不可见（销售额统计与自动评价都会跳过它们）。
+                    resolved_insert_status = normalized_order_status or 'unknown'
+                    if resolved_insert_status == 'unknown':
+                        logger.warning(
+                            f"新建订单但本次没有有效状态，落库为 unknown: order_id={order_id} "
+                            f"(传入 order_status={order_status!r})"
+                        )
                     insert_fields = [
                         'order_id', 'item_id', 'buyer_id', 'buyer_nick', 'sid', 'spec_name', 'spec_value',
                         'spec_name_2', 'spec_value_2', 'quantity', 'amount', 'order_status', 'cookie_id'
                     ]
                     insert_values = [
                         order_id, item_id, sanitized_buyer_id, resolved_buyer_nick, sid, spec_name, spec_value,
-                        spec_name_2, spec_value_2, quantity, amount, normalized_order_status or 'unknown', cookie_id
+                        spec_name_2, spec_value_2, quantity, amount, resolved_insert_status, cookie_id
                     ]
 
                     if bargain_flow_detected is not ...:

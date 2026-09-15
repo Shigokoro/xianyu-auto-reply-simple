@@ -45,7 +45,16 @@ class OrderStatusHandler:
         'completed': ['cancelled', 'refunding'],  # 已完成，可以退款
         'refunding': ['completed', 'cancelled', 'refund_cancelled'],  # 退款中，可以完成（取消退款）、关闭（退款完成）或撤销
         'refund_cancelled': [],  # 退款撤销（临时状态，会立即回退到上一次状态）
-        'cancelled': []  # 已关闭，不能转换到其他状态
+        'cancelled': [],  # 已关闭，不能转换到其他状态
+        # F1: unknown 是"未知/未解析出状态"的哨兵值，不是业务流程里的一个状态。
+        #   显式列在这里，是为了不再依赖 _is_valid_status_transition 里那条
+        #   "当前状态不在表里就放行"的兼容分支 —— 那条分支本是给未来新增状态留的，
+        #   不该由我们自己的哨兵值走（生产库 146 行 unknown 就是这么来的）。
+        #   从 unknown 出发允许进入任何真实状态（补齐信息）；
+        #   反过来，真实状态不允许回退到 unknown（见 _is_valid_status_transition）。
+        'unknown': ['processing', 'pending_payment', 'pending_ship', 'partial_success',
+                    'partial_pending_finalize', 'shipped', 'completed', 'refunding',
+                    'refund_cancelled', 'cancelled'],
     }
     
     def __init__(self):
@@ -215,6 +224,10 @@ class OrderStatusHandler:
 
     def _get_status_priority(self, status: str) -> int:
         priority_map = {
+            # F1: 显式定义 unknown 的优先级，不再靠 get(status, 0) 的默认值。
+            #   它是"没有信息"，因此优先级最低 —— 任何真实状态都能覆盖它；
+            #   而它自己不能覆盖任何真实状态（由 _is_valid_status_transition 拦）。
+            'unknown': -1,
             'processing': 10,
             'pending_ship': 20,
             'partial_success': 30,
@@ -923,7 +936,15 @@ class OrderStatusHandler:
         Returns:
             bool: 转换是否合理
         """
-        # 如果当前状态不在规则中，允许转换（兼容性）
+        # F1: unknown 是哨兵值，绝不能把已知状态"降级"回未知。
+        if new_status == 'unknown' and current_status and current_status != 'unknown':
+            logger.warning(
+                f"❌ 状态转换被拒绝：{current_status} -> unknown "
+                f"(unknown 是未知哨兵值，不允许覆盖已知状态)"
+            )
+            return False
+
+        # 如果当前状态不在规则中，允许转换（兼容性 —— 给未来新增状态留的口子）
         if current_status not in self.VALID_TRANSITIONS:
             return True
         
