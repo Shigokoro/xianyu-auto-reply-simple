@@ -1869,7 +1869,19 @@ class XianyuLive:
             logger.error(f"【{self.cookie_id}】清理实例缓存时出错: {self._safe_str(e)}")
     
     async def _cleanup_playwright_cache(self):
-        """清理Playwright浏览器临时文件和缓存（Docker环境专用）"""
+        """清理Playwright浏览器临时文件和缓存（★ C-08：同步 I/O 挪到线程）。
+
+        旧实现直接在事件循环上跑：glob 匹配 + os.walk 递归统计大小 +
+        shutil.rmtree 删除，全是同步 I/O。每 5 分钟触发一次，期间事件循环完全停摆 ——
+        实证是 websockets 报 1011 keepalive ping timeout（连续 >20 秒无法处理 ping）。
+        """
+        try:
+            await asyncio.to_thread(self._cleanup_playwright_cache_sync)
+        except Exception as e:
+            logger.warning(f"【{self.cookie_id}】清理Playwright缓存(线程)时出错: {self._safe_str(e)}")
+
+    def _cleanup_playwright_cache_sync(self):
+        """清理Playwright浏览器临时文件和缓存（同步实现，只应经 to_thread 调用）"""
         try:
             import shutil
             import glob
@@ -2274,6 +2286,15 @@ class XianyuLive:
         # {chat_id: {'task': asyncio.Task, 'last_message': dict, 'timer': float}}
         self.message_debounce_tasks = {}  # 存储每个chat_id的防抖任务
         self._message_debounce_delay = 3  # 防抖延迟默认值（秒），实际值通过property从数据库动态读取
+        # ★ C-08：防抖延迟改为实例级缓存 + 定时刷新。
+        #   旧实现每次访问 property 都做一次同步 SQLite 查询，而它每条消息至少被访问两次
+        #   （一次在 asyncio.sleep 前，一次在 message_debounce_lock 锁内）。
+        #   get_system_setting 会拿 db_manager 的全局 RLock，而 cleanup_old_data
+        #   （每天一次，持锁数秒到数十秒）持的是同一把锁 —— 消息路径因此可能被
+        #   数据库清理阻塞，进而阻塞整个事件循环。
+        self._debounce_delay_cached = self._message_debounce_delay
+        self._debounce_delay_refresh_at = 0.0
+        self._DEBOUNCE_DELAY_REFRESH_SECONDS = 30.0
         self.message_debounce_lock = asyncio.Lock()  # 防抖任务管理的锁
         
         # 消息去重机制：防止同一条消息被处理多次
@@ -2298,13 +2319,30 @@ class XianyuLive:
 
     @property
     def message_debounce_delay(self):
-        """动态从数据库读取防抖延迟配置，修改后无需重启"""
-        try:
-            from db_manager import db_manager
-            val = db_manager.get_system_setting('message_debounce_delay')
-            return int(val) if val else self._message_debounce_delay
-        except Exception:
-            return self._message_debounce_delay
+        """防抖延迟（秒）。配置改动后最多 30 秒生效。
+
+        ★ C-08：旧实现每次访问都做一次**同步 SQLite 查询**，而这个 property
+        每条消息至少被访问两次（asyncio.sleep 前 + message_debounce_lock 锁内）。
+        get_system_setting 拿的是 db_manager 的全局 RLock，与 cleanup_old_data
+        （每天一次、持锁数秒到数十秒）互斥 —— 消息路径会被数据库清理阻塞，
+        进而阻塞整个事件循环。
+
+        实证：websockets 报 1011 keepalive ping timeout，
+        说明事件循环曾连续 >20 秒无法处理 ping（等于说整条连接被判死）。
+
+        现在只读实例缓存，不碰数据库、不碰锁。
+        """
+        now = time.time()
+        if now >= self._debounce_delay_refresh_at:
+            # 先占住下一次刷新时间，避免并发访问时重复查库
+            self._debounce_delay_refresh_at = now + self._DEBOUNCE_DELAY_REFRESH_SECONDS
+            try:
+                from db_manager import db_manager
+                val = db_manager.get_system_setting('message_debounce_delay')
+                self._debounce_delay_cached = int(val) if val else self._message_debounce_delay
+            except Exception:
+                self._debounce_delay_cached = self._message_debounce_delay
+        return self._debounce_delay_cached
 
     def _init_order_status_handler(self):
         """初始化订单状态处理器"""
