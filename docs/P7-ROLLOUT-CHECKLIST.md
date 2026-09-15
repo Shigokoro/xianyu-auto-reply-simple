@@ -38,8 +38,56 @@
 
 ---
 
-## 1. 备份（先做，且先干跑）
+## 0.5 演练：先在**副本**上验一遍（`tools/p7_rehearsal.ps1`，需你批准才跑）
 
+**为什么需要它**：366 个用例跑在**测试库副本**上（0 渠道 / 0 绑定的空表起步），回答不了
+"上线当天在**真实数据**上迁移会不会出问题"。生产库的形状是：`db_version=1.7`、渠道 1 行、
+消息通知绑定 1 行、订单 189 行 —— 演练就是把这套形状拷一份，在**独立容器**里跑一遍
+`1.7 → 1.8` 迁移，看它是否按预期重建、数据与绑定是否原样、应用能否正常起来。
+
+```powershell
+# 1) 干跑（默认）：只打印将要做什么，零副作用
+& 'G:\AI\dsh_projectWorkArea\xianyu-l4\tools\p7_rehearsal.ps1'
+
+# 2) 预检：只读检查（磁盘 / 同名容器 / 端口映射判据 / 目录存在）
+& 'G:\AI\dsh_projectWorkArea\xianyu-l4\tools\p7_rehearsal.ps1' -Execute -PreflightOnly
+
+# 3) 真跑（建演练目录 → 拷生产副本 → 覆盖 L4 代码 → 起容器 → 验迁移与健康）
+& 'G:\AI\dsh_projectWorkArea\xianyu-l4\tools\p7_rehearsal.ps1' -Execute
+
+# 4) 验完清理（down + 删演练目录）
+& 'G:\AI\dsh_projectWorkArea\xianyu-l4\tools\p7_rehearsal.ps1' -Execute -Cleanup
+```
+
+### 安全护栏（写死在脚本里）
+
+| 护栏 | 说明 |
+|---|---|
+| 安全断言 | 演练目录**不得等于**生产目录，且目录名必须含 `rehearsal`（防手滑） |
+| 隔离 | 独立目录 `…/xianyu-l4-rehearsal`、独立 compose 项目/容器名、独立端口 **8096/8098**（线上 8090/8092、测试 8095/8097） |
+| **cookie 默认置空** | 生产库里有**真实账号 cookie**；直接启动会让应用拿真身份去连闲鱼 = 在演练里制造风控事件。默认把 `cookies.value` 置空（行保留、表形状不变）；`-KeepCookies` 可保真但风险自担 |
+| 业务开关 | `AUTO_REPLY_ENABLED` / `AUTO_DELIVERY_ENABLED` / `AI_REPLY_ENABLED` 全部 false |
+| 生产零改动 | 只读引用生产目录（`rsync` 从它拷出）；不启动、不重启、不写生产容器 |
+| 默认干跑 | 不加 `-Execute` 只打印计划；`-Cleanup` 才删演练目录 |
+
+### 这个脚本本身已经实测到什么程度（诚实边界）
+
+| 项 | 状态 |
+|---|---|
+| PowerShell 语法解析 | ✅ 无错误 |
+| 干跑路径 | ✅ 打印计划后 exit 0，无副作用 |
+| 两条安全断言 | ✅ 实测会拒绝（指向生产目录 / 目录名不含 rehearsal） |
+| 预检路径 | ✅ 实测通过（磁盘 780G 可用、端口判据 = docker 映射 0 条） |
+| 三条远端原语 | ✅ 逐个实测：① heredoc 写文件穿过 rsh ② `docker exec -i … python3 -` 喂 stdin ③ `docker run --rm -i -v … --entrypoint python3 -` |
+| **阶段 1/2/4/5（拷副本 → 覆盖代码 → 生成 compose → 起容器验迁移）** | ⚠️ **尚未真跑过** —— 需要你批准 `-Execute` 才第一次执行 |
+
+> 顺带记两个踩到的坑（都已修）：NAS 主机上**没有 `ss`/`netstat`，也没有 `python3`** ——
+> 早期两版分别因为"命令不存在"而**假通过**（端口判据报 free、cookie 处置静默失败）。
+> 现在端口只用 `docker ps` 映射判据，容器内一律用镜像自带的 python3。
+
+---
+
+## 1. 备份（先做，且先干跑）
 ```powershell
 # 1.1 整树备份（排除 1.2G 的 logs；data/ 必含）
 & 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd "mkdir -p /mnt/sda1/_NAS/_backups && tar --exclude=xianyu-auto-reply-fix/logs -czf /mnt/sda1/_NAS/_backups/xianyu-prod-preL4-20260916.tar.gz -C /mnt/sda1/_NAS/_config xianyu-auto-reply-fix && ls -lh /mnt/sda1/_NAS/_backups/ | tail -3"
