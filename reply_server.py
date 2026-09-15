@@ -31,6 +31,7 @@ from services import delivery_result          # ★ C3：响应信封与进度�
 from services import delivery_reason          # ★ C3：发货日志原因的写入/解析（成对，有往返测试）
 from services import delivery_unit            # ★ C3：发货单元的形状与失败文案（纯函数）
 from services import delivery_resend          # ★ C3：强制重发前置重置的判定与文案（纯函数）
+from conn.session import TaskRegistry         # ★ C-13/C-15 接线：常驻后台任务按名字管理（幂等/异常不丢）
 from config import RISK_CONTROL
 from file_log_collector import setup_file_logging, get_file_log_collector
 from ai_reply_engine import ai_reply_engine
@@ -1177,21 +1178,35 @@ from loguru import logger
 logger.info("Web服务器启动，文件日志收集器已初始化")
 
 
+# ★ C-13/C-15 接线（第 1 处）：启动即跑的常驻循环交给 TaskRegistry 按名字管理。
+#   旧写法是 3 个裸 asyncio.create_task：
+#     · startup 事件重复触发（测试/重载/重复注册）会起第二条同样的常驻循环 ——
+#       定时任务、自动补评价、自动求小红花都会被跑两遍（C-06/C-15 同族问题）；
+#     · 循环体里未捕获的异常没人取（C-13）—— asyncio 只在 GC 时打一行
+#       "Task exception was never retrieved"，线上表现为"任务悄悄没了"。
+#   接上 registry 后：同名 ensure 幂等、异常进 on_error 并被计数、将来可按名字 cancel。
+def _on_resident_task_error(name: str, exc: BaseException) -> None:
+    logger.error(f"常驻任务 {name} 异常退出: {exc!r}")
+
+
+_resident_tasks = TaskRegistry(on_error=_on_resident_task_error, logger=logger)
+
+
 # 启动定时任务调度器
 @app.on_event("startup")
 async def start_scheduled_task_checker():
-    """应用启动时开启定时任务检查协程"""
-    asyncio.create_task(scheduled_task_checker())
+    """应用启动时开启定时任务检查协程（★ 同名幂等：已在跑就复用，不重复起）"""
+    _resident_tasks.ensure("scheduled_task_checker", scheduled_task_checker)
     logger.info("定时任务调度器已启动")
     try:
         from auto_rate_task import auto_rate_task_loop
-        asyncio.create_task(auto_rate_task_loop())
+        _resident_tasks.ensure("auto_rate_task_loop", auto_rate_task_loop)
         logger.info("自动补评价任务已启动")
     except Exception as exc:
         logger.error(f"自动补评价任务启动失败: {exc}")
     try:
         from auto_red_flower_task import auto_red_flower_task_loop
-        asyncio.create_task(auto_red_flower_task_loop())
+        _resident_tasks.ensure("auto_red_flower_task_loop", auto_red_flower_task_loop)
         logger.info("自动求小红花任务已启动")
     except Exception as exc:
         logger.error(f"自动求小红花任务启动失败: {exc}")
