@@ -1,0 +1,30 @@
+WIP B-1: Server酱³(SC3) 通知渠道 —— 前后端已接入，卡在 DB CHECK 约束（交给新会话）
+
+★ 这是交接时的在飞状态，不是完成态。用户已把任务交给新会话，故就地提交以免留下未提交改动。
+
+已完成（可用部分）：
+  - utils/notification_dispatcher.py：
+    · normalize_channel_type 增加 serverchan3/serverchan/sc3/sctp/ft07 别名
+    · 纯函数 resolve_serverchan3_uid（显式 uid 优先，否则从 sctp<uid>T... 推导）
+    · 纯函数 build_serverchan3_request（URL + title/desp/tags/short 装配；
+      SendKey 非 sctp 开头时给出『旧版 Turbo 不兼容』的明确提示）
+    · 纯函数 interpret_serverchan3_response（HTTP 层与业务层分开判定；
+      2xx+JSON 有 code 时要求 code==0；非 JSON 的 2xx 暂按成功但原始响应始终留档）
+    · _send_serverchan3_notification + send_channel_notification 分支
+  - 前端：index.html 新增渠道卡片（div 平衡 1438/1438）· app.js 新增渠道定义
+    （字段：SendKey(必填)/uid/tag/标题/卡片摘要）
+  - tests/test_notification_serverchan3.py：17 例全过（容器内）
+  - 容器全量 351 用例全过；运行时门禁 216/216；AST 契约一致
+  - WebUI 识图：渠道卡片与『添加Server酱³』弹窗渲染正确（保存配置按钮存在）
+
+★ 未完成 / 已知阻塞（新会话从这里接手）：
+  保存渠道时后端返回 400：
+    CHECK constraint failed: type IN ('qq','ding_talk','dingtalk','feishu','lark',
+                                       'bark','email','webhook','wechat','telegram')
+  即 notification_channels.type 的 **SQLite CHECK 约束**里没有 serverchan3 ——
+  需要在 db_manager 的建表/迁移逻辑里把该类型加进约束（注意本项目『schema 向后兼容、
+  不删列不改类型』的约定：CHECK 约束的扩展需要走迁移/重建表的既定做法），
+  之后重跑：容器全量用例 + 契约门禁 + WebUI『保存→列表回显→删除』全链路。
+
+B-1 的需求与接口事实见 docs/BACKLOG.md（B-1）与 PLAN-L4-execution.md 第九节；
+  端到端推送验收仍需用户提供真实 sctp SendKey 与 uid。

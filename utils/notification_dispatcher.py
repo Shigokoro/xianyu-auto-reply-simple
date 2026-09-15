@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import smtplib
 import threading
 import time
@@ -114,6 +115,14 @@ def normalize_channel_type(channel_type: Any) -> str:
         'telegram': 'telegram',
         'tg': 'telegram',
         'bark': 'bark',
+        # ★ B-1：Server酱³（SC3）。旧版 Turbo（SCT + sctapi.ftqq.com）接口不同，**不做兼容**，
+        #   这里只把常见叫法归一到 serverchan3；SendKey 前缀不对时由装配函数给出明确提示。
+        'serverchan3': 'serverchan3',
+        'serverchan': 'serverchan3',
+        'server_chan': 'serverchan3',
+        'sc3': 'serverchan3',
+        'sctp': 'serverchan3',
+        'ft07': 'serverchan3',
     }
     return mapping.get(normalized, normalized)
 
@@ -352,6 +361,109 @@ async def _send_bark_notification(config_data: Dict[str, Any], message: str, *, 
             return True
 
 
+# ---------------------------------------------------------------------------
+# Server酱³（SC3）—— 标题 / tag / 内容 三段式（B-1）
+#
+#   接口：https://<uid>.push.ft07.com/send/<sendkey>.send
+#   参数：title（必填）、desp（正文，支持 markdown）、tags（多个用竖线分隔）、short（卡片摘要）
+#   SendKey 以 sctp 开头（形如 sctp<uid>T...），所以 uid 可以不配 —— 从 SendKey 推导。
+#
+#   ★ 官方文档**没有给出响应体结构**，因此这里：
+#     · HTTP 层与业务层分开判定（2xx 且 JSON 里有 code 时，要求 code == 0）；
+#     · 非 JSON 的 2xx 按成功处理，但**始终记录原始响应**，便于以后按真实响应收紧；
+#     · 不做旧版 Turbo 的兼容（避免多养一条要维护的链路）。
+# ---------------------------------------------------------------------------
+SC3_HOST_SUFFIX = '.push.ft07.com'
+SC3_SENDKEY_PREFIX = 'sctp'
+_SC3_UID_PATTERN = re.compile(r'^sctp(\d+)', re.IGNORECASE)
+
+
+def resolve_serverchan3_uid(config_data: Dict[str, Any]) -> str:
+    """取 uid：显式配置优先；否则从 sctp 开头的 SendKey 推导（sctp<uid>T...）。"""
+    uid = str(config_data.get('uid') or '').strip()
+    if uid:
+        return uid
+    key = str(config_data.get('sendkey') or config_data.get('send_key') or '').strip()
+    match = _SC3_UID_PATTERN.match(key)
+    return match.group(1) if match else ''
+
+
+def build_serverchan3_request(config_data: Dict[str, Any], message: str, *, title: str = '') -> Dict[str, Any]:
+    """装配 SC3 请求（纯函数）。返回 {ok, error, url, payload}。"""
+    sendkey = str(config_data.get('sendkey') or config_data.get('send_key') or '').strip()
+    if not sendkey:
+        return {'ok': False, 'error': 'Server酱³未配置 SendKey', 'url': '', 'payload': {}}
+    if not sendkey.lower().startswith(SC3_SENDKEY_PREFIX):
+        return {'ok': False,
+                'error': 'Server酱³的 SendKey 应以 sctp 开头（旧版 Turbo 的 SCT 不兼容）',
+                'url': '', 'payload': {}}
+    uid = resolve_serverchan3_uid(config_data)
+    if not uid:
+        return {'ok': False,
+                'error': 'Server酱³无法确定 uid（配置里没有 uid，也无法从 SendKey 推导）',
+                'url': '', 'payload': {}}
+
+    payload: Dict[str, Any] = {
+        'title': str(config_data.get('title') or title or '闲鱼管理系统通知'),
+        'desp': message,
+    }
+    tags = config_data.get('tags')
+    if tags:
+        payload['tags'] = tags if isinstance(tags, str) else '|'.join(str(t) for t in tags)
+    short = config_data.get('short')
+    if short:
+        payload['short'] = str(short)
+
+    return {'ok': True, 'error': '',
+            'url': 'https://%s%s/send/%s.send' % (uid, SC3_HOST_SUFFIX, sendkey),
+            'payload': payload}
+
+
+def interpret_serverchan3_response(status_code: int, body_text: str) -> Dict[str, Any]:
+    """判定 SC3 响应（纯函数）：HTTP 层与业务层分开。"""
+    text = (body_text or '').strip()
+    if status_code < 200 or status_code >= 300:
+        return {'ok': False, 'error': 'HTTP %s: %s' % (status_code, text[:200]), 'raw': text}
+    try:
+        payload = json.loads(text)
+    except (ValueError, TypeError):
+        return {'ok': True, 'error': '', 'raw': text}      # 文档未给响应体：按 HTTP 成功处理
+    if isinstance(payload, dict) and 'code' in payload:
+        try:
+            code = int(payload.get('code'))
+        except (TypeError, ValueError):
+            code = None
+        if code == 0:
+            return {'ok': True, 'error': '', 'raw': text}
+        return {'ok': False,
+                'error': str(payload.get('message') or payload.get('msg') or text)[:200],
+                'raw': text}
+    return {'ok': True, 'error': '', 'raw': text}
+
+
+async def _send_serverchan3_notification(config_data: Dict[str, Any], message: str, *, title: str = '', account_id: str = '') -> bool:
+    """发送 Server酱³ 推送（标题 / tags / 内容）。"""
+    request = build_serverchan3_request(config_data, message, title=title)
+    if not request['ok']:
+        logger.warning(f"【{account_id}】Server酱³通知未发送: {request['ok']}")
+        return False
+
+    async with aiohttp.ClientSession() as session:
+        async with session.post(request['url'], json=request['payload'], timeout=10) as response:
+            body = await response.text()
+            verdict = interpret_serverchan3_response(response.status, body)
+            if not verdict['ok']:
+                logger.warning(
+                    f"【{account_id}】Server酱³通知发送失败: {verdict['error']}"
+                    f"（原始响应: {verdict['raw'][:200]}）"
+                )
+                return False
+            logger.info(
+                f"【{account_id}】Server酱³通知发送成功"
+            )
+            return True
+
+
 async def _send_email_notification(config_data: Dict[str, Any], message: str, *, title: str, attachment_path: Optional[str] = None, account_id: str = '') -> bool:
     smtp_server = config_data.get('smtp_server', '')
     smtp_port = int(config_data.get('smtp_port', 587))
@@ -511,6 +623,8 @@ async def send_channel_notification(channel_type: Any, config_data: Dict[str, An
         return await _send_wechat_notification(config_data, message, account_id=account_id)
     if normalized_type == 'telegram':
         return await _send_telegram_notification(config_data, message, account_id=account_id)
+    if normalized_type == 'serverchan3':
+        return await _send_serverchan3_notification(config_data, message, title=title, account_id=account_id)
 
     logger.warning(f"【{account_id}】不支持的通知渠道类型: {channel_type}")
     return False
