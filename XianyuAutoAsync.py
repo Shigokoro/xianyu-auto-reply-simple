@@ -6678,6 +6678,24 @@ class XianyuLive:
                                 logger.error(last_delivery_error)
                             continue
 
+                        # ★★ F-16 修复：上面这一组卡券**已经成功发出**，必须立刻给每个单元
+                        #   打上「卡券已确认发出」标记 —— 它是 _finalize_delivery_after_send
+                        #   调用平台「确认发货」的硬前置条件。
+                        #
+                        #   旧代码在这里漏了这一步，后果是双重的：
+                        #     1) 紧随其后的 _finalize_delivery_after_send 被门控拒绝，
+                        #        订单落 status='sent' 后永久卡死（平台侧显示待发货）；
+                        #     2) **补救路径也一并失效** —— 6706 持久化进 DB 的 meta 里没有该标记，
+                        #        补完成收尾路径（_get_pending_delivery_finalization_meta）读回来
+                        #        仍然是缺标记的，再次被拒。这正是审计里"三条恢复路径全部失效"的根因。
+                        #
+                        #   标记放在**发送成功之后**、持久化之前：只有真正发出去了才打标，
+                        #   门控防「假成功」的原意保持不变。
+                        for prepared_unit in group_units:
+                            prepared_unit['rule_meta'] = self._mark_card_send_confirmed(
+                                prepared_unit.get('rule_meta') or {}
+                            )
+
                         for prepared_unit in group_units:
                             unit_rule_meta = prepared_unit.get('rule_meta') or {}
                             unit_index = prepared_unit.get('unit_index') or 1
@@ -17726,18 +17744,24 @@ class XianyuLive:
                                                 log_prefix=f"亦凡账号确认发货 order_id={order_id_saved or 'unknown'}"
                                             )
 
+                                            # ★ F-16 修复（第二处）：这一单元刚刚经 _send_delivery_steps
+                                            #   成功发出，因此必须带上「卡券已确认发出」标记，
+                                            #   否则下面这次 _finalize_delivery_after_send 会被硬门控
+                                            #   一律拒绝，订单永久停在待发货。
+                                            #   旧代码传的是一个**没有该标记**的内联 dict。
+                                            yifan_delivery_meta = self._mark_card_send_confirmed({
+                                                'success': True,
+                                                'rule_id': rule.get('id'),
+                                                'card_id': rule.get('card_id'),
+                                                'card_type': rule.get('card_type'),
+                                                'order_spec_mode': None,
+                                                'rule_spec_mode': None,
+                                                'item_config_mode': None,
+                                                'data_card_pending_consume': False,
+                                                'data_line': None,
+                                            })
                                             finalize_result = await self._finalize_delivery_after_send(
-                                                delivery_meta={
-                                                    'success': True,
-                                                    'rule_id': rule.get('id'),
-                                                    'card_id': rule.get('card_id'),
-                                                    'card_type': rule.get('card_type'),
-                                                    'order_spec_mode': None,
-                                                    'rule_spec_mode': None,
-                                                    'item_config_mode': None,
-                                                    'data_card_pending_consume': False,
-                                                    'data_line': None
-                                                },
+                                                delivery_meta=yifan_delivery_meta,
                                                 order_id=order_id_saved,
                                                 item_id=item_id_saved
                                             )
