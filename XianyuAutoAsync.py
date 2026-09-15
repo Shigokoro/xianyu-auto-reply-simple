@@ -7024,7 +7024,21 @@ class XianyuLive:
                             if str(_step.get('type') or 'text') == 'text':
                                 _probe = str(_step.get('content') or '')
                                 break
-                        _landed = await self._await_delivery_landing(_probe)
+                        # 自审发现：纯图片卡券没有文本步骤，_probe 会是空串。
+                        #   _await_delivery_landing("") 立即返回 False，于是打开
+                        #   XY_DELIVERY_LANDING_REQUIRED 后**所有图片发货都会被拒绝**。
+                        #   空探针应当视为"无法校验"，而不是"未投递" ——
+                        #   与下面"查不到就保守放行"的原则一致。
+                        _probe_verifiable = bool(_probe.strip())
+                        _landed = (
+                            await self._await_delivery_landing(_probe)
+                            if _probe_verifiable else False
+                        )
+                        if not _probe_verifiable:
+                            logger.info(
+                                f"【{self.cookie_id}】本次发货没有文本内容（纯图片卡券），"
+                                f"无法做落会话校验 —— 按「无法校验」处理，不阻断打标记"
+                            )
                         if _landed:
                             # ★ F-3：落会话被确认，这个 (买家 -> cid) 才算可信
                             self._learn_conversation_cid(
@@ -7045,7 +7059,7 @@ class XianyuLive:
                                 f'结论已记入 last_delivery_landed'
                             )
 
-                        if _landed or not self._delivery_landing_required:
+                        if _landed or not self._delivery_landing_required or not _probe_verifiable:
                             for prepared_unit in group_units:
                                 prepared_unit['rule_meta'] = self._mark_card_send_confirmed(
                                     prepared_unit.get('rule_meta') or {}

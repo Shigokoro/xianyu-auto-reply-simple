@@ -476,3 +476,20 @@ if success and status_to_write in {...} and fresh_status != status_to_write:
 实验第一版写了 `t.join(timeout=25)`，在 async 函数里**同步阻塞事件循环** →
 心跳停发 8 秒 → 看门狗触发重连 → 输出显示「连接数 1 → 2」，
 一度以为是「多了一条连接」。改用 `await asyncio.to_thread(t.join, 25)` 后稳定为 1。
+### 第 9 轮续（自审二）
+
+**发现 4（真问题，已修）**：纯图片卡券会被落地校验误拦。
+
+打标记点用「第一个文本步骤的内容」做探针；纯图片卡券的探针是空串，
+而 `_await_delivery_landing` 对空串立即返回 False →
+一旦打开 `XY_DELIVERY_LANDING_REQUIRED`，**所有图片发货都会被拒绝**。
+已修：空探针视为「无法校验」而非「未投递」，不阻断打标记。
+
+**复审 C-06**：`_reset_background_tasks` 的 docstring 与实现都表明它**只重置心跳任务**，
+而 `ensure_heartbeat` 做同一件事且多一步 `await` → 严格更好，无回归。
+
+**复审 F2**：逐值推演 `max_attempts=3 / base=600` → go / backoff / go / go / exhausted ✓；
+`float(os.environ.get(K, "7") or 7)` 在设为 `"0"` 时正确得到 `0.0`（非空字符串是真值）✓。
+
+**附带记录**：落地校验给每次自动发货带来最多 8 秒延迟（await，不阻塞事件循环）——
+这是为了让「确认发货」建立在真实回执之上，与计划的设计红线一致。
