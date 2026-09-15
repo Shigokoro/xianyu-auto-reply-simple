@@ -1,0 +1,12 @@
+[
+ "DELETE /delivery-rules/{rule_id}",
+ "DELETE /notification-channels/{channel_id}",
+ "GET /delivery-rules",
+ "GET /delivery-rules/{rule_id}",
+ "GET /notification-channels",
+ "GET /notification-channels/{channel_id}",
+ "POST /delivery-rules",
+ "POST /notification-channels",
+ "PUT /delivery-rules/{rule_id}",
+ "PUT /notification-channels/{channel_id}"
+]

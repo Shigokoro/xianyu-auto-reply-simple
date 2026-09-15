@@ -1,0 +1,49 @@
+{
+ "replace_at": "get_delivery_rules",
+ "remove": [
+  {
+   "name": "get_delivery_rules",
+   "method": "GET",
+   "path": "/delivery-rules"
+  },
+  {
+   "name": "create_delivery_rule",
+   "method": "POST",
+   "path": "/delivery-rules"
+  },
+  {
+   "name": "get_delivery_rule",
+   "method": "GET",
+   "path": "/delivery-rules/{rule_id}"
+  },
+  {
+   "name": "update_delivery_rule",
+   "method": "PUT",
+   "path": "/delivery-rules/{rule_id}"
+  },
+  {
+   "name": "delete_delivery_rule",
+   "method": "DELETE",
+   "path": "/delivery-rules/{rule_id}"
+  }
+ ],
+ "insert": [
+  "# 自动发货规则 API（★ 方案 C2 第 2 个家族：CRUD 五条由 api/crud.py 工厂注册；",
+  "#   /delivery-rules/stats 是自定义响应，仍写在下面）",
+  "try:",
+  "    from api import routes_delivery_rules as _routes_delivery_rules",
+  "    _DELIVERY_RULE_ROUTES = _routes_delivery_rules.register(app, get_current_user, db_manager)",
+  "except Exception as _delivery_rule_routes_error:      # 注册失败不能让服务起不来",
+  "    _DELIVERY_RULE_ROUTES = []",
+  "    logger.error(f\"发货规则路由注册失败: {_delivery_rule_routes_error}\")",
+  "",
+  ""
+ ],
+ "generated": [
+  "GET /delivery-rules",
+  "POST /delivery-rules",
+  "GET /delivery-rules/{rule_id}",
+  "PUT /delivery-rules/{rule_id}",
+  "DELETE /delivery-rules/{rule_id}"
+ ]
+}

@@ -9019,14 +9019,6 @@ async def update_card_with_image(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-# 自动发货规则API
-@app.get("/delivery-rules")
-def get_delivery_rules(current_user: Dict[str, Any] = Depends(get_current_user)):
-    """获取发货规则列表"""
-    from db_manager import db_manager
-    user_id = current_user['user_id']
-    rules = db_manager.get_all_delivery_rules(user_id)
-    return rules
 
 
 @app.get("/delivery-rules/stats")
@@ -9111,66 +9103,10 @@ def get_recent_delivery_logs(limit: int = 20, current_user: Dict[str, Any] = Dep
     return {"logs": logs}
 
 
-@app.post("/delivery-rules")
-def create_delivery_rule(rule_data: dict, current_user: Dict[str, Any] = Depends(get_current_user)):
-    """创建新发货规则"""
-    from db_manager import db_manager
-    user_id = current_user['user_id']
-    card_id = rule_data.get('card_id')
-
-    if card_id is not None:
-        card = db_manager.get_card_by_id(card_id, user_id)
-        if not card:
-            raise HTTPException(status_code=404, detail="卡券不存在")
-
-    rule_id = db_manager.create_delivery_rule(
-        keyword=rule_data.get('keyword'),
-        card_id=card_id,
-        delivery_count=rule_data.get('delivery_count', 1),
-        enabled=rule_data.get('enabled', True),
-        description=rule_data.get('description'),
-        user_id=user_id
-    )
-    return {"id": rule_id, "message": "发货规则创建成功"}
 
 
-@app.get("/delivery-rules/{rule_id}")
-def get_delivery_rule(rule_id: int, current_user: Dict[str, Any] = Depends(get_current_user)):
-    """获取单个发货规则详情"""
-    from db_manager import db_manager
-    user_id = current_user['user_id']
-    rule = db_manager.get_delivery_rule_by_id(rule_id, user_id)
-    if rule:
-        return rule
-    else:
-        raise HTTPException(status_code=404, detail="发货规则不存在")
 
 
-@app.put("/delivery-rules/{rule_id}")
-def update_delivery_rule(rule_id: int, rule_data: dict, current_user: Dict[str, Any] = Depends(get_current_user)):
-    """更新发货规则"""
-    from db_manager import db_manager
-    user_id = current_user['user_id']
-    card_id = rule_data.get('card_id')
-
-    if card_id is not None:
-        card = db_manager.get_card_by_id(card_id, user_id)
-        if not card:
-            raise HTTPException(status_code=404, detail="卡券不存在")
-
-    success = db_manager.update_delivery_rule(
-        rule_id=rule_id,
-        keyword=rule_data.get('keyword'),
-        card_id=card_id,
-        delivery_count=rule_data.get('delivery_count', 1),
-        enabled=rule_data.get('enabled', True),
-        description=rule_data.get('description'),
-        user_id=user_id
-    )
-    if success:
-        return {"message": "发货规则更新成功"}
-    else:
-        raise HTTPException(status_code=404, detail="发货规则不存在")
 
 
 @app.delete("/cards/{card_id}")
@@ -9185,16 +9121,16 @@ def delete_card(card_id: int, current_user: Dict[str, Any] = Depends(get_current
         raise HTTPException(status_code=404, detail="卡券不存在")
 
 
-@app.delete("/delivery-rules/{rule_id}")
-def delete_delivery_rule(rule_id: int, current_user: Dict[str, Any] = Depends(get_current_user)):
-    """删除发货规则"""
-    from db_manager import db_manager
-    user_id = current_user['user_id']
-    success = db_manager.delete_delivery_rule(rule_id, user_id)
-    if success:
-        return {"message": "发货规则删除成功"}
-    else:
-        raise HTTPException(status_code=404, detail="发货规则不存在")
+# 自动发货规则 API（★ 方案 C2 第 2 个家族：CRUD 五条由 api/crud.py 工厂注册；
+#   /delivery-rules/stats 是自定义响应，仍写在下面）
+try:
+    from api import routes_delivery_rules as _routes_delivery_rules
+    _DELIVERY_RULE_ROUTES = _routes_delivery_rules.register(app, get_current_user, db_manager)
+except Exception as _delivery_rule_routes_error:      # 注册失败不能让服务起不来
+    _DELIVERY_RULE_ROUTES = []
+    logger.error(f"发货规则路由注册失败: {_delivery_rule_routes_error}")
+
+
 
 
 # ==================== 备份和恢复 API ====================

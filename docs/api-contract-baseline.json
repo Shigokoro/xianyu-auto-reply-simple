@@ -2,9 +2,12 @@
  "DELETE /admin/data/{table_name}": {
   "auth": true,
   "body_lines": 39,
+  "error_details": {
+   "400": "不允许清空用户表"
+  },
   "generic500_wrapped": false,
   "handler": "clear_table_data",
-  "line": 11931,
+  "line": 11633,
   "raises": [
    "400",
    "500"
@@ -19,9 +22,12 @@
  "DELETE /admin/data/{table_name}/{record_id}": {
   "auth": true,
   "body_lines": 38,
+  "error_details": {
+   "400": "不允许操作该表"
+  },
   "generic500_wrapped": false,
   "handler": "delete_table_record",
-  "line": 11891,
+  "line": 11593,
   "raises": [
    "400",
    "500"
@@ -36,9 +42,10 @@
  "DELETE /admin/risk-control-logs/{log_id}": {
   "auth": true,
   "body_lines": 20,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "delete_risk_control_log",
-  "line": 10909,
+  "line": 10645,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -50,9 +57,13 @@
  "DELETE /admin/users/{user_id}": {
   "auth": true,
   "body_lines": 30,
+  "error_details": {
+   "400": "不能删除管理员自己",
+   "404": "用户不存在"
+  },
   "generic500_wrapped": false,
   "handler": "delete_user",
-  "line": 11152,
+  "line": 10882,
   "raises": [
    "400",
    "404",
@@ -67,9 +78,12 @@
  "DELETE /ai-config-presets/{preset_id}": {
   "auth": true,
   "body_lines": 17,
+  "error_details": {
+   "404": "预设不存在或无权删除"
+  },
   "generic500_wrapped": false,
   "handler": "delete_ai_config_preset",
-  "line": 10696,
+  "line": 10432,
   "raises": [
    "404",
    "500"
@@ -83,6 +97,10 @@
  "DELETE /api/blacklist/personal/{record_id}": {
   "auth": true,
   "body_lines": 14,
+  "error_details": {
+   "404": "黑名单记录不存在",
+   "500": "删除个人黑名单失败"
+  },
   "generic500_wrapped": false,
   "handler": "delete_personal_blacklist",
   "line": 2393,
@@ -100,6 +118,10 @@
  "DELETE /api/message-filters/{rule_id}": {
   "auth": true,
   "body_lines": 14,
+  "error_details": {
+   "404": "消息过滤规则不存在",
+   "500": "删除消息过滤规则失败"
+  },
   "generic500_wrapped": false,
   "handler": "delete_message_filter",
   "line": 2287,
@@ -117,9 +139,15 @@
  "DELETE /api/orders/{order_id}": {
   "auth": true,
   "body_lines": 26,
+  "error_details": {
+   "400": "删除订单失败",
+   "403": "无权删除此订单",
+   "404": "订单不存在",
+   "500": "删除订单失败，请稍后重试"
+  },
   "generic500_wrapped": false,
   "handler": "delete_user_order",
-  "line": 13728,
+  "line": 13422,
   "raises": [
    "400",
    "403",
@@ -135,13 +163,15 @@
  },
  "DELETE /cards/{card_id}": {
   "auth": true,
-  "body_lines": 14,
-  "generic500_wrapped": true,
+  "body_lines": 9,
+  "error_details": {
+   "404": "卡券不存在"
+  },
+  "generic500_wrapped": false,
   "handler": "delete_card",
-  "line": 9464,
+  "line": 9238,
   "raises": [
-   "404",
-   "500"
+   "404"
   ],
   "request_model": "",
   "response_keys": [
@@ -152,9 +182,13 @@
  "DELETE /cookies/{cid}": {
   "auth": true,
   "body_lines": 18,
+  "error_details": {
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
   "generic500_wrapped": false,
   "handler": "remove_cookie",
-  "line": 7933,
+  "line": 7828,
   "raises": [
    "400",
    "403",
@@ -168,10 +202,14 @@
  },
  "DELETE /cookies/{cid}/comment-templates/{template_id}": {
   "auth": true,
-  "body_lines": 25,
-  "generic500_wrapped": true,
+  "body_lines": 19,
+  "error_details": {
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
+  "generic500_wrapped": false,
   "handler": "delete_comment_template",
-  "line": 8261,
+  "line": 8104,
   "raises": [
    "403",
    "500"
@@ -185,14 +223,17 @@
  },
  "DELETE /default-replies/{cid}": {
   "auth": true,
-  "body_lines": 20,
-  "generic500_wrapped": true,
+  "body_lines": 14,
+  "error_details": {
+   "400": "删除失败",
+   "403": "无权限操作该Cookie"
+  },
+  "generic500_wrapped": false,
   "handler": "delete_default_reply",
-  "line": 7155,
+  "line": 7139,
   "raises": [
    "400",
-   "403",
-   "500"
+   "403"
   ],
   "request_model": "",
   "response_keys": [
@@ -202,13 +243,15 @@
  },
  "DELETE /delivery-rules/{rule_id}": {
   "auth": true,
-  "body_lines": 14,
-  "generic500_wrapped": true,
+  "body_lines": 9,
+  "error_details": {
+   "404": "发货规则不存在"
+  },
+  "generic500_wrapped": false,
   "handler": "delete_delivery_rule",
-  "line": 9481,
+  "line": 9250,
   "raises": [
-   "404",
-   "500"
+   "404"
   ],
   "request_model": "",
   "response_keys": [
@@ -219,6 +262,7 @@
  "DELETE /face-verification/screenshot/{account_id}": {
   "auth": true,
   "body_lines": 44,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "delete_account_face_verification_screenshot",
   "line": 6212,
@@ -234,9 +278,10 @@
  "DELETE /item-reply/batch": {
   "auth": true,
   "body_lines": 21,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "batch_delete_item_reply",
-  "line": 11588,
+  "line": 11296,
   "raises": [
    "403"
   ],
@@ -249,14 +294,17 @@
  },
  "DELETE /item-reply/{cookie_id}/{item_id}": {
   "auth": true,
-  "body_lines": 20,
-  "generic500_wrapped": true,
+  "body_lines": 14,
+  "error_details": {
+   "403": "无权限访问该Cookie",
+   "404": "商品回复不存在"
+  },
+  "generic500_wrapped": false,
   "handler": "delete_item_reply",
-  "line": 11559,
+  "line": 11273,
   "raises": [
    "403",
-   "404",
-   "500"
+   "404"
   ],
   "request_model": "",
   "response_keys": [
@@ -267,9 +315,12 @@
  "DELETE /items/batch": {
   "auth": true,
   "body_lines": 21,
+  "error_details": {
+   "400": "删除列表不能为空"
+  },
   "generic500_wrapped": false,
   "handler": "batch_delete_items",
-  "line": 10548,
+  "line": 10284,
   "raises": [
    "400",
    "500"
@@ -286,9 +337,13 @@
  "DELETE /items/{cookie_id}/{item_id}": {
   "auth": true,
   "body_lines": 25,
+  "error_details": {
+   "403": "无权限操作该Cookie",
+   "404": "商品信息不存在"
+  },
   "generic500_wrapped": false,
   "handler": "delete_item_info",
-  "line": 10496,
+  "line": 10232,
   "raises": [
    "403",
    "404",
@@ -303,9 +358,14 @@
  "DELETE /keywords/{cid}/{index}": {
   "auth": true,
   "body_lines": 36,
+  "error_details": {
+   "400": "关键词索引无效",
+   "404": "账号不存在或无权限",
+   "500": "CookieManager 未就绪"
+  },
   "generic500_wrapped": false,
   "handler": "delete_keyword_by_index",
-  "line": 9032,
+  "line": 8839,
   "raises": [
    "400",
    "404",
@@ -319,14 +379,17 @@
  },
  "DELETE /message-notifications/account/{cid}": {
   "auth": true,
-  "body_lines": 18,
-  "generic500_wrapped": true,
+  "body_lines": 13,
+  "error_details": {
+   "403": "无权限操作该Cookie",
+   "404": "账号通知配置不存在"
+  },
+  "generic500_wrapped": false,
   "handler": "delete_account_notifications",
-  "line": 7350,
+  "line": 7293,
   "raises": [
    "403",
-   "404",
-   "500"
+   "404"
   ],
   "request_model": "",
   "response_keys": [
@@ -336,13 +399,15 @@
  },
  "DELETE /message-notifications/{notification_id}": {
   "auth": true,
-  "body_lines": 14,
-  "generic500_wrapped": true,
+  "body_lines": 9,
+  "error_details": {
+   "404": "通知配置不存在"
+  },
+  "generic500_wrapped": false,
   "handler": "delete_message_notification",
-  "line": 7371,
+  "line": 7309,
   "raises": [
-   "404",
-   "500"
+   "404"
   ],
   "request_model": "",
   "response_keys": [
@@ -352,13 +417,15 @@
  },
  "DELETE /notification-channels/{channel_id}": {
   "auth": true,
-  "body_lines": 14,
-  "generic500_wrapped": true,
+  "body_lines": 9,
+  "error_details": {
+   "404": "通知渠道不存在"
+  },
+  "generic500_wrapped": false,
   "handler": "delete_notification_channel",
-  "line": 7267,
+  "line": 7231,
   "raises": [
-   "404",
-   "500"
+   "404"
   ],
   "request_model": "",
   "response_keys": [
@@ -369,9 +436,12 @@
  "DELETE /product-materials/{material_id}": {
   "auth": true,
   "body_lines": 7,
+  "error_details": {
+   "404": "商品素材不存在"
+  },
   "generic500_wrapped": false,
   "handler": "delete_product_material",
-  "line": 10152,
+  "line": 9906,
   "raises": [
    "404"
   ],
@@ -385,9 +455,10 @@
  "DELETE /scheduled-tasks/{task_id}": {
   "auth": true,
   "body_lines": 16,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "delete_scheduled_task",
-  "line": 14918,
+  "line": 14612,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -399,6 +470,7 @@
  "GET /": {
   "auth": false,
   "body_lines": 7,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "root",
   "line": 1290,
@@ -410,6 +482,7 @@
  "GET /admin": {
   "auth": false,
   "body_lines": 42,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "admin_page",
   "line": 1372,
@@ -421,9 +494,12 @@
  "GET /admin/backup/download": {
   "auth": true,
   "body_lines": 35,
+  "error_details": {
+   "404": "数据库文件不存在"
+  },
   "generic500_wrapped": false,
   "handler": "download_database_backup",
-  "line": 11641,
+  "line": 11343,
   "raises": [
    "404",
    "500"
@@ -435,9 +511,10 @@
  "GET /admin/cookies": {
   "auth": true,
   "body_lines": 46,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_admin_cookies",
-  "line": 11283,
+  "line": 11013,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -456,9 +533,12 @@
  "GET /admin/data/{table_name}": {
   "auth": true,
   "body_lines": 35,
+  "error_details": {
+   "400": "不允许访问该表"
+  },
   "generic500_wrapped": false,
   "handler": "get_table_data",
-  "line": 11789,
+  "line": 11491,
   "raises": [
    "400",
    "500"
@@ -475,9 +555,12 @@
  "GET /admin/data/{table_name}/export": {
   "auth": true,
   "body_lines": 63,
+  "error_details": {
+   "400": "不允许导出该表"
+  },
   "generic500_wrapped": false,
   "handler": "export_table_data",
-  "line": 11826,
+  "line": 11528,
   "raises": [
    "400",
    "500"
@@ -491,9 +574,10 @@
  "GET /admin/log-files": {
   "auth": true,
   "body_lines": 40,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "list_log_files",
-  "line": 11396,
+  "line": 11126,
   "raises": [
    "500"
   ],
@@ -511,9 +595,10 @@
  "GET /admin/logs": {
   "auth": true,
   "body_lines": 62,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_system_logs",
-  "line": 11332,
+  "line": 11062,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -528,9 +613,13 @@
  "GET /admin/logs/export": {
   "auth": true,
   "body_lines": 49,
+  "error_details": {
+   "400": "缺少文件参数",
+   "404": "日志文件不存在"
+  },
   "generic500_wrapped": false,
   "handler": "export_log_file",
-  "line": 11438,
+  "line": 11168,
   "raises": [
    "400",
    "404",
@@ -545,9 +634,10 @@
  "GET /admin/risk-control-logs": {
   "auth": true,
   "body_lines": 58,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_admin_risk_control_logs",
-  "line": 11222,
+  "line": 10952,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -563,9 +653,10 @@
  "GET /admin/slider-verification-stats": {
   "auth": true,
   "body_lines": 60,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_slider_verification_stats",
-  "line": 10846,
+  "line": 10582,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -586,9 +677,10 @@
  "GET /admin/users": {
   "auth": true,
   "body_lines": 27,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_all_users",
-  "line": 11123,
+  "line": 10853,
   "raises": [
    "500"
   ],
@@ -601,9 +693,10 @@
  "GET /ai-config-presets": {
   "auth": true,
   "body_lines": 10,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "list_ai_config_presets",
-  "line": 10651,
+  "line": 10387,
   "raises": [
    "500"
   ],
@@ -614,9 +707,10 @@
  "GET /ai-reply-settings": {
   "auth": true,
   "body_lines": 15,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_all_ai_reply_settings",
-  "line": 10633,
+  "line": 10369,
   "raises": [
    "500"
   ],
@@ -627,9 +721,12 @@
  "GET /ai-reply-settings/{cookie_id}": {
   "auth": true,
   "body_lines": 18,
+  "error_details": {
+   "403": "无权限访问该Cookie"
+  },
   "generic500_wrapped": false,
   "handler": "get_ai_reply_settings",
-  "line": 10574,
+  "line": 10310,
   "raises": [
    "403",
    "500"
@@ -641,6 +738,7 @@
  "GET /api/announcement": {
   "auth": true,
   "body_lines": 22,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_dashboard_announcement",
   "line": 4039,
@@ -658,6 +756,9 @@
  "GET /api/blacklist/personal": {
   "auth": true,
   "body_lines": 19,
+  "error_details": {
+   "500": "查询个人黑名单失败"
+  },
   "generic500_wrapped": false,
   "handler": "get_personal_blacklist",
   "line": 2307,
@@ -673,6 +774,9 @@
  "GET /api/blacklist/personal/export": {
   "auth": true,
   "body_lines": 13,
+  "error_details": {
+   "500": "导出个人黑名单失败"
+  },
   "generic500_wrapped": false,
   "handler": "export_personal_blacklist",
   "line": 2410,
@@ -688,9 +792,12 @@
  "GET /api/chat/accounts": {
   "auth": true,
   "body_lines": 27,
+  "error_details": {
+   "500": "获取账号列表失败"
+  },
   "generic500_wrapped": false,
   "handler": "get_chat_accounts",
-  "line": 13603,
+  "line": 13297,
   "raises": [
    "500"
   ],
@@ -714,9 +821,13 @@
  "GET /api/chat/blacklist-status": {
   "auth": true,
   "body_lines": 18,
+  "error_details": {
+   "400": "缺少买家ID",
+   "500": "查询客服黑名单状态失败"
+  },
   "generic500_wrapped": false,
   "handler": "get_chat_blacklist_status",
-  "line": 13274,
+  "line": 12968,
   "raises": [
    "400",
    "500"
@@ -731,9 +842,12 @@
  "GET /api/chat/items/{cid}": {
   "auth": true,
   "body_lines": 20,
+  "error_details": {
+   "500": "获取商品列表失败"
+  },
   "generic500_wrapped": false,
   "handler": "get_account_items",
-  "line": 13705,
+  "line": 13399,
   "raises": [
    "500"
   ],
@@ -749,9 +863,12 @@
  "GET /api/chat/keywords/{cid}/item/{item_id}": {
   "auth": true,
   "body_lines": 16,
+  "error_details": {
+   "500": "获取商品关键词失败"
+  },
   "generic500_wrapped": false,
   "handler": "get_item_keywords",
-  "line": 13633,
+  "line": 13327,
   "raises": [
    "500"
   ],
@@ -766,9 +883,13 @@
  "GET /api/chat/messages": {
   "auth": true,
   "body_lines": 75,
+  "error_details": {
+   "400": "缺少 cookie_id 或 chat_id 参数",
+   "500": "获取聊天消息失败"
+  },
   "generic500_wrapped": false,
   "handler": "get_chat_messages",
-  "line": 13414,
+  "line": 13108,
   "raises": [
    "400",
    "500"
@@ -787,9 +908,13 @@
  "GET /api/chat/sessions": {
   "auth": true,
   "body_lines": 88,
+  "error_details": {
+   "400": "缺少 cookie_id 参数",
+   "500": "获取会话列表失败"
+  },
   "generic500_wrapped": false,
   "handler": "get_chat_sessions",
-  "line": 13183,
+  "line": 12877,
   "raises": [
    "400",
    "500"
@@ -809,9 +934,10 @@
  "GET /api/chat/stream": {
   "auth": true,
   "body_lines": 26,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "stream_chat_messages",
-  "line": 13574,
+  "line": 13268,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -826,9 +952,10 @@
  "GET /api/login-captcha-enabled": {
   "auth": false,
   "body_lines": 10,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_login_captcha_enabled",
-  "line": 7918,
+  "line": 7813,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -839,6 +966,9 @@
  "GET /api/message-filters": {
   "auth": true,
   "body_lines": 17,
+  "error_details": {
+   "500": "查询消息过滤规则失败"
+  },
   "generic500_wrapped": false,
   "handler": "get_message_filters",
   "line": 2209,
@@ -854,9 +984,10 @@
  "GET /api/orders": {
   "auth": true,
   "body_lines": 48,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_user_orders",
-  "line": 12530,
+  "line": 12224,
   "raises": [
    "500"
   ],
@@ -870,9 +1001,13 @@
  "GET /api/orders/history-sync/{job_id}": {
   "auth": true,
   "body_lines": 11,
+  "error_details": {
+   "403": "无权访问该历史订单同步任务",
+   "404": "历史订单同步任务不存在或已过期"
+  },
   "generic500_wrapped": false,
   "handler": "get_order_history_sync_status",
-  "line": 12413,
+  "line": 12107,
   "raises": [
    "403",
    "404"
@@ -887,9 +1022,10 @@
  "GET /api/orders/stream": {
   "auth": true,
   "body_lines": 26,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "stream_user_orders",
-  "line": 13100,
+  "line": 12794,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -904,6 +1040,10 @@
  "GET /api/sales": {
   "auth": false,
   "body_lines": 119,
+  "error_details": {
+   "400": "开始日期格式错误，应为 YYYY-MM-DD",
+   "401": "未登录或登录已过期"
+  },
   "generic500_wrapped": false,
   "handler": "get_sales_data",
   "line": 1686,
@@ -927,6 +1067,9 @@
  "GET /api/sales/summary": {
   "auth": false,
   "body_lines": 115,
+  "error_details": {
+   "401": "未登录或登录已过期"
+  },
   "generic500_wrapped": false,
   "handler": "get_sales_summary",
   "line": 1809,
@@ -948,9 +1091,10 @@
  "GET /api/task-logs": {
   "auth": true,
   "body_lines": 72,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_task_logs",
-  "line": 12722,
+  "line": 12416,
   "raises": [
    "500"
   ],
@@ -964,13 +1108,12 @@
  },
  "GET /backup/export": {
   "auth": true,
-  "body_lines": 23,
-  "generic500_wrapped": true,
+  "body_lines": 20,
+  "error_details": {},
+  "generic500_wrapped": false,
   "handler": "export_backup",
-  "line": 9500,
-  "raises": [
-   "500"
-  ],
+  "line": 9264,
+  "raises": [],
   "request_model": "",
   "response_keys": [],
   "response_model": ""
@@ -978,6 +1121,7 @@
  "GET /captcha/check-required": {
   "auth": false,
   "body_lines": 14,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "check_captcha_required",
   "line": 1340,
@@ -993,6 +1137,7 @@
  "GET /captcha/generate": {
   "auth": false,
   "body_lines": 35,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "generate_captcha",
   "line": 1302,
@@ -1009,26 +1154,27 @@
  },
  "GET /cards": {
   "auth": true,
-  "body_lines": 9,
-  "generic500_wrapped": true,
+  "body_lines": 6,
+  "error_details": {},
+  "generic500_wrapped": false,
   "handler": "get_cards",
-  "line": 9071,
-  "raises": [
-   "500"
-  ],
+  "line": 8878,
+  "raises": [],
   "request_model": "",
   "response_keys": [],
   "response_model": ""
  },
  "GET /cards/{card_id}": {
   "auth": true,
-  "body_lines": 12,
-  "generic500_wrapped": true,
+  "body_lines": 9,
+  "error_details": {
+   "404": "卡券不存在"
+  },
+  "generic500_wrapped": false,
   "handler": "get_card",
-  "line": 9149,
+  "line": 8953,
   "raises": [
-   "404",
-   "500"
+   "404"
   ],
   "request_model": "",
   "response_keys": [],
@@ -1037,6 +1183,9 @@
  "GET /cookie/{cid}/details": {
   "auth": true,
   "body_lines": 36,
+  "error_details": {
+   "404": "账号不存在"
+  },
   "generic500_wrapped": false,
   "handler": "get_cookie_account_details",
   "line": 4189,
@@ -1059,6 +1208,9 @@
  "GET /cookie/{cid}/proxy": {
   "auth": true,
   "body_lines": 30,
+  "error_details": {
+   "403": "无权限操作该Cookie"
+  },
   "generic500_wrapped": false,
   "handler": "get_cookie_proxy_config",
   "line": 4392,
@@ -1078,6 +1230,7 @@
  "GET /cookies": {
   "auth": true,
   "body_lines": 9,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "list_cookies",
   "line": 3988,
@@ -1089,9 +1242,10 @@
  "GET /cookies/check": {
   "auth": true,
   "body_lines": 47,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "check_valid_cookies",
-  "line": 10278,
+  "line": 10032,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1107,6 +1261,7 @@
  "GET /cookies/details": {
   "auth": true,
   "body_lines": 36,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_cookies_details",
   "line": 4000,
@@ -1131,10 +1286,14 @@
  },
  "GET /cookies/{cid}/auto-comment": {
   "auth": true,
-  "body_lines": 23,
-  "generic500_wrapped": true,
+  "body_lines": 17,
+  "error_details": {
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
+  "generic500_wrapped": false,
   "handler": "get_auto_comment",
-  "line": 8143,
+  "line": 8010,
   "raises": [
    "403",
    "500"
@@ -1148,10 +1307,14 @@
  },
  "GET /cookies/{cid}/auto-confirm": {
   "auth": true,
-  "body_lines": 23,
-  "generic500_wrapped": true,
+  "body_lines": 17,
+  "error_details": {
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
+  "generic500_wrapped": false,
   "handler": "get_auto_confirm",
-  "line": 8035,
+  "line": 7924,
   "raises": [
    "403",
    "500"
@@ -1165,10 +1328,14 @@
  },
  "GET /cookies/{cid}/auto-red-flower": {
   "auth": true,
-  "body_lines": 19,
-  "generic500_wrapped": true,
+  "body_lines": 14,
+  "error_details": {
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
+  "generic500_wrapped": false,
   "handler": "get_auto_red_flower",
-  "line": 8089,
+  "line": 7967,
   "raises": [
    "403",
    "500"
@@ -1182,10 +1349,14 @@
  },
  "GET /cookies/{cid}/comment-templates": {
   "auth": true,
-  "body_lines": 22,
-  "generic500_wrapped": true,
+  "body_lines": 16,
+  "error_details": {
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
+  "generic500_wrapped": false,
   "handler": "get_comment_templates",
-  "line": 8169,
+  "line": 8030,
   "raises": [
    "403",
    "500"
@@ -1200,6 +1371,9 @@
  "GET /cookies/{cid}/conversations/{conversation_id}/history": {
   "auth": true,
   "body_lines": 47,
+  "error_details": {
+   "400": "缺少会话ID"
+  },
   "generic500_wrapped": false,
   "handler": "get_conversation_history",
   "line": 4244,
@@ -1220,10 +1394,14 @@
  },
  "GET /cookies/{cid}/pause-duration": {
   "auth": true,
-  "body_lines": 23,
-  "generic500_wrapped": true,
+  "body_lines": 17,
+  "error_details": {
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
+  "generic500_wrapped": false,
   "handler": "get_cookie_pause_duration",
-  "line": 8410,
+  "line": 8223,
   "raises": [
    "403",
    "500"
@@ -1237,10 +1415,15 @@
  },
  "GET /cookies/{cid}/remark": {
   "auth": true,
-  "body_lines": 26,
-  "generic500_wrapped": true,
+  "body_lines": 20,
+  "error_details": {
+   "403": "无权限操作该Cookie",
+   "404": "账号不存在",
+   "500": "CookieManager 未就绪"
+  },
+  "generic500_wrapped": false,
   "handler": "get_cookie_remark",
-  "line": 8347,
+  "line": 8172,
   "raises": [
    "403",
    "404",
@@ -1256,6 +1439,7 @@
  "GET /cookies/{cid}/runtime-status": {
   "auth": true,
   "body_lines": 13,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_cookie_runtime_status",
   "line": 4228,
@@ -1271,26 +1455,27 @@
  },
  "GET /default-replies": {
   "auth": true,
-  "body_lines": 14,
-  "generic500_wrapped": true,
+  "body_lines": 10,
+  "error_details": {},
+  "generic500_wrapped": false,
   "handler": "get_all_default_replies",
-  "line": 7138,
-  "raises": [
-   "500"
-  ],
+  "line": 7126,
+  "raises": [],
   "request_model": "",
   "response_keys": [],
   "response_model": ""
  },
  "GET /default-replies/{cid}": {
   "auth": true,
-  "body_lines": 20,
-  "generic500_wrapped": true,
+  "body_lines": 14,
+  "error_details": {
+   "403": "无权限访问该Cookie"
+  },
+  "generic500_wrapped": false,
   "handler": "get_default_reply",
   "line": 7095,
   "raises": [
-   "403",
-   "500"
+   "403"
   ],
   "request_model": "",
   "response_keys": [
@@ -1302,13 +1487,12 @@
  },
  "GET /delivery-logs/recent": {
   "auth": true,
-  "body_lines": 73,
-  "generic500_wrapped": true,
+  "body_lines": 70,
+  "error_details": {},
+  "generic500_wrapped": false,
   "handler": "get_recent_delivery_logs",
-  "line": 9313,
-  "raises": [
-   "500"
-  ],
+  "line": 9103,
+  "raises": [],
   "request_model": "",
   "response_keys": [
    "item_config_mode",
@@ -1320,26 +1504,24 @@
  },
  "GET /delivery-rules": {
   "auth": true,
-  "body_lines": 9,
-  "generic500_wrapped": true,
+  "body_lines": 6,
+  "error_details": {},
+  "generic500_wrapped": false,
   "handler": "get_delivery_rules",
-  "line": 9289,
-  "raises": [
-   "500"
-  ],
+  "line": 9085,
+  "raises": [],
   "request_model": "",
   "response_keys": [],
   "response_model": ""
  },
  "GET /delivery-rules/stats": {
   "auth": true,
-  "body_lines": 9,
-  "generic500_wrapped": true,
+  "body_lines": 6,
+  "error_details": {},
+  "generic500_wrapped": false,
   "handler": "get_delivery_stats",
-  "line": 9301,
-  "raises": [
-   "500"
-  ],
+  "line": 9094,
+  "raises": [],
   "request_model": "",
   "response_keys": [
    "today_delivery_count"
@@ -1348,13 +1530,15 @@
  },
  "GET /delivery-rules/{rule_id}": {
   "auth": true,
-  "body_lines": 12,
-  "generic500_wrapped": true,
+  "body_lines": 9,
+  "error_details": {
+   "404": "发货规则不存在"
+  },
+  "generic500_wrapped": false,
   "handler": "get_delivery_rule",
-  "line": 9417,
+  "line": 9199,
   "raises": [
-   "404",
-   "500"
+   "404"
   ],
   "request_model": "",
   "response_keys": [],
@@ -1363,6 +1547,7 @@
  "GET /face-verification/screenshot/{account_id}": {
   "auth": true,
   "body_lines": 129,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_account_face_verification_screenshot",
   "line": 6080,
@@ -1378,6 +1563,7 @@
  "GET /health": {
   "auth": false,
   "body_lines": 46,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "health_check",
   "line": 1240,
@@ -1401,14 +1587,17 @@
  },
  "GET /item-reply/{cookie_id}/{item_id}": {
   "auth": true,
-  "body_lines": 25,
-  "generic500_wrapped": true,
+  "body_lines": 19,
+  "error_details": {
+   "403": "无权限访问该Cookie",
+   "404": "商品回复不存在"
+  },
+  "generic500_wrapped": false,
   "handler": "get_item_reply",
-  "line": 11611,
+  "line": 11319,
   "raises": [
    "403",
-   "404",
-   "500"
+   "404"
   ],
   "request_model": "",
   "response_keys": [],
@@ -1416,13 +1605,12 @@
  },
  "GET /itemReplays": {
   "auth": true,
-  "body_lines": 16,
-  "generic500_wrapped": true,
+  "body_lines": 12,
+  "error_details": {},
+  "generic500_wrapped": false,
   "handler": "get_all_items",
-  "line": 11490,
-  "raises": [
-   "500"
-  ],
+  "line": 11220,
+  "raises": [],
   "request_model": "",
   "response_keys": [
    "items"
@@ -1431,13 +1619,15 @@
  },
  "GET /itemReplays/cookie/{cookie_id}": {
   "auth": true,
-  "body_lines": 17,
-  "generic500_wrapped": true,
+  "body_lines": 11,
+  "error_details": {
+   "403": "无权限访问该Cookie"
+  },
+  "generic500_wrapped": false,
   "handler": "get_items_by_cookie",
-  "line": 11508,
+  "line": 11234,
   "raises": [
-   "403",
-   "500"
+   "403"
   ],
   "request_model": "",
   "response_keys": [
@@ -1447,13 +1637,12 @@
  },
  "GET /items": {
   "auth": true,
-  "body_lines": 16,
-  "generic500_wrapped": true,
+  "body_lines": 12,
+  "error_details": {},
+  "generic500_wrapped": false,
   "handler": "get_all_items",
-  "line": 9582,
-  "raises": [
-   "500"
-  ],
+  "line": 9340,
+  "raises": [],
   "request_model": "",
   "response_keys": [
    "items"
@@ -1462,13 +1651,15 @@
  },
  "GET /items/cookie/{cookie_id}": {
   "auth": true,
-  "body_lines": 17,
-  "generic500_wrapped": true,
+  "body_lines": 11,
+  "error_details": {
+   "403": "无权限访问该Cookie"
+  },
+  "generic500_wrapped": false,
   "handler": "get_items_by_cookie",
-  "line": 10422,
+  "line": 10176,
   "raises": [
-   "403",
-   "500"
+   "403"
   ],
   "request_model": "",
   "response_keys": [
@@ -1479,9 +1670,13 @@
  "GET /items/{cid}": {
   "auth": true,
   "body_lines": 38,
+  "error_details": {
+   "403": "无权限访问该Cookie",
+   "500": "CookieManager 未就绪"
+  },
   "generic500_wrapped": false,
   "handler": "get_items_list",
-  "line": 8613,
+  "line": 8420,
   "raises": [
    "403",
    "500"
@@ -1499,14 +1694,17 @@
  },
  "GET /items/{cookie_id}/{item_id}": {
   "auth": true,
-  "body_lines": 19,
-  "generic500_wrapped": true,
+  "body_lines": 13,
+  "error_details": {
+   "403": "无权限访问该Cookie",
+   "404": "商品不存在"
+  },
+  "generic500_wrapped": false,
   "handler": "get_item_detail",
-  "line": 10442,
+  "line": 10190,
   "raises": [
    "403",
-   "404",
-   "500"
+   "404"
   ],
   "request_model": "",
   "response_keys": [
@@ -1517,9 +1715,13 @@
  "GET /keywords-export/{cid}": {
   "auth": true,
   "body_lines": 84,
+  "error_details": {
+   "403": "无权限访问该Cookie",
+   "500": "CookieManager 未就绪"
+  },
   "generic500_wrapped": false,
   "handler": "export_keywords",
-  "line": 8654,
+  "line": 8461,
   "raises": [
    "403",
    "500"
@@ -1536,9 +1738,13 @@
  "GET /keywords-with-item-id/{cid}": {
   "auth": true,
   "body_lines": 29,
+  "error_details": {
+   "403": "无权限访问该Cookie",
+   "500": "CookieManager 未就绪"
+  },
   "generic500_wrapped": false,
   "handler": "get_keywords_with_item_id",
-  "line": 8474,
+  "line": 8281,
   "raises": [
    "403",
    "500"
@@ -1557,9 +1763,13 @@
  "GET /keywords/{cid}": {
   "auth": true,
   "body_lines": 26,
+  "error_details": {
+   "403": "无权限访问该Cookie",
+   "500": "CookieManager 未就绪"
+  },
   "generic500_wrapped": false,
   "handler": "get_keywords",
-  "line": 8445,
+  "line": 8252,
   "raises": [
    "403",
    "500"
@@ -1576,9 +1786,10 @@
  "GET /login-captcha-settings": {
   "auth": true,
   "body_lines": 17,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_login_captcha_settings",
-  "line": 7870,
+  "line": 7765,
   "raises": [
    "500"
   ],
@@ -1591,9 +1802,10 @@
  "GET /login-info-status": {
   "auth": false,
   "body_lines": 18,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_login_info_status",
-  "line": 7818,
+  "line": 7713,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1604,6 +1816,7 @@
  "GET /login.html": {
   "auth": false,
   "body_lines": 7,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "login_page",
   "line": 1361,
@@ -1615,9 +1828,10 @@
  "GET /logs": {
   "auth": true,
   "body_lines": 13,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_logs",
-  "line": 10764,
+  "line": 10500,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1630,9 +1844,10 @@
  "GET /logs/stats": {
   "auth": true,
   "body_lines": 10,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_log_stats",
-  "line": 10932,
+  "line": 10668,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1645,6 +1860,7 @@
  "GET /manual-cookie-import/check/{session_id}": {
   "auth": true,
   "body_lines": 58,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "check_manual_cookie_import_status",
   "line": 5761,
@@ -1665,26 +1881,27 @@
  },
  "GET /message-notifications": {
   "auth": true,
-  "body_lines": 14,
-  "generic500_wrapped": true,
+  "body_lines": 10,
+  "error_details": {},
+  "generic500_wrapped": false,
   "handler": "get_all_message_notifications",
-  "line": 7286,
-  "raises": [
-   "500"
-  ],
+  "line": 7245,
+  "raises": [],
   "request_model": "",
   "response_keys": [],
   "response_model": ""
  },
  "GET /message-notifications/{cid}": {
   "auth": true,
-  "body_lines": 16,
-  "generic500_wrapped": true,
+  "body_lines": 10,
+  "error_details": {
+   "403": "无权限访问该Cookie"
+  },
+  "generic500_wrapped": false,
   "handler": "get_account_notifications",
-  "line": 7303,
+  "line": 7258,
   "raises": [
-   "403",
-   "500"
+   "403"
   ],
   "request_model": "",
   "response_keys": [],
@@ -1692,26 +1909,27 @@
  },
  "GET /notification-channels": {
   "auth": true,
-  "body_lines": 8,
-  "generic500_wrapped": true,
+  "body_lines": 5,
+  "error_details": {},
+  "generic500_wrapped": false,
   "handler": "get_notification_channels",
-  "line": 7200,
-  "raises": [
-   "500"
-  ],
+  "line": 7172,
+  "raises": [],
   "request_model": "",
   "response_keys": [],
   "response_model": ""
  },
  "GET /notification-channels/{channel_id}": {
   "auth": true,
-  "body_lines": 13,
-  "generic500_wrapped": true,
+  "body_lines": 8,
+  "error_details": {
+   "404": "通知渠道不存在"
+  },
+  "generic500_wrapped": false,
   "handler": "get_notification_channel",
-  "line": 7228,
+  "line": 7197,
   "raises": [
-   "404",
-   "500"
+   "404"
   ],
   "request_model": "",
   "response_keys": [],
@@ -1719,13 +1937,12 @@
  },
  "GET /notification-templates": {
   "auth": true,
-  "body_lines": 8,
-  "generic500_wrapped": true,
+  "body_lines": 5,
+  "error_details": {},
+  "generic500_wrapped": false,
   "handler": "get_notification_templates",
-  "line": 7390,
-  "raises": [
-   "500"
-  ],
+  "line": 7323,
+  "raises": [],
   "request_model": "",
   "response_keys": [
    "templates"
@@ -1734,13 +1951,15 @@
  },
  "GET /notification-templates/{template_type}": {
   "auth": true,
-  "body_lines": 22,
-  "generic500_wrapped": true,
+  "body_lines": 17,
+  "error_details": {
+   "400": "无效的模板类型"
+  },
+  "generic500_wrapped": false,
   "handler": "get_notification_template",
-  "line": 7660,
+  "line": 7584,
   "raises": [
-   "400",
-   "500"
+   "400"
   ],
   "request_model": "",
   "response_keys": [
@@ -1752,14 +1971,17 @@
  },
  "GET /notification-templates/{template_type}/default": {
   "auth": true,
-  "body_lines": 16,
-  "generic500_wrapped": true,
+  "body_lines": 11,
+  "error_details": {
+   "400": "无效的模板类型",
+   "404": "模板不存在"
+  },
+  "generic500_wrapped": false,
   "handler": "get_default_notification_template",
-  "line": 7740,
+  "line": 7649,
   "raises": [
    "400",
-   "404",
-   "500"
+   "404"
   ],
   "request_model": "",
   "response_keys": [
@@ -1771,6 +1993,7 @@
  "GET /password-login/check/{session_id}": {
   "auth": true,
   "body_lines": 85,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "check_password_login_status",
   "line": 5939,
@@ -1793,9 +2016,10 @@
  "GET /product-materials": {
   "auth": true,
   "body_lines": 10,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "list_product_materials",
-  "line": 10081,
+  "line": 9835,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1806,9 +2030,12 @@
  "GET /product-materials/{material_id}": {
   "auth": true,
   "body_lines": 8,
+  "error_details": {
+   "404": "商品素材不存在"
+  },
   "generic500_wrapped": false,
   "handler": "get_product_material",
-  "line": 10111,
+  "line": 9865,
   "raises": [
    "404"
   ],
@@ -1822,9 +2049,10 @@
  "GET /publish-logs": {
   "auth": true,
   "body_lines": 21,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "list_publish_logs",
-  "line": 10162,
+  "line": 9916,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1835,6 +2063,7 @@
  "GET /qr-login-lite/check/{session_id}": {
   "auth": true,
   "body_lines": 32,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "check_qr_code_status_lite",
   "line": 6528,
@@ -1850,6 +2079,7 @@
  "GET /qr-login/check/{session_id}": {
   "auth": true,
   "body_lines": 123,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "check_qr_code_status",
   "line": 6281,
@@ -1870,6 +2100,7 @@
  "GET /qr-login/cooldown-status/{cookie_id}": {
   "auth": true,
   "body_lines": 42,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_qr_cookie_refresh_cooldown_status",
   "line": 7020,
@@ -1891,9 +2122,10 @@
  "GET /registration-status": {
   "auth": false,
   "body_lines": 10,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_registration_status",
-  "line": 7805,
+  "line": 7700,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1905,9 +2137,10 @@
  "GET /risk-control-logs": {
   "auth": true,
   "body_lines": 63,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_risk_control_logs",
-  "line": 10780,
+  "line": 10516,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1923,9 +2156,10 @@
  "GET /scheduled-tasks": {
   "auth": true,
   "body_lines": 8,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "list_scheduled_tasks",
-  "line": 14845,
+  "line": 14539,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -1937,39 +2171,39 @@
  },
  "GET /system-settings": {
   "auth": true,
-  "body_lines": 11,
-  "generic500_wrapped": true,
+  "body_lines": 8,
+  "error_details": {},
+  "generic500_wrapped": false,
   "handler": "get_system_settings",
-  "line": 7761,
-  "raises": [
-   "500"
-  ],
+  "line": 7665,
+  "raises": [],
   "request_model": "",
   "response_keys": [],
   "response_model": ""
  },
  "GET /user-settings": {
   "auth": true,
-  "body_lines": 9,
-  "generic500_wrapped": true,
+  "body_lines": 6,
+  "error_details": {},
+  "generic500_wrapped": false,
   "handler": "get_user_settings",
-  "line": 11073,
-  "raises": [
-   "500"
-  ],
+  "line": 10809,
+  "raises": [],
   "request_model": "",
   "response_keys": [],
   "response_model": ""
  },
  "GET /user-settings/{key}": {
   "auth": true,
-  "body_lines": 12,
-  "generic500_wrapped": true,
+  "body_lines": 9,
+  "error_details": {
+   "404": "设置不存在"
+  },
+  "generic500_wrapped": false,
   "handler": "get_user_setting",
-  "line": 11106,
+  "line": 10839,
   "raises": [
-   "404",
-   "500"
+   "404"
   ],
   "request_model": "",
   "response_keys": [],
@@ -1978,6 +2212,7 @@
  "GET /verify": {
   "auth": false,
   "body_lines": 9,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "verify",
   "line": 1665,
@@ -1994,6 +2229,10 @@
  "PATCH /api/blacklist/personal/{record_id}/toggle": {
   "auth": true,
   "body_lines": 15,
+  "error_details": {
+   "404": "黑名单记录不存在",
+   "500": "更新个人黑名单状态失败"
+  },
   "generic500_wrapped": false,
   "handler": "toggle_personal_blacklist",
   "line": 2375,
@@ -2011,6 +2250,10 @@
  "PATCH /api/message-filters/{rule_id}/toggle": {
   "auth": true,
   "body_lines": 15,
+  "error_details": {
+   "404": "消息过滤规则不存在",
+   "500": "更新消息过滤规则状态失败"
+  },
   "generic500_wrapped": false,
   "handler": "toggle_message_filter",
   "line": 2269,
@@ -2028,9 +2271,10 @@
  "POST /accounts/{cid}/polish-items": {
   "auth": true,
   "body_lines": 66,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "polish_account_items",
-  "line": 14690,
+  "line": 14384,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -2042,9 +2286,13 @@
  "POST /admin/backup/upload": {
   "auth": true,
   "body_lines": 108,
+  "error_details": {
+   "400": "只支持.db格式的数据库文件",
+   "500": "数据库恢复失败，已回滚到原数据库"
+  },
   "generic500_wrapped": false,
   "handler": "upload_database_backup",
-  "line": 11678,
+  "line": 11380,
   "raises": [
    "400",
    "500"
@@ -2061,9 +2309,12 @@
  "POST /ai-config-presets": {
   "auth": true,
   "body_lines": 29,
+  "error_details": {
+   "400": "预设数量已达上限（最多20个）"
+  },
   "generic500_wrapped": false,
   "handler": "save_ai_config_preset",
-  "line": 10664,
+  "line": 10400,
   "raises": [
    "400",
    "500"
@@ -2078,9 +2329,14 @@
  "POST /ai-reply-test/{cookie_id}": {
   "auth": true,
   "body_lines": 43,
+  "error_details": {
+   "400": "该账号未启用AI回复",
+   "404": "账号不存在",
+   "500": "CookieManager 未就绪"
+  },
   "generic500_wrapped": false,
   "handler": "test_ai_reply",
-  "line": 10716,
+  "line": 10452,
   "raises": [
    "400",
    "404",
@@ -2099,9 +2355,12 @@
  "POST /api/auto-comment/batch-rate": {
   "auth": true,
   "body_lines": 212,
+  "error_details": {
+   "400": "请选择账号"
+  },
   "generic500_wrapped": false,
   "handler": "batch_rate_historical_orders",
-  "line": 12831,
+  "line": 12525,
   "raises": [
    "400",
    "500"
@@ -2129,9 +2388,10 @@
  "POST /api/auto-red-flower/run-once": {
   "auth": true,
   "body_lines": 43,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "run_auto_red_flower_once",
-  "line": 13054,
+  "line": 12748,
   "raises": [
    "500"
   ],
@@ -2152,6 +2412,9 @@
  "POST /api/blacklist/personal": {
   "auth": true,
   "body_lines": 30,
+  "error_details": {
+   "500": "新增个人黑名单失败"
+  },
   "generic500_wrapped": false,
   "handler": "create_personal_blacklist",
   "line": 2329,
@@ -2172,6 +2435,9 @@
  "POST /api/blacklist/personal/batch-delete": {
   "auth": true,
   "body_lines": 10,
+  "error_details": {
+   "500": "批量删除个人黑名单失败"
+  },
   "generic500_wrapped": false,
   "handler": "batch_delete_personal_blacklist",
   "line": 2362,
@@ -2190,6 +2456,10 @@
  "POST /api/blacklist/personal/import": {
   "auth": true,
   "body_lines": 22,
+  "error_details": {
+   "400": "仅支持 .xlsx 文件",
+   "500": "导入个人黑名单失败"
+  },
   "generic500_wrapped": false,
   "handler": "import_personal_blacklist",
   "line": 2426,
@@ -2208,9 +2478,12 @@
  "POST /api/chat/avatars": {
   "auth": true,
   "body_lines": 56,
+  "error_details": {
+   "500": "批量查询客服头像失败"
+  },
   "generic500_wrapped": false,
   "handler": "get_chat_avatar_infos",
-  "line": 13355,
+  "line": 13049,
   "raises": [
    "500"
   ],
@@ -2232,9 +2505,13 @@
  "POST /api/chat/blacklist-toggle": {
   "auth": true,
   "body_lines": 57,
+  "error_details": {
+   "400": "缺少买家ID",
+   "500": "客服黑名单操作失败"
+  },
   "generic500_wrapped": false,
   "handler": "toggle_chat_blacklist",
-  "line": 13295,
+  "line": 12989,
   "raises": [
    "400",
    "500"
@@ -2253,9 +2530,13 @@
  "POST /api/chat/connect/{cid}": {
   "auth": true,
   "body_lines": 30,
+  "error_details": {
+   "400": "账号Cookie不存在",
+   "500": "CookieManager 未就绪"
+  },
   "generic500_wrapped": false,
   "handler": "connect_chat_account",
-  "line": 13129,
+  "line": 12823,
   "raises": [
    "400",
    "500"
@@ -2272,9 +2553,12 @@
  "POST /api/chat/disconnect/{cid}": {
   "auth": true,
   "body_lines": 18,
+  "error_details": {
+   "500": "CookieManager 未就绪"
+  },
   "generic500_wrapped": false,
   "handler": "disconnect_chat_account",
-  "line": 13162,
+  "line": 12856,
   "raises": [
    "400",
    "500"
@@ -2291,9 +2575,12 @@
  "POST /api/chat/keywords/{cid}/copy": {
   "auth": true,
   "body_lines": 26,
+  "error_details": {
+   "500": "复制商品关键词失败"
+  },
   "generic500_wrapped": false,
   "handler": "copy_item_keywords",
-  "line": 13676,
+  "line": 13370,
   "raises": [
    "500"
   ],
@@ -2308,9 +2595,12 @@
  "POST /api/chat/keywords/{cid}/item/{item_id}": {
   "auth": true,
   "body_lines": 21,
+  "error_details": {
+   "500": "保存商品关键词失败"
+  },
   "generic500_wrapped": false,
   "handler": "save_item_keywords",
-  "line": 13652,
+  "line": 13346,
   "raises": [
    "500"
   ],
@@ -2324,9 +2614,13 @@
  "POST /api/chat/send": {
   "auth": true,
   "body_lines": 79,
+  "error_details": {
+   "400": "账号未启动",
+   "500": "发送消息失败"
+  },
   "generic500_wrapped": false,
   "handler": "chat_send_message",
-  "line": 13492,
+  "line": 13186,
   "raises": [
    "400",
    "500"
@@ -2356,6 +2650,9 @@
  "POST /api/message-filters": {
   "auth": true,
   "body_lines": 16,
+  "error_details": {
+   "500": "新增消息过滤规则失败"
+  },
   "generic500_wrapped": false,
   "handler": "create_message_filter",
   "line": 2229,
@@ -2374,9 +2671,12 @@
  "POST /api/orders/history-sync": {
   "auth": true,
   "body_lines": 77,
+  "error_details": {
+   "400": "开始日期和结束日期不能为空"
+  },
   "generic500_wrapped": false,
   "handler": "start_order_history_sync",
-  "line": 12333,
+  "line": 12027,
   "raises": [
    "400",
    "500"
@@ -2419,9 +2719,13 @@
  "POST /api/orders/history-sync/{job_id}/cancel": {
   "auth": true,
   "body_lines": 22,
+  "error_details": {
+   "403": "无权取消该历史订单同步任务",
+   "404": "历史订单同步任务不存在或已过期"
+  },
   "generic500_wrapped": false,
   "handler": "cancel_order_history_sync",
-  "line": 12427,
+  "line": 12121,
   "raises": [
    "403",
    "404"
@@ -2436,9 +2740,12 @@
  "POST /api/orders/recover": {
   "auth": true,
   "body_lines": 75,
+  "error_details": {
+   "400": "订单ID格式不正确"
+  },
   "generic500_wrapped": false,
   "handler": "recover_order_by_id",
-  "line": 12452,
+  "line": 12146,
   "raises": [
    "400",
    "500"
@@ -2463,9 +2770,10 @@
  "POST /api/orders/{order_id}/confirm-retry": {
   "auth": true,
   "body_lines": 51,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "retry_order_platform_confirm",
-  "line": 13761,
+  "line": 13455,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -2479,9 +2787,10 @@
  "POST /api/orders/{order_id}/deliver": {
   "auth": true,
   "body_lines": 627,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "manual_deliver_order",
-  "line": 13815,
+  "line": 13509,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -2514,9 +2823,10 @@
  "POST /api/orders/{order_id}/refresh": {
   "auth": true,
   "body_lines": 114,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "refresh_order_status",
-  "line": 14479,
+  "line": 14173,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -2530,9 +2840,12 @@
  "POST /api/update/restart": {
   "auth": true,
   "body_lines": 54,
+  "error_details": {
+   "403": "只有管理员可以重启应用"
+  },
   "generic500_wrapped": false,
   "handler": "restart_application",
-  "line": 14631,
+  "line": 14325,
   "raises": [
    "403"
   ],
@@ -2546,9 +2859,12 @@
  "POST /backup/import": {
   "auth": true,
   "body_lines": 34,
+  "error_details": {
+   "400": "只支持JSON格式的备份文件"
+  },
   "generic500_wrapped": false,
   "handler": "import_backup",
-  "line": 9526,
+  "line": 9287,
   "raises": [
    "400",
    "500"
@@ -2562,9 +2878,12 @@
  "POST /cards": {
   "auth": true,
   "body_lines": 63,
+  "error_details": {
+   "400": "多规格卡券必须提供规格名称和规格值"
+  },
   "generic500_wrapped": false,
   "handler": "create_card",
-  "line": 9083,
+  "line": 8887,
   "raises": [
    "400",
    "500"
@@ -2579,6 +2898,7 @@
  "POST /change-admin-password": {
   "auth": true,
   "body_lines": 20,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "change_admin_password",
   "line": 1937,
@@ -2593,6 +2913,11 @@
  "POST /cookie/{cid}/account-info": {
   "auth": true,
   "body_lines": 42,
+  "error_details": {
+   "400": "更新账号信息失败",
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
   "generic500_wrapped": false,
   "handler": "update_cookie_account_info",
   "line": 4144,
@@ -2611,6 +2936,11 @@
  "POST /cookie/{cid}/proxy": {
   "auth": true,
   "body_lines": 53,
+  "error_details": {
+   "400": "更新代理配置失败",
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
   "generic500_wrapped": false,
   "handler": "update_cookie_proxy_config",
   "line": 4425,
@@ -2629,6 +2959,10 @@
  "POST /cookies": {
   "auth": true,
   "body_lines": 31,
+  "error_details": {
+   "400": "该Cookie ID已被其他用户使用",
+   "500": "CookieManager 未就绪"
+  },
   "generic500_wrapped": false,
   "handler": "add_cookie",
   "line": 4064,
@@ -2644,10 +2978,14 @@
  },
  "POST /cookies/{cid}/comment-templates": {
   "auth": true,
-  "body_lines": 31,
-  "generic500_wrapped": true,
+  "body_lines": 25,
+  "error_details": {
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
+  "generic500_wrapped": false,
   "handler": "add_comment_template",
-  "line": 8194,
+  "line": 8049,
   "raises": [
    "403",
    "500"
@@ -2663,6 +3001,9 @@
  "POST /cookies/{cid}/session-keepalive": {
   "auth": true,
   "body_lines": 84,
+  "error_details": {
+   "400": "账号Cookie不存在，暂无法执行轻量保活"
+  },
   "generic500_wrapped": false,
   "handler": "trigger_session_keepalive",
   "line": 4294,
@@ -2681,13 +3022,15 @@
  },
  "POST /default-replies/{cid}/clear-records": {
   "auth": true,
-  "body_lines": 17,
-  "generic500_wrapped": true,
+  "body_lines": 11,
+  "error_details": {
+   "403": "无权限操作该Cookie"
+  },
+  "generic500_wrapped": false,
   "handler": "clear_default_reply_records",
-  "line": 7178,
+  "line": 7156,
   "raises": [
-   "403",
-   "500"
+   "403"
   ],
   "request_model": "",
   "response_keys": [
@@ -2697,13 +3040,15 @@
  },
  "POST /delivery-rules": {
   "auth": true,
-  "body_lines": 25,
-  "generic500_wrapped": true,
+  "body_lines": 20,
+  "error_details": {
+   "404": "卡券不存在"
+  },
+  "generic500_wrapped": false,
   "handler": "create_delivery_rule",
-  "line": 9389,
+  "line": 9176,
   "raises": [
-   "404",
-   "500"
+   "404"
   ],
   "request_model": "",
   "response_keys": [
@@ -2715,6 +3060,7 @@
  "POST /generate-captcha": {
   "auth": false,
   "body_lines": 39,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "generate_captcha",
   "line": 1961,
@@ -2726,9 +3072,10 @@
  "POST /item-publish": {
   "auth": true,
   "body_lines": 43,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "publish_item",
-  "line": 10376,
+  "line": 10130,
   "raises": [
    "400"
   ],
@@ -2742,9 +3089,10 @@
  "POST /items/get-all-from-account": {
   "auth": true,
   "body_lines": 44,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_all_items_from_account",
-  "line": 10960,
+  "line": 10696,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -2758,9 +3106,10 @@
  "POST /items/get-by-page": {
   "auth": true,
   "body_lines": 61,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "get_items_by_page",
-  "line": 11007,
+  "line": 10743,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -2775,9 +3124,10 @@
  "POST /items/search": {
   "auth": true,
   "body_lines": 47,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "search_items",
-  "line": 10228,
+  "line": 9982,
   "raises": [
    "500"
   ],
@@ -2797,9 +3147,10 @@
  "POST /items/search_multiple": {
   "auth": true,
   "body_lines": 46,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "search_multiple_pages",
-  "line": 10327,
+  "line": 10081,
   "raises": [
    "500"
   ],
@@ -2819,9 +3170,14 @@
  "POST /keywords-import/{cid}": {
   "auth": true,
   "body_lines": 88,
+  "error_details": {
+   "400": "请上传Excel文件(.xlsx或.xls)",
+   "403": "无权限访问该Cookie",
+   "500": "CookieManager 未就绪"
+  },
   "generic500_wrapped": false,
   "handler": "import_keywords",
-  "line": 8741,
+  "line": 8548,
   "raises": [
    "400",
    "403",
@@ -2839,9 +3195,14 @@
  "POST /keywords-with-item-id/{cid}": {
   "auth": true,
   "body_lines": 82,
+  "error_details": {
+   "400": "关键词不能为空",
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
   "generic500_wrapped": false,
   "handler": "update_keywords_with_item_id",
-  "line": 8528,
+  "line": 8335,
   "raises": [
    "400",
    "403",
@@ -2857,9 +3218,13 @@
  "POST /keywords/{cid}": {
   "auth": true,
   "body_lines": 19,
+  "error_details": {
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
   "generic500_wrapped": false,
   "handler": "update_keywords",
-  "line": 8506,
+  "line": 8313,
   "raises": [
    "403",
    "500"
@@ -2874,9 +3239,14 @@
  "POST /keywords/{cid}/image": {
   "auth": true,
   "body_lines": 77,
+  "error_details": {
+   "400": "关键词不能为空",
+   "404": "账号不存在或无权限",
+   "500": "CookieManager 未就绪"
+  },
   "generic500_wrapped": false,
   "handler": "add_image_keyword",
-  "line": 8832,
+  "line": 8639,
   "raises": [
    "400",
    "404",
@@ -2894,9 +3264,14 @@
  "POST /keywords/{cid}/image-batch": {
   "auth": true,
   "body_lines": 77,
+  "error_details": {
+   "400": "图片URL不能为空",
+   "404": "账号不存在或无权限",
+   "500": "CookieManager 未就绪"
+  },
   "generic500_wrapped": false,
   "handler": "add_image_keyword_batch",
-  "line": 8912,
+  "line": 8719,
   "raises": [
    "400",
    "404",
@@ -2915,6 +3290,7 @@
  "POST /login": {
   "auth": false,
   "body_lines": 229,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "login",
   "line": 1432,
@@ -2931,6 +3307,7 @@
  "POST /logout": {
   "auth": false,
   "body_lines": 4,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "logout",
   "line": 1678,
@@ -2944,9 +3321,10 @@
  "POST /logs/clear": {
   "auth": true,
   "body_lines": 10,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "clear_logs",
-  "line": 10945,
+  "line": 10681,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -2958,6 +3336,7 @@
  "POST /manual-cookie-import": {
   "auth": true,
   "body_lines": 56,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "manual_cookie_import",
   "line": 5702,
@@ -2983,15 +3362,19 @@
  },
  "POST /message-notifications/{cid}": {
   "auth": true,
-  "body_lines": 25,
-  "generic500_wrapped": true,
+  "body_lines": 19,
+  "error_details": {
+   "400": "设置失败",
+   "403": "无权限操作该Cookie",
+   "404": "通知渠道不存在"
+  },
+  "generic500_wrapped": false,
   "handler": "set_message_notification",
-  "line": 7322,
+  "line": 7271,
   "raises": [
    "400",
    "403",
-   "404",
-   "500"
+   "404"
   ],
   "request_model": "",
   "response_keys": [
@@ -3002,9 +3385,10 @@
  "POST /notification-channels": {
   "auth": true,
   "body_lines": 14,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "create_notification_channel",
-  "line": 7211,
+  "line": 7180,
   "raises": [
    "400"
   ],
@@ -3017,13 +3401,15 @@
  },
  "POST /notification-templates/test": {
   "auth": true,
-  "body_lines": 251,
-  "generic500_wrapped": true,
+  "body_lines": 245,
+  "error_details": {
+   "400": "无效的模板类型"
+  },
+  "generic500_wrapped": false,
   "handler": "test_notification_template",
-  "line": 7406,
+  "line": 7336,
   "raises": [
-   "400",
-   "500"
+   "400"
   ],
   "request_model": "",
   "response_keys": [
@@ -3066,13 +3452,15 @@
  },
  "POST /notification-templates/{template_type}/reset": {
   "auth": true,
-  "body_lines": 18,
-  "generic500_wrapped": true,
+  "body_lines": 13,
+  "error_details": {
+   "400": "无效的模板类型"
+  },
+  "generic500_wrapped": false,
   "handler": "reset_notification_template",
-  "line": 7719,
+  "line": 7633,
   "raises": [
-   "400",
-   "500"
+   "400"
   ],
   "request_model": "",
   "response_keys": [
@@ -3084,6 +3472,7 @@
  "POST /password-login": {
   "auth": true,
   "body_lines": 114,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "password_login",
   "line": 5822,
@@ -3115,6 +3504,7 @@
  "POST /password-login/cancel/{session_id}": {
   "auth": true,
   "body_lines": 48,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "cancel_password_login",
   "line": 6027,
@@ -3130,9 +3520,12 @@
  "POST /product-materials": {
   "auth": true,
   "body_lines": 14,
+  "error_details": {
+   "500": "保存商品素材失败"
+  },
   "generic500_wrapped": false,
   "handler": "create_product_material",
-  "line": 10094,
+  "line": 9848,
   "raises": [
    "500"
   ],
@@ -3147,9 +3540,10 @@
  "POST /product-publish": {
   "auth": true,
   "body_lines": 33,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "publish_product_json",
-  "line": 10188,
+  "line": 9942,
   "raises": [],
   "request_model": "ProductSinglePublishRequest",
   "response_keys": [
@@ -3171,6 +3565,7 @@
  "POST /qr-login-lite/generate": {
   "auth": true,
   "body_lines": 42,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "generate_qr_code_lite",
   "line": 6483,
@@ -3194,6 +3589,7 @@
  "POST /qr-login/generate": {
   "auth": true,
   "body_lines": 17,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "generate_qr_code",
   "line": 6261,
@@ -3208,6 +3604,7 @@
  "POST /qr-login/refresh-cookies": {
   "auth": true,
   "body_lines": 123,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "refresh_cookies_from_qr_login",
   "line": 6852,
@@ -3224,6 +3621,7 @@
  "POST /qr-login/reset-cooldown/{cookie_id}": {
   "auth": true,
   "body_lines": 39,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "reset_qr_cookie_refresh_cooldown",
   "line": 6978,
@@ -3240,9 +3638,10 @@
  "POST /scheduled-tasks": {
   "auth": true,
   "body_lines": 57,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "create_scheduled_task",
-  "line": 14785,
+  "line": 14479,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -3256,6 +3655,7 @@
  "POST /send-message": {
   "auth": false,
   "body_lines": 128,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "send_message_api",
   "line": 2065,
@@ -3271,10 +3671,13 @@
  },
  "POST /system/reload-cache": {
   "auth": true,
-  "body_lines": 14,
-  "generic500_wrapped": true,
+  "body_lines": 11,
+  "error_details": {
+   "500": "CookieManager 未初始化"
+  },
+  "generic500_wrapped": false,
   "handler": "reload_cache",
-  "line": 9563,
+  "line": 9324,
   "raises": [
    "500"
   ],
@@ -3288,9 +3691,12 @@
  "POST /upload-image": {
   "auth": true,
   "body_lines": 35,
+  "error_details": {
+   "400": "请上传图片文件"
+  },
   "generic500_wrapped": false,
   "handler": "upload_image",
-  "line": 8992,
+  "line": 8799,
   "raises": [
    "400",
    "500"
@@ -3305,6 +3711,7 @@
  "POST /verify-captcha": {
   "auth": false,
   "body_lines": 21,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "verify_captcha",
   "line": 2004,
@@ -3316,9 +3723,13 @@
  "PUT /admin/users/{user_id}/admin-status": {
   "auth": true,
   "body_lines": 36,
+  "error_details": {
+   "400": "不能修改自己的管理员状态",
+   "404": "用户不存在"
+  },
   "generic500_wrapped": false,
   "handler": "update_user_admin_status",
-  "line": 11184,
+  "line": 10914,
   "raises": [
    "400",
    "404",
@@ -3336,9 +3747,14 @@
  "PUT /ai-reply-settings/{cookie_id}": {
   "auth": true,
   "body_lines": 35,
+  "error_details": {
+   "400": "更新失败",
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
   "generic500_wrapped": false,
   "handler": "update_ai_reply_settings",
-  "line": 10595,
+  "line": 10331,
   "raises": [
    "400",
    "403",
@@ -3353,6 +3769,10 @@
  "PUT /api/message-filters/{rule_id}": {
   "auth": true,
   "body_lines": 18,
+  "error_details": {
+   "404": "消息过滤规则不存在",
+   "500": "更新消息过滤规则失败"
+  },
   "generic500_wrapped": false,
   "handler": "update_message_filter",
   "line": 2248,
@@ -3371,14 +3791,17 @@
  },
  "PUT /cards/{card_id}": {
   "auth": true,
-  "body_lines": 45,
-  "generic500_wrapped": true,
+  "body_lines": 40,
+  "error_details": {
+   "400": "多规格卡券必须提供规格名称和规格值",
+   "404": "卡券不存在"
+  },
+  "generic500_wrapped": false,
   "handler": "update_card",
-  "line": 9164,
+  "line": 8965,
   "raises": [
    "400",
-   "404",
-   "500"
+   "404"
   ],
   "request_model": "",
   "response_keys": [
@@ -3389,9 +3812,13 @@
  "PUT /cards/{card_id}/image": {
   "auth": true,
   "body_lines": 73,
+  "error_details": {
+   "400": "请上传图片文件",
+   "404": "卡券不存在"
+  },
   "generic500_wrapped": false,
   "handler": "update_card_with_image",
-  "line": 9212,
+  "line": 9008,
   "raises": [
    "400",
    "404",
@@ -3407,6 +3834,11 @@
  "PUT /cookies/{cid}": {
   "auth": true,
   "body_lines": 35,
+  "error_details": {
+   "400": "更新Cookie失败",
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
   "generic500_wrapped": false,
   "handler": "update_cookie",
   "line": 4098,
@@ -3423,10 +3855,14 @@
  },
  "PUT /cookies/{cid}/auto-comment": {
   "auth": true,
-  "body_lines": 27,
-  "generic500_wrapped": true,
+  "body_lines": 21,
+  "error_details": {
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
+  "generic500_wrapped": false,
   "handler": "update_auto_comment",
-  "line": 8113,
+  "line": 7986,
   "raises": [
    "403",
    "500"
@@ -3441,10 +3877,14 @@
  },
  "PUT /cookies/{cid}/auto-confirm": {
   "auth": true,
-  "body_lines": 31,
-  "generic500_wrapped": true,
+  "body_lines": 25,
+  "error_details": {
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
+  "generic500_wrapped": false,
   "handler": "update_auto_confirm",
-  "line": 8001,
+  "line": 7896,
   "raises": [
    "403",
    "500"
@@ -3459,10 +3899,14 @@
  },
  "PUT /cookies/{cid}/auto-red-flower": {
   "auth": true,
-  "body_lines": 23,
-  "generic500_wrapped": true,
+  "body_lines": 18,
+  "error_details": {
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
+  "generic500_wrapped": false,
   "handler": "update_auto_red_flower",
-  "line": 8063,
+  "line": 7946,
   "raises": [
    "403",
    "500"
@@ -3477,10 +3921,14 @@
  },
  "PUT /cookies/{cid}/comment-templates/{template_id}": {
   "auth": true,
-  "body_lines": 30,
-  "generic500_wrapped": true,
+  "body_lines": 24,
+  "error_details": {
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
+  "generic500_wrapped": false,
   "handler": "update_comment_template",
-  "line": 8228,
+  "line": 8077,
   "raises": [
    "403",
    "500"
@@ -3494,10 +3942,14 @@
  },
  "PUT /cookies/{cid}/comment-templates/{template_id}/activate": {
   "auth": true,
-  "body_lines": 25,
-  "generic500_wrapped": true,
+  "body_lines": 19,
+  "error_details": {
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
+  "generic500_wrapped": false,
   "handler": "activate_comment_template",
-  "line": 8289,
+  "line": 8126,
   "raises": [
    "403",
    "500"
@@ -3511,10 +3963,15 @@
  },
  "PUT /cookies/{cid}/pause-duration": {
   "auth": true,
-  "body_lines": 31,
-  "generic500_wrapped": true,
+  "body_lines": 25,
+  "error_details": {
+   "400": "暂停时间必须在0-60分钟之间（0表示不暂停）",
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
+  "generic500_wrapped": false,
   "handler": "update_cookie_pause_duration",
-  "line": 8376,
+  "line": 8195,
   "raises": [
    "400",
    "403",
@@ -3529,10 +3986,14 @@
  },
  "PUT /cookies/{cid}/remark": {
   "auth": true,
-  "body_lines": 27,
-  "generic500_wrapped": true,
+  "body_lines": 21,
+  "error_details": {
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
+  "generic500_wrapped": false,
   "handler": "update_cookie_remark",
-  "line": 8317,
+  "line": 8148,
   "raises": [
    "403",
    "500"
@@ -3547,6 +4008,10 @@
  "PUT /cookies/{cid}/status": {
   "auth": true,
   "body_lines": 25,
+  "error_details": {
+   "403": "无权限操作该Cookie",
+   "500": "CookieManager 未就绪"
+  },
   "generic500_wrapped": false,
   "handler": "update_cookie_status",
   "line": 7065,
@@ -3565,13 +4030,15 @@
  },
  "PUT /default-replies/{cid}": {
   "auth": true,
-  "body_lines": 17,
-  "generic500_wrapped": true,
+  "body_lines": 11,
+  "error_details": {
+   "403": "无权限操作该Cookie"
+  },
+  "generic500_wrapped": false,
   "handler": "update_default_reply",
-  "line": 7118,
+  "line": 7112,
   "raises": [
-   "403",
-   "500"
+   "403"
   ],
   "request_model": "",
   "response_keys": [
@@ -3583,13 +4050,15 @@
  },
  "PUT /delivery-rules/{rule_id}": {
   "auth": true,
-  "body_lines": 29,
-  "generic500_wrapped": true,
+  "body_lines": 24,
+  "error_details": {
+   "404": "发货规则不存在"
+  },
+  "generic500_wrapped": false,
   "handler": "update_delivery_rule",
-  "line": 9432,
+  "line": 9211,
   "raises": [
-   "404",
-   "500"
+   "404"
   ],
   "request_model": "",
   "response_keys": [
@@ -3599,14 +4068,17 @@
  },
  "PUT /item-reply/{cookie_id}/{item_id}": {
   "auth": true,
-  "body_lines": 30,
-  "generic500_wrapped": true,
+  "body_lines": 24,
+  "error_details": {
+   "400": "回复内容不能为空",
+   "403": "无权限访问该Cookie"
+  },
+  "generic500_wrapped": false,
   "handler": "update_item_reply",
-  "line": 11527,
+  "line": 11247,
   "raises": [
    "400",
-   "403",
-   "500"
+   "403"
   ],
   "request_model": "",
   "response_keys": [
@@ -3616,14 +4088,17 @@
  },
  "PUT /items/{cookie_id}/{item_id}": {
   "auth": true,
-  "body_lines": 25,
-  "generic500_wrapped": true,
+  "body_lines": 19,
+  "error_details": {
+   "400": "更新失败",
+   "403": "无权限操作该Cookie"
+  },
+  "generic500_wrapped": false,
   "handler": "update_item_detail",
-  "line": 10468,
+  "line": 10210,
   "raises": [
    "400",
-   "403",
-   "500"
+   "403"
   ],
   "request_model": "",
   "response_keys": [
@@ -3633,13 +4108,15 @@
  },
  "PUT /items/{cookie_id}/{item_id}/multi-quantity-delivery": {
   "auth": true,
-  "body_lines": 16,
-  "generic500_wrapped": true,
+  "body_lines": 12,
+  "error_details": {
+   "404": "商品不存在"
+  },
+  "generic500_wrapped": false,
   "handler": "update_item_multi_quantity_delivery",
-  "line": 11994,
+  "line": 11692,
   "raises": [
-   "404",
-   "500"
+   "404"
   ],
   "request_model": "",
   "response_keys": [
@@ -3649,13 +4126,15 @@
  },
  "PUT /items/{cookie_id}/{item_id}/multi-spec": {
   "auth": true,
-  "body_lines": 16,
-  "generic500_wrapped": true,
+  "body_lines": 12,
+  "error_details": {
+   "404": "商品不存在"
+  },
+  "generic500_wrapped": false,
   "handler": "update_item_multi_spec",
-  "line": 11974,
+  "line": 11676,
   "raises": [
-   "404",
-   "500"
+   "404"
   ],
   "request_model": "",
   "response_keys": [
@@ -3666,9 +4145,12 @@
  "PUT /login-captcha-settings": {
   "auth": true,
   "body_lines": 24,
+  "error_details": {
+   "500": "更新登录验证码设置失败"
+  },
   "generic500_wrapped": false,
   "handler": "update_login_captcha_settings",
-  "line": 7890,
+  "line": 7785,
   "raises": [
    "500"
   ],
@@ -3683,9 +4165,12 @@
  "PUT /login-info-settings": {
   "auth": true,
   "body_lines": 24,
+  "error_details": {
+   "500": "更新登录信息显示设置失败"
+  },
   "generic500_wrapped": false,
   "handler": "update_login_info_settings",
-  "line": 7843,
+  "line": 7738,
   "raises": [
    "500"
   ],
@@ -3700,9 +4185,12 @@
  "PUT /notification-channels/{channel_id}": {
   "auth": true,
   "body_lines": 20,
+  "error_details": {
+   "404": "通知渠道不存在"
+  },
   "generic500_wrapped": false,
   "handler": "update_notification_channel",
-  "line": 7244,
+  "line": 7208,
   "raises": [
    "400",
    "404"
@@ -3715,13 +4203,15 @@
  },
  "PUT /notification-templates/{template_type}": {
   "auth": true,
-  "body_lines": 27,
-  "generic500_wrapped": true,
+  "body_lines": 22,
+  "error_details": {
+   "400": "无效的模板类型"
+  },
+  "generic500_wrapped": false,
   "handler": "update_notification_template",
-  "line": 7689,
+  "line": 7608,
   "raises": [
-   "400",
-   "500"
+   "400"
   ],
   "request_model": "",
   "response_keys": [
@@ -3732,9 +4222,14 @@
  "PUT /product-materials/{material_id}": {
   "auth": true,
   "body_lines": 27,
+  "error_details": {
+   "400": "没有可更新的字段",
+   "404": "商品素材不存在",
+   "500": "更新商品素材失败"
+  },
   "generic500_wrapped": false,
   "handler": "update_product_material",
-  "line": 10122,
+  "line": 9876,
   "raises": [
    "400",
    "404",
@@ -3751,9 +4246,10 @@
  "PUT /scheduled-tasks/{task_id}": {
   "auth": true,
   "body_lines": 59,
+  "error_details": {},
   "generic500_wrapped": false,
   "handler": "update_scheduled_task",
-  "line": 14856,
+  "line": 14550,
   "raises": [],
   "request_model": "",
   "response_keys": [
@@ -3765,14 +4261,17 @@
  },
  "PUT /system-settings/{key}": {
   "auth": true,
-  "body_lines": 22,
-  "generic500_wrapped": true,
+  "body_lines": 16,
+  "error_details": {
+   "400": "请使用密码修改接口",
+   "403": "仅管理员可修改夜间风控降频设置"
+  },
+  "generic500_wrapped": false,
   "handler": "update_system_setting",
-  "line": 7778,
+  "line": 7679,
   "raises": [
    "400",
-   "403",
-   "500"
+   "403"
   ],
   "request_model": "",
   "response_keys": [
@@ -3783,9 +4282,12 @@
  "PUT /user-settings/{key}": {
   "auth": true,
   "body_lines": 20,
+  "error_details": {
+   "400": "更新失败"
+  },
   "generic500_wrapped": false,
   "handler": "update_user_setting",
-  "line": 11084,
+  "line": 10817,
   "raises": [
    "400",
    "500"

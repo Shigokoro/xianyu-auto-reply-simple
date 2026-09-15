@@ -99,6 +99,34 @@ def _raises(func):
     return sorted(codes)
 
 
+def _error_details(func):
+    """{状态码: 文案} —— 404/400 的 detail 是**用户可见文本**，必须逐字面保持。
+
+    也兼容 ApiError(404, "文案") 形式（迁移后的代码用它表达同样的语义）。
+    """
+    details = {}
+    for node in ast.walk(func):
+        if not isinstance(node, ast.Call):
+            continue
+        fname = getattr(node.func, "id", "")
+        if fname == "HTTPException":
+            code = None
+            text = None
+            for k in node.keywords:
+                if k.arg == "status_code" and isinstance(k.value, ast.Constant):
+                    code = str(k.value.value)
+                if k.arg == "detail" and isinstance(k.value, ast.Constant):
+                    text = k.value.value
+            if code and isinstance(text, str):
+                details.setdefault(code, text)
+        elif fname == "ApiError" and len(node.args) >= 2:
+            code_node, text_node = node.args[0], node.args[1]
+            if (isinstance(code_node, ast.Constant) and isinstance(code_node.value, int)
+                    and isinstance(text_node, ast.Constant) and isinstance(text_node.value, str)):
+                details.setdefault(str(code_node.value), text_node.value)
+    return details
+
+
 def snapshot(path: str = None):
     src = io.open(path or SERVER, encoding="utf-8", newline="").read()
     tree = ast.parse(src)
@@ -120,6 +148,7 @@ def snapshot(path: str = None):
             "response_model": response_model,
             "response_keys": _response_keys(node),
             "raises": _raises(node),
+            "error_details": _error_details(node),
             "generic500_wrapped": _generic500_wrapped(node),
         }
     return out
@@ -131,11 +160,23 @@ def load_baseline():
     return json.load(io.open(BASELINE, encoding="utf-8"))
 
 
-def diff(cur, base):
+def load_generated():
+    if not os.path.exists(GENERATED_LIST):
+        return set()
+    try:
+        return set(json.load(io.open(GENERATED_LIST, encoding="utf-8")))
+    except Exception:
+        return set()
+
+
+def diff(cur, base, generated=None):
+    generated = generated or set()
     problems = []
     for key, b in sorted(base.items()):
         c = cur.get(key)
         if not c:
+            if key in generated:
+                continue        # 工厂生成：AST 看不到，交给 runtime-check 证明其存在
             problems.append("路由消失: " + key)
             continue
         if c["auth"] != b["auth"]:
@@ -154,10 +195,21 @@ def diff(cur, base):
         lost_codes = expected_codes - set(c["raises"])
         if lost_codes:
             problems.append("错误码丢失: %s (少了 %s)" % (key, sorted(lost_codes)))
+        # 用户可见文案：基线的每个 detail 文案都必须仍然存在（可能在 ApiError 里）
+        base_details = b.get("error_details") or {}
+        cur_details = c.get("error_details") or {}
+        for code, text in sorted(base_details.items()):
+            if code == "500":
+                continue                      # 500 的 detail 是 str(e)，由全局出口生成
+            if cur_details.get(code) != text and text not in set(cur_details.values()):
+                problems.append("错误文案丢失: %s (%s: %r)" % (key, code, text))
     return problems
 
 
 RUNTIME_BASELINE = os.path.join(ROOT, "docs", "api-contract-runtime.json")
+# ★ 由工厂在**运行时**注册的路由清单：源码里没有 @app. 装饰器，AST 看不到它们。
+#   它们的存在性由运行时门禁（runtime-check）负责证明 —— 见 docs/PLAN-C-PROGRESS.md。
+GENERATED_LIST = os.path.join(ROOT, "docs", "api-generated-routes.json")
 _SKIP_PREFIX = ("/docs", "/redoc", "/openapi.json")
 
 
@@ -229,8 +281,10 @@ def main():
     if not base:
         print("没有基线，先跑 snapshot")
         return 2
-    problems = diff(cur, base)
-    print("基线 %d 条 / 当前 %d 条" % (len(base), len(cur)))
+    generated = load_generated()
+    problems = diff(cur, base, generated)
+    print("基线 %d 条 / 当前 %d 条（其中 %d 条由工厂在运行时注册，AST 不可见）"
+          % (len(base), len(cur), len(generated)))
     if problems:
         print("契约违规 %d 条:" % len(problems))
         for p in problems[:60]:

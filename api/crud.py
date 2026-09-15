@@ -53,6 +53,7 @@ class CrudSpec:
     delete_error_status: int = 500
     created_id_key: str = "id"
     created_msg_key: str = "msg"
+    id_first: bool = False          # 创建响应里 id 是否排在消息键之前（按家族原样）
     extra_routes: Tuple[Tuple[str, str, Callable], ...] = field(default_factory=tuple)
 
 
@@ -68,11 +69,13 @@ def _body(op: str, spec: CrudSpec) -> str:
             "    return item"
         )
     if op == "create":
+        pair = ("{_spec.created_id_key: new_id, _spec.created_msg_key: _spec.created_msg}"
+                if spec.id_first else
+                "{_spec.created_msg_key: _spec.created_msg, _spec.created_id_key: new_id}")
         return (
             "    try:\n"
             "        new_id = _spec.create_item(user_id, payload)\n"
-            "        return {_spec.created_msg_key: _spec.created_msg, "
-            "_spec.created_id_key: new_id}\n"
+            "        return " + pair + "\n"
             "    except ApiError:\n"
             "        raise\n"
             "    except Exception as e:\n"

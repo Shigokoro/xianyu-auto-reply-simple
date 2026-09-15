@@ -135,3 +135,55 @@ from db_manager import db_manager      # ← 逻辑变成模块级语句，impor
   测试数据已删净
 * WebUI 识图：通知渠道页正常渲染，**无报错提示**
 
+## C2（2/n）· 第二个家族（发货规则）+ 两处只有真实链路才抓得到的缺陷
+
+### 交付
+
+| 文件 | 说明 |
+|---|---|
+| `api/routes_delivery_rules.py` | 发货规则 spec（差异化项见文件头注释） |
+| `tools/migrate_family.py` + `tools/plans/*.json` | **可复用迁移器**：AST 定位函数、核对方法+路径、插入注册块、自动登记白名单 |
+| `docs/api-generated-routes.json` | 工厂生成路由白名单（AST 门禁据此放行，存在性由 runtime-check 证明） |
+| `tests/test_api_family_specs.py` | 按契约基线**反查**家族 spec（错误码 / 消息键 / 404 文案） |
+| 契约基线增强 | 新增 error_details：404/400 的 detail 是用户可见文本，逐字面纳入门禁 |
+
+### ★ 真实链路抓到的两个缺陷（三道路由级门禁全绿）
+
+**1. 异常路径错误码被工厂默认值改掉（500 → 400）**
+
+发货规则的 create/update 原代码没有 try 包装，未捕获异常由全局出口变成 **500**；
+我用了工厂默认的 400。契约门禁只查「基线的错误码是否丢失」，看不见「500 被换成 400」。
+
+修复：spec 显式 create/update_error_status=500；并新增 tests/test_api_family_specs.py，
+从基线 raises 反推每个家族应有的错误码（含 400 ⇒ 显式 400；否则 ⇒ 500），断言 spec 一致。
+
+**2. 路由注册顺序回归：/delivery-rules/stats 被 /{rule_id} 抢先匹配 → 422**
+
+工厂把 5 条路由一次性注册在「第一条被删路由」的位置，而 /delivery-rules/stats 是保留的
+自定义路由、原本排在 /{rule_id} **之前**。FastAPI 按注册顺序匹配，于是 /stats 被当成
+rule_id="stats" → 422 int_parsing。
+
+修复：迁移器改为把注册块插在**最后一条**被删路由的位置，保留的兄弟路由因此仍排在工厂之前。
+
+### 测试方式改进（顺手根治两个老问题）
+
+db_manager 支持 DB_PATH 环境变量，测试改用**独立 DB 副本**：
+
+```bash
+docker exec xianyu-l4-test sh -c "cp -f /app/data/xianyu_data.db /tmp/l4-test.db"
+docker exec -w /app -e DB_PATH=/tmp/l4-test.db xianyu-l4-test python3 -m unittest <模块...>
+```
+
+好处：① 不再与运行中的服务抢 SQLite 锁（本次就撞上 database is locked）；
+② 测试数据不再写进应用库（此前靠 TEST- 前缀 + 清理钩子兜着）。
+
+### 验证
+
+* 运行时门禁 216/216；容器全量 **285 个用例全过**（独立库）
+* 真实链路（浏览器带 token）：建卡券 200 → 建规则 200 → GET /delivery-rules/stats **200**
+  （顺序修复的证据）→ 取单条 200 → 更新 200 → card_id=99999999 **404「卡券不存在」** →
+  card_id=null **500**「NOT NULL constraint failed」（错误码保真的证据）→ 删除 200 →
+  删除后再取 404 → 卡券清理 200（测试数据已删净）
+* WebUI 识图：自动发货页正常，发货统计读到 0（说明 stats 路由通了），无报错提示
+
+

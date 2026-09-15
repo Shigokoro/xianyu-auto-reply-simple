@@ -108,7 +108,7 @@
 
 ### 测试
 
-**269 个用例**（基线 0 个自动化用例）：
+**285 个用例**（基线 0 个自动化用例）：
 
 * 9 条端到端：真实 `XianyuLive` × 可控假服务端（连接保持、静默触发重连、鉴权等待不建连…）
 * 每个缺陷都有回归测试，且**大多数能直接复现旧行为**（例如跨循环锁的用例，旧实现会直接放行）
@@ -129,7 +129,7 @@
 | 仓库 | `G:\AI\dsh_projectWorkArea\xianyu-l4`（git，48 个提交，tag `pre-L4`） |
 | 测试容器 | `xianyu-l4-test`（8095 Web / 8097 VNC，`Z:\_NAS\_config\xianyu-l4` 挂载） |
 | 登录 | `admin` / `admin123`（测试库已关登录验证码） |
-| 跑测试 | `docker exec -w /app xianyu-l4-test python3 -m unittest tests.test_xxx` |
+| 跑测试 | 先用独立库副本（避免与运行中的服务抢 SQLite 锁、也不污染应用库）：<br>`docker exec xianyu-l4-test sh -c "cp -f /app/data/xianyu_data.db /tmp/l4-test.db"`<br>`docker exec -w /app -e DB_PATH=/tmp/l4-test.db xianyu-l4-test python3 -m unittest tests.test_xxx` |
 | WebUI 驱动 | `_webtest/l4cdp.js`（`goto` / `shot` / `eval` / `evalfile` / `click` / `type`） |
 
 ### 建议顺序
