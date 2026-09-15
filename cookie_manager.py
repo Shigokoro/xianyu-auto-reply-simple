@@ -3,6 +3,20 @@ import asyncio
 from typing import Dict, List, Tuple, Optional
 from loguru import logger
 from db_manager import db_manager
+from conn.session import TaskRegistry
+
+
+# ★ C-13/C-15 接线（第 4 处）：每个账号的常驻 _run_xianyu 任务改由 TaskRegistry 按名字管理。
+#
+#   旧实现用 self.tasks[cookie_id] 这个裸字典持有任务：
+#     · 任务抛异常时没人取（C-13）—— 只有 _remove_cookie_async/_stop_cookie_task 里
+#       "顺手 await" 的那条路径才会看到异常；
+#     · 名字（cookie_id）与任务的生命周期靠手工 pop 维护，漏一处就留一条无引用的孤儿。
+#
+#   接线后 self.tasks 仍照旧维护（对外行为不变），但创建统一走 registry：
+#   异常进 on_error 并计数，取消按名字，出问题时可从 running_names() 一眼看到谁还在跑。
+def _on_cookie_task_error(name: str, exc: BaseException) -> None:
+    logger.error(f"账号后台任务 {name} 异常退出: {exc!r}")
 
 __all__ = ["CookieManager", "manager"]
 
@@ -19,6 +33,7 @@ class CookieManager:
         self.auto_confirm_settings: Dict[str, bool] = {}  # 自动确认发货设置
         self._task_locks: Dict[str, asyncio.Lock] = {}  # 每个cookie_id的任务锁，防止重复创建
         self.live_instances: Dict[str, Any] = {}  # 存储 XianyuLive 实例，供外部调用
+        self._registry = TaskRegistry(on_error=_on_cookie_task_error, logger=logger)  # ★ C-13/C-15
         self._load_from_db()
 
     def _load_from_db(self):
@@ -56,6 +71,11 @@ class CookieManager:
 
         logger.info(f"数据重新加载完成: Cookie {old_cookies_count} -> {new_cookies_count}, 关键字组 {old_keywords_count} -> {new_keywords_count}")
         return True
+
+    @staticmethod
+    def _task_name(cookie_id: str) -> str:
+        """任务命名：账号级常驻任务一律 xianyu:<cookie_id>。"""
+        return "xianyu:" + cookie_id
 
     # ------------------------ 内部协程 ------------------------
     async def _run_xianyu(self, cookie_id: str, cookie_value: str, user_id: int = None):
@@ -153,7 +173,12 @@ class CookieManager:
                 if cookie_info:
                     actual_user_id = cookie_info.get('user_id')
 
-            task = self.loop.create_task(self._run_xianyu(cookie_id, cookie_value, actual_user_id))
+            # ★ C-13/C-15：restart=True —— 同名的旧任务（若还挂在 registry 上）先取消再起新的
+            task = self._registry.ensure(
+                self._task_name(cookie_id),
+                lambda: self._run_xianyu(cookie_id, cookie_value, actual_user_id),
+                restart=True,
+            )
             self.tasks[cookie_id] = task
             logger.info(f"已启动账号任务: {cookie_id} (用户ID: {actual_user_id})")
 
@@ -177,6 +202,8 @@ class CookieManager:
                 except Exception as e:
                     logger.error(f"等待任务清理时出错: {cookie_id}, {e}")
             
+            # ★ C-13/C-15：按名取消 —— registry 里的名字才不会无限堆积
+            self._registry.cancel(self._task_name(cookie_id))
             self.cookies.pop(cookie_id, None)
             self.keywords.pop(cookie_id, None)
             # 清理锁
@@ -276,7 +303,11 @@ class CookieManager:
                 self.cookie_status[cookie_id] = original_status
 
                 # 重新启动任务
-                task = self.loop.create_task(self._run_xianyu(cookie_id, new_value, original_user_id))
+                task = self._registry.ensure(
+                    self._task_name(cookie_id),
+                    lambda: self._run_xianyu(cookie_id, new_value, original_user_id),
+                    restart=True,
+                )
                 self.tasks[cookie_id] = task
 
                 logger.info(f"已更新Cookie并重启任务: {cookie_id} (用户ID: {original_user_id}, 关键词: {len(original_keywords)}条)")
@@ -371,7 +402,11 @@ class CookieManager:
                 fut.result(timeout=5)  # 等待最多5秒
             else:
                 # 事件循环未运行，直接创建任务
-                task = self.loop.create_task(self._run_xianyu(cookie_id, cookie_value, user_id))
+                task = self._registry.ensure(
+                    self._task_name(cookie_id),
+                    lambda: self._run_xianyu(cookie_id, cookie_value, user_id),
+                    restart=True,
+                )
                 self.tasks[cookie_id] = task
 
             logger.info(f"成功启动Cookie任务: {cookie_id}")
@@ -399,6 +434,7 @@ class CookieManager:
                     except Exception as e:
                         logger.error(f"等待任务清理时出错: {cookie_id}, {e}")
                     logger.info(f"已取消Cookie任务: {cookie_id}")
+                self._registry.cancel(self._task_name(cookie_id))
                 del self.tasks[cookie_id]
                 logger.info(f"成功停止Cookie任务: {cookie_id}")
             except Exception as e:
