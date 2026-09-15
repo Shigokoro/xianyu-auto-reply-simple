@@ -1,0 +1,32 @@
+C3(3/n): 发货日志原因的写入/解析成对抽出 + 测试残留全表扫描
+
+一、services/delivery_reason.py（写入方与读取方成对）
+  - format_reason：9 处调用的写入方（原内嵌在手动发货路由）
+  - extract_spec_mode_context：读取方（原内嵌在 /delivery-logs/recent）
+  - 二者共享「原因文本 [order_spec_mode=x, rule_spec_mode=y]」格式，
+    漂移了原本没有任何测试能发现（各埋在一条 async 路由里）
+  - tests/test_services_delivery_reason.py：12 例，核心是往返测试
+  - 接线上用别名替换（局部函数指向纯模块），调用点零改动：
+    写入方 16 行 -> 3 行、读取方 29 行 -> 2 行（reply_server -40）
+
+二、测试残留：从人工约定变成可执行检查
+  - 在日志接口回包里发现历史残留 TEST-F5-RESET-*
+  - 根因：l4_test_cleanup.purge_all 只清 orders + cookies
+  - 现在登记 TEST_TABLES 全表扫描：scan_residue() 报告 + purge_all() 清理走同一清单
+  - 首次运行：清理前 {delivery_logs.order_id: 29} -> 清理后 {}（应用库零残留）
+
+三、契约门禁第二次诚实误报
+  GET /delivery-logs/recent 少了 order_spec_mode/rule_spec_mode/item_config_mode
+  （构造已搬进 services）-> 已在 docs/api-delegated-keys.json 逐键豁免，
+  含 provided_by 与 pinned_by_test
+
+四、验证
+  - 容器全量 323 用例全过（独立库）；运行时门禁 216/216；AST 契约一致
+  - 真实链路：GET /delivery-logs/recent 200；手动发货拒绝路径正常；订单页无报错
+  - 应用库残留为空
+
+五、另：计划追加（用户第 45 轮要求）
+  - PLAN-L4-execution.md 新增第九节「后续改进」：B-1 添加 Server酱³（SC3）通知渠道
+    （接口事实来自官方文档：uid.push.ft07.com/send/sendkey.send，title/desp/tags/short，
+      sendkey 以 sctp 开头，只做 SC3 不兼容旧版 Turbo；文档未给响应体 -> 必须记录原始响应）
+  - 仓库 docs/BACKLOG.md 记详细落点/验收/风险（需用户提供真实 SendKey 才能端到端）

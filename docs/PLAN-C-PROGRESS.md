@@ -233,7 +233,58 @@ POST /api/orders/{order_id}/deliver 是 reply_server 里最大的路由（627 �
 **C3 的收益是"可测性"，不是行数** —— 这一点在动手前就写在计划里，现在有了实证：
 11 个此前无法验证的分支变成了可单测的纯函数。
 
-累计（C 开始至今）：reply_server.py 14,992 -> 14,556（**−436**）。
+累计（C 开始至今）：reply_server.py 14,992 -> 14,516（**−476**）。
+
+## C3（3/n）· 发货日志原因的写入/解析成对抽出 + 测试残留全表扫描
+
+### 为什么挑这一对
+
+发货日志的 reason 字段是**一对读写契约**：
+
+| 角色 | 函数 | 位置 |
+|---|---|---|
+| 写入方 | `format_delivery_reason()`（9 处调用） | 手动发货路由内嵌 |
+| 读取方 | `extract_spec_mode_context()` | `/delivery-logs/recent` 内嵌 |
+
+格式是「原因文本 [order_spec_mode=x, rule_spec_mode=y]」。写入方多一个空格、
+读取方正则改一个字符，日志页就会开始显示原始括号串 —— 而**这种漂移原本没有任何测试能发现**。
+
+现在两者都在 `services/delivery_reason.py`，由 `tests/test_services_delivery_reason.py`
+的**往返测试**（12 例）钉在一起：写入方追加的后缀，读取方必须能原样摘出来。
+
+接线上用"别名替换"把两条路由里的局部函数指向纯模块，**调用点零改动**：
+
+```python
+format_delivery_reason = delivery_reason.format_reason          # 写入方路由内
+extract_spec_mode_context = delivery_reason.extract_spec_mode_context   # 读取方路由内
+```
+
+`reply_server.py`：写入方 16 行 -> 3 行，读取方 29 行 -> 2 行（−40）。
+
+### 测试残留：从"人工约定"变成"可执行检查"
+
+在日志接口回包里发现一条历史残留（`TEST-F5-RESET-…`）→ 查出根因：
+`l4_test_cleanup.purge_all()` 只清 `orders` + `cookies`，其余表（`delivery_logs`、
+`cards`、`notification_channels`…）的 TEST- 行**一直在**。
+
+现在 `tests/l4_test_cleanup.py` 改成**全表扫描**：
+
+* `TEST_TABLES` 登记"测试会写"的表与承载前缀的文本列；
+* `scan_residue()` 按 PRAGMA 取列并逐列查 `TEST-%`，返回 `{表.列: 行数}`；
+* `purge_all()` 走同一张清单删除，返回删除明细。
+
+首次运行结果（应用库）：清理前 `{"delivery_logs.order_id": 29}` → 清理后 `{}`。
+
+### 验证
+
+* 容器全量 **323 个用例全过**（独立库）；运行时门禁 216/216；AST 契约一致
+* 契约门禁第二次"诚实误报"：`GET /delivery-logs/recent` 少了 3 个模式键 ——
+  已在 `docs/api-delegated-keys.json` 逐键豁免（声明 provided_by 与 pinned_by_test）
+* 真实链路：`GET /delivery-logs/recent` 200（读取方别名生效）、
+  `POST /api/orders/NOPE-C3C/deliver` -> 「订单不存在」（写入方路由正常）、
+  订单管理页 1 行数据、无报错 toast
+* 清理后**应用库残留为空** `{}`（不再是"靠人工约定零残留"）
+
 
 ## C3（2/n）· 响应信封与进度文案抽成纯函数
 

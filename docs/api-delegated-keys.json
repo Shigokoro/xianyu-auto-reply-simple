@@ -6,5 +6,14 @@
   ],
   "provided_by": "services.delivery_preflight.blacklist_rejection",
   "pinned_by_test": "tests/test_services_delivery_preflight.py"
+ },
+ "GET /delivery-logs/recent": {
+  "keys": [
+   "order_spec_mode",
+   "rule_spec_mode",
+   "item_config_mode"
+  ],
+  "provided_by": "services.delivery_reason.extract_spec_mode_context",
+  "pinned_by_test": "tests/test_services_delivery_reason.py"
  }
 }

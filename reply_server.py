@@ -28,6 +28,7 @@ import cookie_manager
 from db_manager import db_manager
 from services import delivery_preflight      # ★ C3：手动发货前置判定（纯函数）
 from services import delivery_result          # ★ C3：响应信封与进度文案（纯函数）
+from services import delivery_reason          # ★ C3：发货日志原因的写入/解析（成对，有往返测试）
 from config import RISK_CONTROL
 from file_log_collector import setup_file_logging, get_file_log_collector
 from ai_reply_engine import ai_reply_engine
@@ -9037,35 +9038,8 @@ def get_recent_delivery_logs(limit: int = 20, current_user: Dict[str, Any] = Dep
     """获取最近发货日志（真实发货事件，含失败原因）"""
     from db_manager import db_manager
 
-    def extract_spec_mode_context(reason: str):
-        reason_text = (reason or '').strip()
-        context = {
-            'order_spec_mode': None,
-            'rule_spec_mode': None,
-            'item_config_mode': None
-        }
-
-        pattern = re.compile(r'\[(?:[^\]]*?)(order_spec_mode=[^\],]+|rule_spec_mode=[^\],]+|item_config_mode=[^\],]+)(?:[^\]]*?)\]$')
-        if not reason_text or '[' not in reason_text or ']' not in reason_text:
-            return reason_text, context
-
-        bracket_start = reason_text.rfind('[')
-        bracket_end = reason_text.rfind(']')
-        if bracket_start == -1 or bracket_end == -1 or bracket_end < bracket_start:
-            return reason_text, context
-
-        suffix = reason_text[bracket_start:bracket_end + 1]
-        if not pattern.search(suffix):
-            return reason_text, context
-
-        body = suffix[1:-1]
-        for part in body.split(','):
-            key, _, value = part.strip().partition('=')
-            if key in context and value:
-                context[key] = value.strip()
-
-        cleaned_reason = reason_text[:bracket_start].rstrip()
-        return cleaned_reason or reason_text, context
+    # ★ C3（第三刀）：读取方与写入方一起移入 services/delivery_reason.py（有往返测试）
+    extract_spec_mode_context = delivery_reason.extract_spec_mode_context
 
     def is_redundant_skip_log(log: Dict[str, Any], successful_orders: set):
         if str(log.get('status') or '').lower() != 'skipped':
@@ -13567,22 +13541,9 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
         unit_results = []
         prepared_units = []
 
-        def format_delivery_reason(reason: str, order_spec_mode: str = None, rule_spec_mode: str = None, item_config_mode: str = None) -> str:
-            context_parts = []
-            if order_spec_mode:
-                context_parts.append(f"order_spec_mode={order_spec_mode}")
-            if rule_spec_mode:
-                context_parts.append(f"rule_spec_mode={rule_spec_mode}")
-            if item_config_mode:
-                context_parts.append(f"item_config_mode={item_config_mode}")
-
-            if not context_parts:
-                return reason
-
-            reason_text = (reason or '').strip() or '未提供发货日志原因'
-            if any(part.split('=')[0] + '=' in reason_text for part in context_parts):
-                return reason_text
-            return f"{reason_text} [{', '.join(context_parts)}]"
+        # ★ C3（第三刀）：写入方实现已移到 services/delivery_reason.py；
+        #   它与 /delivery-logs/recent 的读取方成对，两边由往返测试钉在一起。
+        format_delivery_reason = delivery_reason.format_reason
 
         for unit_index in remaining_unit_indexes:
             delivery_result = await xianyu_instance._auto_delivery(
