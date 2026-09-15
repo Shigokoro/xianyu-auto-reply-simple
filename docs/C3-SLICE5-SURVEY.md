@@ -36,3 +36,22 @@
 
 用法建议：第 1 步先**只跑这些文件**（在隔离容器 `xianyu-l4-test` 里，`DB_PATH=/tmp/...` 副本），
 把结果作为"行为基准"存档；之后每抽一段纯函数，都拿同一批用例 + 一条真实链路 replay 做双跑对拍。
+## 行为基准存档（第 1 步，2026-09-16 05:29 · 隔离容器 xianyu-l4-test · DB=/tmp/l4-baseline.db）
+命令：
+```
+docker exec -w /app -e DB_PATH=/tmp/l4-baseline.db xianyu-l4-test python3 -m unittest \
+  tests.test_domain_delivery tests.test_domain_single_connection tests.test_domain_cid_trust
+```
+输出（尾部）：
+```
+2026-09-16 05:29:11.480 | INFO     | db_manager:_log_sql:2244 - 🗄️ SQL EXECUTE: DELETE FROM conversation_cid_cache WHERE cookie_id = ? AND peer_uid = ? | 参数: ['TEST-F3-COOKIE', 'TEST-F3-PEER']
+..........
+----------------------------------------------------------------------
+Ran 25 tests in 5.426s
+
+OK
+
+---EXIT:0---
+```
+用途：这是 C3 第五刀"老新双跑对拍"的**基准线**。此后每抽出一段纯函数，都必须用同一批用例 + 同一条真实链路 replay 复跑，
+结果与该基准逐项一致才允许切换调用；任何差异一律视为行为漂移，先停下查清。
