@@ -14932,15 +14932,12 @@ async def refresh_order_status(order_id: str, current_user: Dict[str, Any] = Dep
         return {"success": False, "updated": False, "message": f"刷新失败: {str(e)}"}
 
 
-# ==================== 自动更新接口 ====================
-
-from auto_updater import get_updater, UpdateStatus, init_updater
-
-# ==================== 在线更新通道已停用 ====================
-# 本项目已脱离远端版本（PLAN.md 决策 D2 + S0 独立化），不再从上游仓库拉取/覆盖代码。
-# 下面所有 /api/update/* 的"更新流程"路由统一改用本依赖，调用时直接返回 410 并说明原因，
-# 保留路由定义是为了让前端拿到明确提示而不是 404。
-# 注意：/api/update/restart 是本地功能（系统重启按钮），不在停用范围内。
+# ==================== 系统操作接口 ====================
+# 在线更新通道已彻底移除（PLAN.md 决策 D2 + S0 独立化）：
+#   /api/update/check 与 /api/update/apply 已删除，auto_updater.py 一并移除。
+#   前端的"检查更新/执行更新"调用链同时删除，不存在"调用方拿到 404"的情况。
+# 保留 /api/update/restart —— 它是**本地**功能（系统操作 -> 重启系统按钮），
+#   实现只用 subprocess 重启进程，与远端更新无关。
 REMOTE_UPDATE_DISABLED_DETAIL = "本项目已脱离远端版本，在线更新通道已关闭；请直接维护本地代码。"
 
 
@@ -14982,118 +14979,8 @@ class UpdateResultResponse(PydanticBaseModel):
     new_version: str = ""
 
 
-@app.get('/api/update/check')
-async def check_for_updates(current_user: Dict[str, Any] = Depends(remote_update_disabled)):
-    """
-    检查是否有可用更新
-    
-    返回更新信息，包括新版本号、更新内容等
-    """
-    try:
-        updater = get_updater()
-        manifest = await updater.check_for_updates()
-        
-        if manifest is None:
-            return {
-                "success": True,
-                "data": {
-                    "has_update": False,
-                    "current_version": updater.current_version,
-                    "message": "已是最新版本"
-                }
-            }
-        
-        # 获取需要更新的文件
-        files_to_update = await updater.get_files_to_update(manifest)
-        files_to_delete = await updater.get_files_to_delete(manifest)
-        total_size = sum(f.size for f in files_to_update)
-
-        if not files_to_update and not files_to_delete:
-            return {
-                "success": True,
-                "data": {
-                    "has_update": False,
-                    "current_version": updater.current_version,
-                    "message": "已是最新版本"
-                }
-            }
-        
-        return {
-            "success": True,
-            "data": {
-                "has_update": True,
-                "current_version": updater.current_version,
-                "new_version": manifest.version,
-                "description": manifest.description,
-                "changelog": manifest.changelog or [],
-                "files_count": len(files_to_update),
-                "deleted_files_count": len(files_to_delete),
-                "total_size": total_size,
-                "release_date": manifest.release_date,
-                "files": [
-                    {
-                        "path": f.path,
-                        "size": f.size,
-                        "requires_restart": f.requires_restart,
-                        "description": f.description
-                    }
-                    for f in files_to_update
-                ],
-                "deleted_files": [
-                    {
-                        "path": f.path,
-                        "requires_restart": f.requires_restart,
-                        "description": f.description
-                    }
-                    for f in files_to_delete
-                ]
-            }
-        }
-        
-    except Exception as e:
-        logger.error(f"检查更新失败: {e}")
-        return {
-            "success": False,
-            "message": f"检查更新失败: {str(e)}"
-        }
 
 
-@app.post('/api/update/apply')
-async def apply_updates(current_user: Dict[str, Any] = Depends(remote_update_disabled)):
-    """
-    应用更新
-    
-    下载并安装所有可用更新
-    """
-    try:
-        # 只允许管理员执行更新，兼容历史 admin 用户名判断
-        if not current_user.get('is_admin') and current_user.get('username') != 'admin':
-            raise HTTPException(status_code=403, detail="只有管理员可以执行更新")
-        
-        updater = get_updater()
-        
-        log_with_user('info', "开始执行自动更新", current_user)
-        
-        result = await updater.perform_update()
-        
-        if result["success"]:
-            log_with_user('info', f"更新完成: {result['message']}", current_user)
-        else:
-            log_with_user('error', f"更新失败: {result['message']}", current_user)
-        
-        return {
-            "success": result["success"],
-            "data": result
-        }
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"应用更新失败: {e}")
-        return {
-            "success": False,
-            "message": f"应用更新失败: {str(e)}"
-        }
 
 
 
