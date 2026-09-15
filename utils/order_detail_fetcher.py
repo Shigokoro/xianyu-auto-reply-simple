@@ -479,6 +479,25 @@ class OrderDetailFetcher:
                         'from_cache': False  # 标记数据来源
                     }
 
+                    if getattr(self, '_last_login_wall_detected', False):
+                        self._last_login_wall_detected = False
+                        logger.error(
+                            f"订单详情获取失败（登录墙）: {order_id} —— "
+                            f"页面渲染成登录页，账号登录态已失效。本次结果整体丢弃，"
+                            f"不写金额/数量/规格，请检查 Cookie 或触发重新登录。"
+                        )
+                        self._log_order_detail_parse_event(
+                            'order_detail_login_wall',
+                            order_id,
+                            url,
+                            'login_wall',
+                            sku_info,
+                            order_status,
+                            level='error',
+                            error='page rendered as login wall',
+                        )
+                        return None
+
                     logger.info(f"订单详情获取成功: {order_id}")
                     if sku_info:
                         logger.info(f"规格信息 - 名称: {result['spec_name']}, 值: {result['spec_value']}")
@@ -2045,6 +2064,34 @@ class OrderDetailFetcher:
 
         return self._sanitize_sku_result(result, source="text_fallback_result")
 
+    # F8: 登录墙特征词。登录态失效时订单详情页会渲染成登录页，
+    #   此时状态解析必然失败并返回 unknown —— 必须把它和"订单页但状态没解析出来"区分开。
+    _LOGIN_WALL_MARKERS = (
+        '立即登录', '请先登录', '请登录', '登录后查看', '扫码登录', '密码登录', '登录/注册',
+    )
+
+    def _detect_login_wall(self, button_texts, body_text: str = '') -> bool:
+        """判定当前页面是不是登录墙（F8）。
+
+        为什么必须单独判定：
+          登录态失效时，订单详情页会渲染成登录页，状态解析必然失败返回 unknown。
+          旧代码只把它当成"状态没解析出来"，随后仍按"订单详情获取成功"继续 ——
+          上层照样把金额/数量/规格写库，既不告警、也不触发 Cookie 刷新或登录恢复。
+
+        生产实证（2026-09-14 当日 91 次）：
+            _get_order_status - 订单状态解析候选: selector=unknown (empty),
+                                button=unknown ([立即登录]), button_group=unknown
+            _get_order_status - WARNING 无法获取订单状态
+            fetch_order_detail - 订单详情获取成功: 3316981044035023495   <- 照常报成功
+          该状态自 2026-07-21 持续到 09-14，期间订单状态只能靠 WS 消息与人工刷新获得。
+        """
+        haystack = ' '.join([str(t) for t in list(button_texts or [])[:16]])
+        haystack += ' ' + str(body_text or '')
+        for marker in self._LOGIN_WALL_MARKERS:
+            if marker in haystack:
+                return True
+        return False
+
     def _is_order_detail_parse_success(self, sku_info: Optional[Dict[str, str]], order_status: str) -> bool:
         """判定订单详情解析是否成功（金额/规格/状态任一有效即可）"""
         info = sku_info or {}
@@ -2196,6 +2243,15 @@ class OrderDetailFetcher:
                 self._last_order_status_source = 'body'
                 logger.info(f"从页面文本中检测到订单状态 -> {body_status}")
                 return body_status
+
+            # F8: 状态全解析不出来时，先分辨"页面根本不是订单详情页"。
+            if self._detect_login_wall(button_texts, body_text):
+                self._last_login_wall_detected = True
+                logger.error(
+                    f"订单详情页判定为登录墙（按钮={button_texts[:6]}）—— "
+                    f"账号登录态已失效，本次抓取按失败处理，不写库"
+                )
+                return 'unknown'
 
             logger.warning("无法获取订单状态")
             return 'unknown'
