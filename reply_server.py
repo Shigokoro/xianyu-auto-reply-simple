@@ -1995,128 +1995,14 @@ async def get_sales_summary(
 
 # ========================= 防暴力破解管理API =========================
 
-@app.get('/admin/security/login-stats')
-async def get_login_security_stats(admin_user: Dict[str, Any] = Depends(verify_admin_token)):
-    """获取登录安全统计信息（仅管理员）"""
-    current_time = time.time()
-    
-    # 统计IP封禁信息
-    blocked_ips = []
-    for ip, data in login_ip_tracker.items():
-        if data.get('blocked_until', 0) > current_time:
-            blocked_ips.append({
-                'ip': ip,
-                'attempts': data.get('attempts', 0),
-                'blocked_until': data.get('blocked_until', 0),
-                'remaining_seconds': int(data['blocked_until'] - current_time)
-            })
-    
-    # 统计用户锁定信息
-    locked_users = []
-    for username, data in login_user_tracker.items():
-        if data.get('locked_until', 0) > current_time:
-            locked_users.append({
-                'username': username,
-                'attempts': data.get('attempts', 0),
-                'locked_until': data.get('locked_until', 0),
-                'remaining_seconds': int(data['locked_until'] - current_time)
-            })
-    
-    # 最近失败的IP
-    recent_failed_ips = []
-    for ip, data in login_ip_tracker.items():
-        if data.get('attempts', 0) > 0:
-            recent_failed_ips.append({
-                'ip': ip,
-                'attempts': data.get('attempts', 0),
-                'last_attempt': data.get('last_attempt', 0)
-            })
-    recent_failed_ips.sort(key=lambda x: x['last_attempt'], reverse=True)
-    
-    return {
-        'success': True,
-        'data': {
-            'blocked_ips': blocked_ips,
-            'blocked_ip_count': len(blocked_ips),
-            'locked_users': locked_users,
-            'locked_user_count': len(locked_users),
-            'blacklisted_ips': list(ip_blacklist),
-            'blacklist_count': len(ip_blacklist),
-            'recent_failed_ips': recent_failed_ips[:20],  # 最近20个
-            'config': BRUTE_FORCE_CONFIG
-        }
-    }
 
 
-@app.post('/admin/security/unblock-ip/{ip}')
-async def unblock_ip(ip: str, admin_user: Dict[str, Any] = Depends(verify_admin_token)):
-    """解除IP封禁（仅管理员）"""
-    unblocked = False
-    
-    # 从临时封禁中移除
-    if ip in login_ip_tracker:
-        login_ip_tracker[ip]['blocked_until'] = 0
-        login_ip_tracker[ip]['attempts'] = 0
-        unblocked = True
-        logger.info(f"🔓 管理员 {admin_user['username']} 解除了IP {ip} 的临时封禁")
-    
-    # 从永久黑名单中移除
-    if ip in ip_blacklist:
-        ip_blacklist.discard(ip)
-        unblocked = True
-        logger.info(f"🔓 管理员 {admin_user['username']} 将IP {ip} 从永久黑名单中移除")
-    
-    if unblocked:
-        return {'success': True, 'message': f'IP {ip} 已解除封禁'}
-    else:
-        return {'success': False, 'message': f'IP {ip} 未在封禁列表中'}
 
 
-@app.post('/admin/security/unlock-user/{username}')
-async def unlock_user(username: str, admin_user: Dict[str, Any] = Depends(verify_admin_token)):
-    """解除用户锁定（仅管理员）"""
-    if username in login_user_tracker:
-        login_user_tracker[username]['locked_until'] = 0
-        login_user_tracker[username]['attempts'] = 0
-        logger.info(f"🔓 管理员 {admin_user['username']} 解除了用户 {username} 的锁定")
-        return {'success': True, 'message': f'用户 {username} 已解除锁定'}
-    else:
-        return {'success': False, 'message': f'用户 {username} 未在锁定列表中'}
 
 
-@app.post('/admin/security/blacklist-ip/{ip}')
-async def add_ip_to_blacklist(ip: str, admin_user: Dict[str, Any] = Depends(verify_admin_token)):
-    """将IP加入永久黑名单（仅管理员）"""
-    ip_blacklist.add(ip)
-    logger.warning(f"⛔ 管理员 {admin_user['username']} 将IP {ip} 加入永久黑名单")
-    return {'success': True, 'message': f'IP {ip} 已加入永久黑名单'}
 
 
-@app.post('/admin/security/update-config')
-async def update_brute_force_config(
-    config: Dict[str, Any],
-    admin_user: Dict[str, Any] = Depends(verify_admin_token)
-):
-    """更新防暴力破解配置（仅管理员）"""
-    valid_keys = set(BRUTE_FORCE_CONFIG.keys())
-    updated = []
-    
-    for key, value in config.items():
-        if key in valid_keys and isinstance(value, (int, float)):
-            BRUTE_FORCE_CONFIG[key] = value
-            updated.append(key)
-    
-    if updated:
-        logger.info(f"⚙️ 管理员 {admin_user['username']} 更新了防暴力破解配置: {updated}")
-        return {'success': True, 'message': f'已更新配置: {updated}', 'config': BRUTE_FORCE_CONFIG}
-    else:
-        return {'success': False, 'message': '没有有效的配置项被更新'}
-
-
-# ========================= 防暴力破解管理API结束 =========================
-
-
-# 修改管理员密码接口
 @app.post('/change-admin-password')
 async def change_admin_password(request: ChangePasswordRequest, admin_user: Dict[str, Any] = Depends(verify_admin_token)):
     from db_manager import db_manager
@@ -2509,69 +2395,6 @@ async def send_message_api(request: SendMessageRequest):
         )
 
 
-@app.post("/xianyu/reply", response_model=ResponseModel)
-async def xianyu_reply(req: RequestModel):
-    blacklist_hit = _get_blacklist_block_by_cookie(req.cookie_id, req.send_user_id, req.item_id)
-    if blacklist_hit:
-        logger.warning(
-            f"/xianyu/reply 被黑名单拦截: cookie_id={req.cookie_id}, buyer_id={req.send_user_id}, "
-            f"item_id={req.item_id}, scope={blacklist_hit.get('scope')}"
-        )
-        return JSONResponse(
-            status_code=403,
-            content={
-                'success': False,
-                'blocked': True,
-                'reason': 'buyer_blacklisted',
-                'message': _format_blacklist_block_message(blacklist_hit),
-                'blacklist': blacklist_hit,
-            },
-        )
-
-    msg_template = match_reply(req.cookie_id, req.send_message)
-    is_default_reply = False
-
-    if not msg_template:
-        # 从数据库获取默认回复
-        from db_manager import db_manager
-        default_reply_settings = db_manager.get_default_reply(req.cookie_id)
-
-        if default_reply_settings and default_reply_settings.get('enabled', False):
-            # 检查是否开启了"只回复一次"功能
-            if default_reply_settings.get('reply_once', False):
-                # 检查是否已经回复过这个chat_id
-                if db_manager.has_default_reply_record(req.cookie_id, req.chat_id):
-                    raise HTTPException(status_code=404, detail="该对话已使用默认回复，不再重复回复")
-
-            msg_template = default_reply_settings.get('reply_content', '')
-            is_default_reply = True
-
-        # 如果数据库中没有设置或为空，返回错误
-        if not msg_template:
-            raise HTTPException(status_code=404, detail="未找到匹配的回复规则且未设置默认回复")
-
-    # 按占位符格式化
-    try:
-        send_msg = msg_template.format(
-            send_user_id=req.send_user_id,
-            send_user_name=req.send_user_name,
-            send_message=req.send_message,
-        )
-    except Exception:
-        # 如果格式化失败，返回原始内容
-        send_msg = msg_template
-
-    # 如果是默认回复且开启了"只回复一次"，记录回复记录
-    if is_default_reply:
-        from db_manager import db_manager
-        default_reply_settings = db_manager.get_default_reply(req.cookie_id)
-        if default_reply_settings and default_reply_settings.get('reply_once', False):
-            db_manager.add_default_reply_record(req.cookie_id, req.chat_id)
-
-    return {"code": 200, "data": {"send_msg": send_msg}}
-
-
-# ------------------------- 消息过滤规则接口 -------------------------
 
 
 def _normalize_message_filter_payload(request: MessageFilterRuleRequest, current_user: Dict[str, Any]) -> Dict[str, Any]:
@@ -2827,21 +2650,6 @@ async def import_personal_blacklist(
         raise HTTPException(status_code=500, detail='导入个人黑名单失败')
 
 
-@app.get('/api/blacklist/platform')
-def get_platform_blacklist(
-    page: int = 1,
-    page_size: int = 20,
-    current_user: Dict[str, Any] = Depends(get_current_user),
-):
-    try:
-        result = blacklist_service.list_platform(current_user['user_id'], page=page, page_size=page_size)
-        return {'success': True, **result}
-    except Exception as e:
-        log_with_user('error', f"查询平台黑名单失败: {mask_sensitive_text(e)}", current_user)
-        raise HTTPException(status_code=500, detail='查询平台黑名单失败')
-
-
-# ------------------------- 账号 / 关键字管理接口 -------------------------
 
 
 class CookieIn(BaseModel):
@@ -9541,23 +9349,6 @@ async def upload_image(
         raise HTTPException(status_code=500, detail=f"图片上传失败: {str(e)}")
 
 
-@app.get("/keywords-with-type/{cid}")
-def get_keywords_with_type(cid: str, current_user: Dict[str, Any] = Depends(get_current_user)):
-    """获取包含类型信息的关键词列表"""
-    if cookie_manager.manager is None:
-        raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-
-    # 检查cookie是否属于当前用户
-    cookie_details = db_manager.get_cookie_details(cid)
-    if not cookie_details or cookie_details['user_id'] != current_user['user_id']:
-        raise HTTPException(status_code=404, detail="账号不存在或无权限")
-
-    try:
-        keywords = db_manager.get_keywords_with_type(cid)
-        return keywords
-    except Exception as e:
-        logger.error(f"获取关键词列表失败: {e}")
-        raise HTTPException(status_code=500, detail=f"获取关键词列表失败: {str(e)}")
 
 
 @app.delete("/keywords/{cid}/{index}")
@@ -9599,35 +9390,6 @@ def delete_keyword_by_index(cid: str, index: int, current_user: Dict[str, Any] =
         raise HTTPException(status_code=500, detail=f"删除关键词失败: {str(e)}")
 
 
-@app.get("/debug/keywords-table-info")
-def debug_keywords_table_info(current_user: Dict[str, Any] = Depends(get_current_user)):
-    """调试：检查keywords表结构"""
-    try:
-        import sqlite3
-        conn = sqlite3.connect(db_manager.db_path)
-        cursor = conn.cursor()
-
-        # 获取表结构信息
-        cursor.execute("PRAGMA table_info(keywords)")
-        columns = cursor.fetchall()
-
-        # 获取数据库版本
-        cursor.execute("SELECT value FROM system_settings WHERE key = 'db_version'")
-        version_result = cursor.fetchone()
-        db_version = version_result[0] if version_result else "未知"
-
-        conn.close()
-
-        return {
-            "db_version": db_version,
-            "table_columns": [{"name": col[1], "type": col[2], "default": col[4]} for col in columns]
-        }
-    except Exception as e:
-        logger.error(f"检查表结构失败: {e}")
-        raise HTTPException(status_code=500, detail=f"检查表结构失败: {str(e)}")
-
-
-# 卡券管理API
 @app.get("/cards")
 def get_cards(current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取当前用户的卡券列表"""
@@ -10803,13 +10565,6 @@ def list_publish_logs(
     }
 
 
-@app.delete("/publish-logs/old")
-def clear_old_publish_logs(
-    days: int = 30,
-    current_user: Dict[str, Any] = Depends(get_current_user),
-):
-    deleted = db_manager.clear_old_publish_logs(current_user['user_id'], days=days)
-    return {"success": True, "message": f"已清理 {deleted} 条发布日志", "deleted": deleted}
 
 
 @app.post("/product-publish")
@@ -10848,71 +10603,8 @@ async def publish_product_json(
     )
 
 
-@app.post("/product-publish/batch")
-async def batch_publish_products(
-    request: ProductBatchPublishRequest,
-    background_tasks: BackgroundTasks,
-    current_user: Dict[str, Any] = Depends(get_current_user),
-):
-    """按账号和素材组合启动后台批量发布。"""
-    account_ids = _dedupe_str_list(request.account_ids, "发布账号")
-    material_ids = _dedupe_int_list(request.material_ids, "商品素材")
-    for account_id in account_ids:
-        _ensure_cookie_access(account_id, current_user)
-
-    materials = db_manager.list_product_materials_by_ids(material_ids, current_user['user_id'])
-    found_ids = {int(material.get('id')) for material in materials}
-    missing_ids = [mid for mid in material_ids if mid not in found_ids]
-    if missing_ids:
-        raise HTTPException(status_code=404, detail=f"商品素材不存在: {missing_ids}")
-
-    total_jobs = len(account_ids) * len(materials)
-    if total_jobs > 100:
-        raise HTTPException(status_code=400, detail="单次批量发布最多支持 100 个任务")
-
-    batch_id = f"product_publish_{uuid.uuid4()}"
-    jobs: List[Dict[str, Any]] = []
-    for material in materials:
-        _validate_publish_images(material.get('images') or [])
-        try:
-            material['sku_config'] = normalize_sku_config(material.get('sku_config'))
-        except ProductSkuValidationError as exc:
-            raise HTTPException(
-                status_code=400,
-                detail=f"商品素材 #{material.get('id')} 的多规格配置无效: {exc}",
-            ) from exc
-        for account_id in account_ids:
-            log_id = db_manager.add_publish_log(
-                current_user['user_id'],
-                account_id,
-                material.get('title') or '',
-                description=material.get('description'),
-                price=str(material.get('price')) if material.get('price') is not None else None,
-                material_id=material.get('id'),
-                batch_id=batch_id,
-                status='pending',
-            )
-            jobs.append({"log_id": log_id, "account_id": account_id, "material": material})
-
-    background_tasks.add_task(_run_product_batch_publish, batch_id, jobs, dict(current_user))
-    return {
-        "success": True,
-        "message": "批量发布任务已启动",
-        "batch_id": batch_id,
-        "total": len(jobs),
-        "logs": [job.get('log_id') for job in jobs],
-    }
 
 
-@app.get("/product-publish/batch/{batch_id}")
-def get_product_publish_batch_status(
-    batch_id: str,
-    current_user: Dict[str, Any] = Depends(get_current_user),
-):
-    return {
-        "success": True,
-        **db_manager.get_publish_batch_status(batch_id, current_user['user_id']),
-    }
 
 
 @app.post("/items/search")
@@ -12176,54 +11868,6 @@ def export_log_file(file: str, admin_user: Dict[str, Any] = Depends(require_admi
         log_with_user('error', f"导出日志文件失败: {str(e)}", admin_user)
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.get('/admin/stats')
-def get_system_stats(admin_user: Dict[str, Any] = Depends(require_admin)):
-    """获取系统统计信息（管理员专用）"""
-    from db_manager import db_manager
-    try:
-        log_with_user('info', "查询系统统计信息", admin_user)
-
-        stats = {
-            "users": {
-                "total": 0,
-                "active_today": 0
-            },
-            "cookies": {
-                "total": 0,
-                "enabled": 0
-            },
-            "cards": {
-                "total": 0,
-                "enabled": 0
-            },
-            "system": {
-                "uptime": "未知",
-                "version": "1.0.0"
-            }
-        }
-
-        # 用户统计
-        all_users = db_manager.get_all_users()
-        stats["users"]["total"] = len(all_users)
-
-        # Cookie统计
-        all_cookies = db_manager.get_all_cookies()
-        stats["cookies"]["total"] = len(all_cookies)
-
-        # 卡券统计
-        all_cards = db_manager.get_all_cards()
-        if all_cards:
-            stats["cards"]["total"] = len(all_cards)
-            stats["cards"]["enabled"] = len([card for card in all_cards if card.get('enabled', True)])
-
-        log_with_user('info', "系统统计信息查询完成", admin_user)
-        return stats
-
-    except Exception as e:
-        log_with_user('error', f"获取系统统计信息失败: {str(e)}", admin_user)
-        raise HTTPException(status_code=500, detail=str(e))
-
-# ------------------------- 指定商品回复接口 -------------------------
 
 @app.get("/itemReplays")
 def get_all_items(current_user: Dict[str, Any] = Depends(get_current_user)):
@@ -12523,49 +12167,6 @@ async def upload_database_backup(admin_user: Dict[str, Any] = Depends(require_ad
             os.remove(temp_file_path)
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.get('/admin/backup/list')
-def list_backup_files(admin_user: Dict[str, Any] = Depends(require_admin)):
-    """列出服务器上的备份文件（管理员专用）"""
-    import os
-    import glob
-    from datetime import datetime
-
-    try:
-        log_with_user('info', "查询备份文件列表", admin_user)
-
-        # 查找备份文件（在data目录中）
-        backup_files = glob.glob("data/xianyu_data_backup_*.db")
-
-        backup_list = []
-        for file_path in backup_files:
-            try:
-                stat = os.stat(file_path)
-                backup_list.append({
-                    'filename': os.path.basename(file_path),
-                    'size': stat.st_size,
-                    'size_mb': round(stat.st_size / (1024 * 1024), 2),
-                    'created_time': datetime.fromtimestamp(stat.st_ctime).strftime('%Y-%m-%d %H:%M:%S'),
-                    'modified_time': datetime.fromtimestamp(stat.st_mtime).strftime('%Y-%m-%d %H:%M:%S')
-                })
-            except Exception as e:
-                log_with_user('warning', f"读取备份文件信息失败: {file_path} - {str(e)}", admin_user)
-
-        # 按修改时间倒序排列
-        backup_list.sort(key=lambda x: x['modified_time'], reverse=True)
-
-        log_with_user('info', f"找到 {len(backup_list)} 个备份文件", admin_user)
-
-        return {
-            "backups": backup_list,
-            "total": len(backup_list)
-        }
-
-    except Exception as e:
-        log_with_user('error', f"查询备份文件列表失败: {str(e)}", admin_user)
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-# ------------------------- 数据管理接口 -------------------------
 
 @app.get('/admin/data/{table_name}')
 def get_table_data(table_name: str, admin_user: Dict[str, Any] = Depends(require_admin)):
@@ -13575,29 +13176,6 @@ def get_task_logs(
         raise HTTPException(status_code=500, detail=f"查询统一任务日志失败: {str(e)}")
 
 
-@app.get('/api/auto-comment/logs')
-def get_auto_comment_logs(
-    cookie_id: str = None,
-    limit: int = 100,
-    offset: int = 0,
-    current_user: Dict[str, Any] = Depends(get_current_user),
-):
-    """查询自动评价执行日志。"""
-    try:
-        if cookie_id:
-            cookie_id = _ensure_cookie_access(cookie_id, current_user)
-        logs = db_manager.get_scheduled_rate_logs(
-            user_id=current_user['user_id'],
-            cookie_id=cookie_id,
-            limit=limit,
-            offset=offset,
-        )
-        return {"success": True, "data": logs}
-    except HTTPException:
-        raise
-    except Exception as e:
-        log_with_user('error', f"查询自动评价日志失败: {str(e)}", current_user)
-        raise HTTPException(status_code=500, detail=f"查询自动评价日志失败: {str(e)}")
 
 
 def _find_first_nested_value(payload: Any, keys: List[str]) -> Any:
@@ -13847,149 +13425,12 @@ async def batch_rate_historical_orders(
         raise HTTPException(status_code=500, detail=f"历史补评价失败: {str(e)}")
 
 
-@app.post('/api/orders/{order_id}/comment')
-async def comment_order_once(
-    order_id: str,
-    request: AutoCommentOrderRequest = AutoCommentOrderRequest(),
-    current_user: Dict[str, Any] = Depends(get_current_user),
-):
-    """手动对指定订单执行一次买家好评。"""
-    try:
-        order = db_manager.get_order_by_id(order_id)
-        if not order:
-            raise HTTPException(status_code=404, detail='订单不存在')
-
-        cookie_id = str(request.cookie_id or order.get('cookie_id') or '').strip()
-        cookie_id = _ensure_cookie_access(cookie_id, current_user)
-        if order.get('cookie_id') and order.get('cookie_id') != cookie_id:
-            raise HTTPException(status_code=403, detail='订单不属于该账号')
-
-        from auto_rate_task import rate_order_once
-
-        result = await rate_order_once(
-            cookie_id=cookie_id,
-            order_id=order_id,
-            comment=request.comment,
-            batch_id=f"manual_{uuid.uuid4()}",
-            source='manual',
-        )
-        log_with_user('info', f"手动评价订单: order_id={order_id}, cookie_id={cookie_id}, result={result}", current_user)
-        return {"success": bool(result.get('success')), "data": result, "message": result.get('message')}
-    except HTTPException:
-        raise
-    except Exception as e:
-        log_with_user('error', f"手动评价订单失败: order_id={order_id}, error={str(e)}", current_user)
-        raise HTTPException(status_code=500, detail=f"手动评价订单失败: {str(e)}")
 
 
-@app.post('/api/auto-comment/run-once')
-async def run_auto_comment_once(
-    request: AutoCommentOrderRequest = AutoCommentOrderRequest(),
-    current_user: Dict[str, Any] = Depends(get_current_user),
-):
-    """手动触发一轮当前用户范围内的自动补评价。"""
-    try:
-        from auto_rate_task import rate_order_once
-
-        user_cookies = db_manager.get_all_cookies(current_user['user_id'])
-        target_cookie_ids = [request.cookie_id] if request.cookie_id else list(user_cookies.keys())
-        batch_id = f"manual_batch_{uuid.uuid4()}"
-        results = []
-        stats = {"batch_id": batch_id, "accounts": 0, "orders": 0, "success": 0, "failed": 0, "skipped": 0}
-
-        for raw_cookie_id in target_cookie_ids:
-            cookie_id = _ensure_cookie_access(raw_cookie_id, current_user)
-            if not db_manager.get_auto_comment(cookie_id):
-                continue
-            stats['accounts'] += 1
-            template = db_manager.get_active_comment_template(cookie_id)
-            if not template or not str(template.get('content') or '').strip():
-                stats['skipped'] += 1
-                continue
-            orders = db_manager.get_pending_auto_comment_orders(cookie_id, limit=5, days=10, cooldown_minutes=0)
-            for order in orders:
-                stats['orders'] += 1
-                result = await rate_order_once(
-                    cookie_id=cookie_id,
-                    order_id=order.get('order_id'),
-                    comment=request.comment or str(template.get('content') or '').strip(),
-                    batch_id=batch_id,
-                    source='manual_batch',
-                )
-                results.append(result)
-                if result.get('success'):
-                    stats['success'] += 1
-                elif result.get('status') in {'skipped', 'missing_template', 'already_rated'}:
-                    stats['skipped'] += 1
-                else:
-                    stats['failed'] += 1
-                await asyncio.sleep(1)
-
-        return {"success": True, "data": {"stats": stats, "results": results}}
-    except HTTPException:
-        raise
-    except Exception as e:
-        log_with_user('error', f"手动触发自动补评价失败: {str(e)}", current_user)
-        raise HTTPException(status_code=500, detail=f"手动触发自动补评价失败: {str(e)}")
 
 
-@app.get('/api/auto-red-flower/logs')
-def get_auto_red_flower_logs(
-    cookie_id: str = None,
-    limit: int = 100,
-    offset: int = 0,
-    current_user: Dict[str, Any] = Depends(get_current_user),
-):
-    """查询求小红花执行日志。"""
-    try:
-        if cookie_id:
-            cookie_id = _ensure_cookie_access(cookie_id, current_user)
-        logs = db_manager.get_scheduled_red_flower_logs(
-            user_id=current_user['user_id'],
-            cookie_id=cookie_id,
-            limit=limit,
-            offset=offset,
-        )
-        return {"success": True, "data": logs}
-    except HTTPException:
-        raise
-    except Exception as e:
-        log_with_user('error', f"查询求小红花日志失败: {str(e)}", current_user)
-        raise HTTPException(status_code=500, detail=f"查询求小红花日志失败: {str(e)}")
 
 
-@app.post('/api/orders/{order_id}/red-flower')
-async def request_order_red_flower_once(
-    order_id: str,
-    request: RedFlowerOrderRequest = RedFlowerOrderRequest(),
-    current_user: Dict[str, Any] = Depends(get_current_user),
-):
-    """手动对指定订单执行一次求小红花。"""
-    try:
-        order = db_manager.get_order_by_id(order_id)
-        if not order:
-            raise HTTPException(status_code=404, detail='订单不存在')
-
-        cookie_id = str(request.cookie_id or order.get('cookie_id') or '').strip()
-        cookie_id = _ensure_cookie_access(cookie_id, current_user)
-        if order.get('cookie_id') and order.get('cookie_id') != cookie_id:
-            raise HTTPException(status_code=403, detail='订单不属于该账号')
-
-        from auto_red_flower_task import request_red_flower_once
-
-        result = await request_red_flower_once(
-            cookie_id=cookie_id,
-            order_id=order_id,
-            batch_id=f"manual_red_flower_{uuid.uuid4()}",
-            source='manual',
-        )
-        log_with_user('info', f"手动求小红花: order_id={order_id}, cookie_id={cookie_id}, result={result}", current_user)
-        return {"success": bool(result.get('success')), "data": result, "message": result.get('message')}
-    except HTTPException:
-        raise
-    except Exception as e:
-        log_with_user('error', f"手动求小红花失败: order_id={order_id}, error={str(e)}", current_user)
-        raise HTTPException(status_code=500, detail=f"手动求小红花失败: {str(e)}")
 
 
 @app.post('/api/auto-red-flower/run-once')
@@ -14695,100 +14136,8 @@ def delete_user_order(order_id: str, current_user: Dict[str, Any] = Depends(get_
         raise HTTPException(status_code=500, detail="删除订单失败，请稍后重试")
 
 
-@app.post('/api/orders/{order_id}/send-message')
-async def send_order_test_message(order_id: str, request: Dict[str, Any], current_user: Dict[str, Any] = Depends(get_current_user)):
-    """诊断/补发用：向该订单买家发送一条自定义文本消息（不走发货规则、不消耗卡券）。
-
-    返回 landed 字段表示是否收到"内容已进入会话"的回执，
-    用于区分「帧被平台接受」与「消息真正送达买家」。
-    """
-    try:
-        from db_manager import db_manager
-        import cookie_manager
-
-        text = str((request or {}).get('text') or '').strip()
-        if not text:
-            return {"success": False, "message": "消息内容不能为空"}
-
-        order = db_manager.get_order_by_id(order_id)
-        if not order:
-            return {"success": False, "message": "订单不存在"}
-
-        cookie_id = order.get('cookie_id')
-        buyer_id = str(order.get('buyer_id') or '').strip()
-        item_id = str(order.get('item_id') or '').strip()
-        if not cookie_id or not buyer_id or not item_id:
-            return {"success": False, "message": "订单缺少账号/买家/商品信息"}
-
-        xianyu_instance = cookie_manager.manager.get_xianyu_instance(cookie_id) if cookie_manager.manager else None
-        if not xianyu_instance:
-            return {"success": False, "message": f"账号 {cookie_id} 未运行，请先启动账号"}
-
-        log_with_user('warning', f"发送测试/补发消息: 订单 {order_id}, 内容长度 {len(text)}", current_user)
-        steps = [{'type': 'text', 'content': text}]
-        sent_ok = await xianyu_instance.send_delivery_steps_once(buyer_id, item_id, steps)
-        landed = getattr(xianyu_instance, 'last_delivery_landed', None)
-        if not sent_ok:
-            return {"success": False, "delivered": False, "landed": landed, "message": "发送失败：未获得平台发送确认"}
-        if landed:
-            return {"success": True, "delivered": True, "landed": True, "message": "已发送，并收到落会话回执（买家可收到）"}
-        return {
-            "success": True,
-            "delivered": False,
-            "landed": False,
-            "message": "帧已发出但未收到落会话回执——平台可能未真正投递（内容/通道被过滤）",
-        }
-    except Exception as e:
-        import traceback
-        logger.error(f"发送测试/补发消息异常: {traceback.format_exc()}")
-        return {"success": False, "message": f"发送异常: {str(e)}"}
 
 
-@app.post('/api/orders/{order_id}/probe-conversation')
-async def probe_order_conversation(order_id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
-    """诊断接口（默认禁用）。
-
-    ⚠️ 该接口会为同一账号额外建立 websocket 连接，平台会因此踢掉主连接
-    （表现为连接状态 connected→reconnecting，严重时会话/Cookie 失效），
-    因此默认关闭；确需诊断时设置环境变量 XY_ENABLE_CONVERSATION_PROBE=1。
-    """
-    if str(os.environ.get('XY_ENABLE_CONVERSATION_PROBE', '')).strip().lower() not in {'1', 'true', 'yes', 'on'}:
-        return {
-            "success": False,
-            "disabled": True,
-            "message": "会话探针已禁用：额外建连会导致主连接被平台踢掉，进而可能使 Cookie 失效",
-        }
-    try:
-        from db_manager import db_manager
-        import cookie_manager
-
-        order = db_manager.get_order_by_id(order_id)
-        if not order:
-            return {"success": False, "message": "订单不存在"}
-
-        cookie_id = order.get('cookie_id')
-        buyer_id = str(order.get('buyer_id') or '').strip()
-        item_id = str(order.get('item_id') or '').strip()
-        if not cookie_id or not buyer_id or not item_id:
-            return {"success": False, "message": "订单缺少账号/买家/商品信息"}
-
-        xianyu_instance = cookie_manager.manager.get_xianyu_instance(cookie_id) if cookie_manager.manager else None
-        if not xianyu_instance:
-            return {"success": False, "message": f"账号 {cookie_id} 未运行，请先启动账号"}
-
-        last_text, modify_time = await xianyu_instance.fetch_conversation_last_message(buyer_id, item_id)
-        return {
-            "success": True,
-            "order_id": order_id,
-            "buyer_id": buyer_id,
-            "last_message": last_text,
-            "modify_time": modify_time,
-            "has_last_message": bool(last_text),
-        }
-    except Exception as e:
-        import traceback
-        logger.error(f"读取订单会话异常: {traceback.format_exc()}")
-        return {"success": False, "message": f"读取会话异常: {str(e)}"}
 
 
 @app.post('/api/orders/{order_id}/confirm-retry')
@@ -15747,207 +15096,16 @@ async def apply_updates(current_user: Dict[str, Any] = Depends(remote_update_dis
         }
 
 
-@app.get('/api/update/progress')
-async def get_update_progress(current_user: Dict[str, Any] = Depends(remote_update_disabled)):
-    """
-    获取更新进度
-    
-    返回当前更新状态和进度信息
-    """
-    try:
-        updater = get_updater()
-        progress = updater.progress
-        
-        return {
-            "success": True,
-            "data": {
-                "status": progress.status.value,
-                "current_file": progress.current_file,
-                "current_index": progress.current_index,
-                "total_files": progress.total_files,
-                "downloaded_bytes": progress.downloaded_bytes,
-                "total_bytes": progress.total_bytes,
-                "message": progress.message,
-                "error": progress.error
-            }
-        }
-        
-    except Exception as e:
-        logger.error(f"获取更新进度失败: {e}")
-        return {
-            "success": False,
-            "message": f"获取更新进度失败: {str(e)}"
-        }
 
 
-@app.get('/api/update/local-hashes')
-async def get_local_file_hashes(current_user: Dict[str, Any] = Depends(remote_update_disabled)):
-    """
-    获取本地文件哈希值
-    
-    用于服务端比对哪些文件需要更新
-    """
-    try:
-        # 只允许管理员查看（检查username是否为admin）
-        if current_user.get('username') != 'admin':
-            raise HTTPException(status_code=403, detail="只有管理员可以查看文件哈希")
-        
-        updater = get_updater()
-        hashes = updater.get_local_file_hashes()
-        
-        return {
-            "success": True,
-            "data": {
-                "version": updater.current_version,
-                "files": hashes,
-                "count": len(hashes)
-            }
-        }
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"获取文件哈希失败: {e}")
-        return {
-            "success": False,
-            "message": f"获取文件哈希失败: {str(e)}"
-        }
 
 
-@app.post('/api/update/cleanup-backups')
-async def cleanup_old_backups(days: int = 7, current_user: Dict[str, Any] = Depends(remote_update_disabled)):
-    """
-    清理旧的备份文件
-    
-    Args:
-        days: 保留天数，默认7天
-    """
-    try:
-        # 只允许管理员执行（检查username是否为admin）
-        if current_user.get('username') != 'admin':
-            raise HTTPException(status_code=403, detail="只有管理员可以清理备份")
-        
-        updater = get_updater()
-        updater.cleanup_old_backups(keep_days=days)
-        
-        log_with_user('info', f"清理了 {days} 天前的备份文件", current_user)
-        
-        return {
-            "success": True,
-            "message": f"已清理 {days} 天前的备份文件"
-        }
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"清理备份失败: {e}")
-        return {
-            "success": False,
-            "message": f"清理备份失败: {str(e)}"
-        }
 
 
-@app.get('/api/update/file-changes')
-async def get_file_changes(current_user: Dict[str, Any] = Depends(remote_update_disabled)):
-    """
-    比较当前文件与上次更新后的哈希清单
-    
-    用于检测哪些文件在更新后被本地修改过
-    """
-    try:
-        # 只允许管理员查看
-        if current_user.get('username') != 'admin':
-            raise HTTPException(status_code=403, detail="只有管理员可以查看文件变化")
-        
-        updater = get_updater()
-        result = updater.compare_file_hashes()
-        
-        return {
-            "success": True,
-            "data": result
-        }
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"比较文件变化失败: {e}")
-        return {
-            "success": False,
-            "message": f"比较文件变化失败: {str(e)}"
-        }
 
 
-@app.post('/api/update/save-hashes')
-async def save_current_hashes(current_user: Dict[str, Any] = Depends(remote_update_disabled)):
-    """
-    手动保存当前文件的哈希清单
-    
-    用于记录当前状态，以便以后比较
-    """
-    try:
-        # 只允许管理员执行
-        if current_user.get('username') != 'admin':
-            raise HTTPException(status_code=403, detail="只有管理员可以保存哈希清单")
-        
-        updater = get_updater()
-        updater.save_file_hashes(updater.current_version)
-        
-        log_with_user('info', "手动保存文件哈希清单", current_user)
-        
-        return {
-            "success": True,
-            "message": "文件哈希清单已保存"
-        }
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"保存哈希清单失败: {e}")
-        return {
-            "success": False,
-            "message": f"保存哈希清单失败: {str(e)}"
-        }
 
 
-@app.get('/api/update/saved-hashes')
-async def get_saved_hashes(current_user: Dict[str, Any] = Depends(remote_update_disabled)):
-    """
-    获取上次保存的文件哈希清单
-    """
-    try:
-        # 只允许管理员查看
-        if current_user.get('username') != 'admin':
-            raise HTTPException(status_code=403, detail="只有管理员可以查看哈希清单")
-        
-        updater = get_updater()
-        saved_hashes = updater.load_file_hashes()
-        
-        if saved_hashes is None:
-            return {
-                "success": True,
-                "data": None,
-                "message": "没有保存的哈希清单"
-            }
-        
-        return {
-            "success": True,
-            "data": {
-                "version": saved_hashes.get("version"),
-                "updated_at": saved_hashes.get("updated_at"),
-                "total_files": saved_hashes.get("total_files"),
-                "last_updated_files": saved_hashes.get("last_updated_files", []),
-                "last_updated_count": saved_hashes.get("last_updated_count", 0)
-            }
-        }
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"获取哈希清单失败: {e}")
-        return {
-            "success": False,
-            "message": f"获取哈希清单失败: {str(e)}"
-        }
 
 
 @app.post('/api/update/restart')
@@ -16256,42 +15414,6 @@ async def delete_scheduled_task(task_id: int, current_user: Dict[str, Any] = Dep
         return {"success": False, "message": f"删除定时任务异常: {str(e)}"}
 
 
-@app.put("/scheduled-tasks/{task_id}/toggle")
-async def toggle_scheduled_task(task_id: int, current_user: Dict[str, Any] = Depends(get_current_user)):
-    """启用/禁用定时任务"""
-    try:
-        task = db_manager.get_scheduled_task(task_id)
-        if not task:
-            return {"success": False, "message": "任务不存在"}
-        if task['user_id'] != current_user['user_id']:
-            return {"success": False, "message": "无权操作此任务"}
-
-        new_enabled = 0 if task['enabled'] else 1
-        update_kwargs = {'enabled': new_enabled}
-        if new_enabled:
-            update_kwargs['next_run_at'] = db_manager.calculate_next_daily_run(
-                task.get('delay_minutes', 8),
-                task.get('random_delay_max', 10),
-                include_today=True
-            )
-
-        if db_manager.update_scheduled_task(task_id, **update_kwargs):
-            status = "启用" if new_enabled else "禁用"
-            updated_task = db_manager.get_scheduled_task(task_id)
-            return {
-                "success": True,
-                "message": f"定时任务已{status}",
-                "enabled": bool(new_enabled),
-                "task": updated_task
-            }
-        else:
-            return {"success": False, "message": "操作失败"}
-    except Exception as e:
-        logger.error(f"切换定时任务状态异常: {str(e)}")
-        return {"success": False, "message": f"操作异常: {str(e)}"}
-
-
-# ==================== 定时任务调度器 ====================
 
 async def scheduled_task_checker():
     """每60秒检查并执行到期的定时任务"""
