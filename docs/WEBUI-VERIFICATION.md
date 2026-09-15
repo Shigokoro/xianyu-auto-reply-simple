@@ -267,3 +267,64 @@ loginCaptchaEnabled   = false   ← 测试容器关掉它才能用 admin/admin12
 
 给 `_webtest/l4cdp.js` 加了 `evalfile <js文件>` 命令 ——
 复杂表达式写文件再执行，彻底摆脱 PowerShell 嵌套引号的反复失败。
+## 第 6 轮（2026-09-15 续）· 黑名单 / 通知渠道链路
+
+### 结论：两条链路均正常，**本轮未发现产品缺陷**
+
+### 黑名单管理（增 / 查 / 删 全通）
+
+| 步骤 | 操作 | 结果 |
+|---|---|---|
+| 新增 | 填买家ID + 昵称 + 原因，点保存 | `POST /api/blacklist/personal` **200**，`{"success":true,"message":"成功添加 1 条黑名单","data":{"count":1}}` |
+| 自动刷新 | 保存后自动重新拉列表 | `GET /api/blacklist/personal?page=1&page_size=20` **200** |
+| 列表 | 检查行内容 | `用户级 L4TESTBUYER001 L4测试买家 全部账号 L4 自动化测试 2026/9/15 23:49:17`，表头 `共 1 条` ✓ |
+| 删除 | `deletePersonalBlacklist(1)` | `DELETE /api/blacklist/personal/1` **200** `{"success":true,"message":"删除成功"}` |
+| 删除后 | 列表回读 | `{"data":[],"total":0}`，表头 `共 0 条` ✓ |
+| 筛选 | 填过滤条件 + `loadPersonalBlacklist(1)` | 正常发起（0 条时无可筛内容） |
+
+顺带确认了几个**禁用状态是对的**：
+  * 「批量删除」在无选中项时 `disabled=true` ✓
+  * 分页「第 2 页」在只有 1 页时 `disabled=true` ✓
+
+### 通知渠道（新增全通）
+
+| 步骤 | 操作 | 结果 |
+|---|---|---|
+| 打开配置 | Webhook 卡片的「配置」按钮 | 弹窗「添加Webhook通知」，字段：channelName / channelEnabled / add_webhook_url / add_http_method / add_headers ✓ |
+| 保存 | 填名称 + URL，`saveNotificationChannel()` | `POST /notification-channels` **200** `{"msg":"notification channel created","id":1}` |
+| 列表 | 自动刷新 | `1 | L4测试渠道 | Webhook通知 | webhook_url: https://example.invalid/l4-tes... http_method: POST | 启用` ✓ |
+| 清理 | `deleteNotificationChannel(1)` | 回读 `[]` ✓ |
+
+### 教材 3：fetch 仪表包装会**叠加** —— 请求计数会翻倍
+
+通知渠道的保存只调用了一次 `saveNotificationChannel()`，但我的计数显示 **3 次 POST**，
+一度怀疑「一次点击发三个请求」。核对后确认**是仪表的问题**：
+
+```js
+// 我在每个测试脚本里都这样装一层：
+var of = window.fetch;
+window.fetch = function(){ ...记录...; return of.apply(this, a); };
+```
+
+而黑名单那组装了 **2 层**且从未还原，页面也没重载（我用的是 `showSection` 而非 `goto`），
+通知渠道再装 1 层 → **3 层包装 → 1 次真实请求被记录 3 次**。
+数字对得上：2 + 1 = 3。
+
+代码侧证据：`saveNotificationChannel` 里只有**一个** `fetch` 调用（app.js:7758），
+且只在**一处**被绑定。
+
+**规则：**
+  * 每组测试前先重载页面（或显式还原 `window.fetch`）；
+  * 安装仪表时打标记（`window.__l4wrapped`），重复安装直接报错而不是静默叠加；
+  * **看到异常调用次数先怀疑仪表，再怀疑代码**。
+
+### 三条方法论教训汇总（都记在本文档里）
+
+| # | 教训 | 触发场景 |
+|---|---|---|
+| 1 | 交互前先看 `disabled` —— 不能强改禁用控件 | 误判「必选菜单项保存被忽略」 |
+| 2 | 断言可见性，不断言 DOM 存在性 | 误判「菜单隐藏不生效」（实为 CSS 隐藏） |
+| 3 | 仪表包装会叠加，计数先怀疑仪表 | 误判「保存一次发三个请求」 |
+
+三条的共同点：**都是测试侧的观测方法有问题，不是产品有问题。**
+在把发现写进缺陷清单之前，先验证「我看到的」是不是「真实发生的」。
