@@ -274,3 +274,51 @@ WS 已「建立成功」、但未注册、无心跳、不消费消息，账号�
 | .py 行数 | 87,210（基线 85,212 + 新增基础设施） |
 | 测试 | 82 个，双环境全绿 |
 | 提交 | `1b04b8a` → `22f2006` |
+
+
+---
+
+## 十、S1-P3 完成（2026-09-15）
+
+### 交付
+
+| 模块 | 内容 |
+|---|---|
+| `conn/queue.py` | `Priority` / `classify`（先 base64 解码）/ `decode_sync_payload` / `QueueItem.effective_priority`（老化）/ `BoundedMessageQueue`（溢出落库 + 排空） |
+| `conn/session.py` | `LivenessPolicy` / `liveness_watchdog_loop` / `LivenessProbe` / `TaskRegistry` / `ConnectionGuard` / `ManualVerificationGate` / `SessionMetrics` |
+| `conn/router.py` | `InboundKind` / `InboundMessage` / `inspect()` / `decide()` / `extract_*()` |
+| `tests/fake_ws_server.py` | 可控假 goofish 服务端（responsive / silent / drop，统计连接数与心跳） |
+| `tests/test_conn_*.py` | 95 个用例，其中 9 条是真实 XianyuLive × 假服务端的端到端 |
+
+### 修掉的审计发现
+
+| 编号 | 修复 | 端到端证据 |
+|---|---|---|
+| **C-01** | 鉴权前置到建连之前，消除"已建连但未 /reg、无心跳"的半开状态 | 等待期间 `server.connections == 0` |
+| **C-02** | 看门狗判据反转：业务空闲不重连、心跳失联必重连 | 服务端转静默 → 判定 `HEARTBEAT_STALE` → 真的建立新连接 |
+| **C-04** | 满队列落盘 `logs/queue_spill.jsonl`，入队失败退回传统模式 | — |
+| **C-05** | 重连排空队列 + worker 校验 `item.websocket` 归属 | 塞入旧连接消息 → 重连后队列为空 |
+| **C-06** | 心跳任务收敛到唯一入口 `ensure_heartbeat` | 暂停-恢复 3 轮后存活心跳任务数恒为 1，频率不翻倍 |
+| **C-10** | 优先级分类先 base64 解码 | 订单→P1 / 聊天→P2 / 心跳→P0（旧实现全落 P3） |
+| **C-11** | 老化机制 + 业务消息永不过期 | 冷清但健康时不重连；持续负载下最老的 P3 仍被服务 |
+
+外加 **F-1**（`ConnectionGuard`：拿不到连接就抛异常，绝不悄悄新建）与
+**C-13/C-15**（`TaskRegistry`：异常上报、整组替换不丢引用）的基础设施已就位但**尚未接线到应用**，
+接线属于 P5/P6。
+
+### 尚未接线（明确留给后续）
+
+- `ConnectionGuard`：三个额外建连函数（`send_msg_once` / `send_delivery_steps_once` /
+  `fetch_conversation_last_message`）仍自己 `websockets.connect`，应改为走主连接。**P4/P5**
+- `TaskRegistry`：应用仍在用裸 `self.xxx_task` 字段。**P5**
+- `ManualVerificationGate`：C-01 只做了"前置"，闸门本身未被使用。
+  若要"等待期间仍保持连接可用"，需要 P5 把 `main()` 重构成状态机。
+
+### 当前数字
+
+| 项 | 值 |
+|---|---|
+| .py 行数 | 约 87,300（基线 85,212 + 连接层基础设施） |
+| 测试 | 95 个（容器全绿；本机 86 + 9 skipped） |
+| 提交 | `1b04b8a` → `b086e6b` |
+| 下一阶段 | **S1-P4 域层**：delivery → orders → reply 逐域切换 |
