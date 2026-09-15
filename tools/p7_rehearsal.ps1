@@ -24,8 +24,8 @@ param(
     [string]$ProdDir   = '/mnt/sda1/_NAS/_config/xianyu-auto-reply-fix',
     [string]$L4Dir     = '/mnt/sda1/_NAS/_config/xianyu-l4',
     [string]$RehDir    = '/mnt/sda1/_NAS/_config/xianyu-l4-rehearsal',
-    [int]$WebPort      = 8096,
-    [int]$VncPort      = 8098,
+    [int]$WebPort      = 8090,
+    [int]$VncPort      = 8092,
     [switch]$Execute,
     [switch]$PreflightOnly,
     [switch]$Cleanup,
@@ -64,19 +64,18 @@ $pre = Invoke-Rsh "df -h /mnt/sda1 | tail -1; echo '--- containers ---'; docker 
 Write-Host $pre
 if ($pre -match 'xianyu-l4-rehearsal') { Warn '已存在同名容器' ; if ((-not $Force) -and (-not $Cleanup)) { exit 2 } }
 
-# 端口检查：用 docker 实际映射判据（★ NAS 主机上没有 ss/netstat，也没有 python3 ——
-# 早先两版分别因为"命令不存在"而**假通过**，所以这里只用 docker 自己的输出）
-$portOut = Invoke-Rsh "docker ps --format '{{.Ports}}' | grep -E ':($WebPort|$VncPort)->' | wc -l"
-$busy = ($portOut -split "`n" | Where-Object { $_ -match '^\s*\d+\s*$' } | Select-Object -Last 1)
-if ($null -eq $busy) {
-    Warn "端口判据未取到数字（原始输出：$($portOut.Trim())）$(if (-not $Force) { '；加 -Force 可继续' })"
-    if (-not $Force) { exit 2 }
-} elseif ([int]$busy -gt 0) {
-    Warn "端口 $WebPort/$VncPort 已被 docker 占用（$busy 条映射）$(if (-not $Force) { '；确认后加 -Force 继续' })"
+# 端口检查（host 网络下，真正的冲突来源是**生产容器**与"宿主机上非 docker 的监听者"）
+#   ★ 教训：上一版只看 `docker ps` 的映射判据 —— 它看不见非 docker 监听者：
+#     上次演练时 8096 其实被别的东西占着（健康检查居然返回 200），而判据报"空闲"。
+#   现在：① 硬断言生产容器不在跑（它是唯一用 8090/8092 的）；② 如实说明非 docker 监听者检测不到。
+$prodStatus = Invoke-Rsh "docker ps --filter name=xianyu-auto-reply-fix --format '{{.Status}}'" 120
+if ($prodStatus -match 'Up') {
+    Warn "生产容器正在运行（$($prodStatus.Trim())）—— host 网络下会与演练抢 $WebPort/$VncPort"
     if (-not $Force) { exit 2 }
 } else {
-    Ok "端口 $WebPort/$VncPort 空闲（docker 映射判据：0 条）"
+    Ok "生产容器已停（$($prodStatus.Trim())）⇒ $WebPort/$VncPort 可用（host 网络）"
 }
+Warn "host 网络下宿主机**非 docker** 的监听者检测不到（NAS 无 ss/netstat/python3）；若 up 报端口占用，改 -WebPort/-VncPort"
 
 if ($PreflightOnly) {
     Write-Host ''
@@ -167,9 +166,10 @@ services:
       - /bin/bash
       - '-c'
       - dos2unix /app/entrypoint.sh 2>/dev/null || true; bash /app/entrypoint.sh
-    ports:
-      - '$WebPort:8090'
-      - '$VncPort:8092'
+    # ★ 与生产一致：host 网络 + 原端口（生产容器已停用，8090/8092 归演练用）
+    #   注意：不再用 ports 映射 —— 那样会与"宿主机上别的进程占用"互相干扰，
+    #   而且我上一版正因 '$WebPort:8090' 被当成作用域限定变量而写成空串，up 直接失败。
+    network_mode: host
     volumes:
       - ./data:/app/data:rw
       - ./logs:/app/logs:rw
