@@ -46,7 +46,7 @@ def collect(root, min_lines, allow_kernel):
         if not allow_kernel and rel.startswith('kernel/'):
             continue
         try:
-            text = open(path, 'r', encoding='utf-8', errors='ignore').read()
+            text = open(path, 'r', encoding='utf-8', errors='ignore', newline='').read()
             tree = ast.parse(text)
         except Exception:
             continue
@@ -98,7 +98,10 @@ def main():
         return
 
     for path, hits in per_file.items():
-        text = open(path, 'r', encoding='utf-8', errors='ignore').read()
+        # newline='' 让 read/write 都不做换行转换 —— 否则 Windows 上
+        # 会把原本的 LF 全部写成 CRLF，与 .gitattributes 的 eol=lf 冲突
+        with open(path, 'r', encoding='utf-8', errors='ignore', newline='') as fh:
+            text = fh.read()
         lines = text.split('\n')
         before = len([n for n in ast.parse(text).body])
         for ln, end, nm, size in sorted(hits, reverse=True):
@@ -109,7 +112,8 @@ def main():
         except SyntaxError as e:
             print('ABORT: %s 删除后语法错误: %s' % (path, e))
             return
-        open(path, 'w', encoding='utf-8').write(new_text)
+        with open(path, 'w', encoding='utf-8', newline='') as fh:
+            fh.write(new_text)
     print('已写盘。')
 
 

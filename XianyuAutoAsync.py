@@ -1500,14 +1500,6 @@ class XianyuLive:
             logger.warning(f"【{self.cookie_id}】主动关闭WebSocket失败: {self._safe_str(e)}")
         return False
 
-    def _record_message_stream_watchdog_trigger(self, occurred_at: Optional[float] = None) -> int:
-        """记录业务流看门狗触发次数，便于识别重复假在线。"""
-        now = occurred_at or time.time()
-        window_seconds = max(60, int(self.message_stream_notification_window or 0))
-        while self.stream_watchdog_trigger_times and now - self.stream_watchdog_trigger_times[0] > window_seconds:
-            self.stream_watchdog_trigger_times.popleft()
-        self.stream_watchdog_trigger_times.append(now)
-        return len(self.stream_watchdog_trigger_times)
 
 
     def _liveness_probe(self) -> LivenessProbe:
@@ -14259,20 +14251,6 @@ class XianyuLive:
         )
         return body if isinstance(body, dict) else {}
 
-    async def fetch_conversation_history_once(self, cid: str, page_size: int = 20):
-        """使用独立临时实例拉取历史消息，避免影响主连接状态。"""
-        isolated_live = XianyuLive(
-            cookies_str=self.cookies_str,
-            cookie_id=self.cookie_id,
-            user_id=self.user_id,
-            register_instance=False,
-        )
-        isolated_live.current_token = self.current_token
-        isolated_live.last_token_refresh_time = self.last_token_refresh_time
-        isolated_live.proxy_config = dict(self.proxy_config or {})
-        isolated_live.base_url = self.base_url
-        logger.info(f"【{self.cookie_id}】已创建独立历史拉取实例: chat_id={cid}, page_size={page_size}")
-        return await isolated_live.list_all_conversations(cid, page_size=page_size)
 
 
     def _extract_image_url_from_message(self, message: dict) -> Optional[str]:
