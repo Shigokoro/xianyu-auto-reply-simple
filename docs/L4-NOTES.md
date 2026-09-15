@@ -129,3 +129,45 @@ function lines(p){ const s=fs.readFileSync(p,'latin1'); let n=0;
 - [ ] 截图 + 识图验证：登录页 / 仪表盘 / 本次改动涉及的页面
 - [ ] DOM 级断言（数量为 0 之类的硬指标）
 - [ ] 阶段提交 + 详细 commit message
+
+
+---
+
+## 八、阶段进度
+
+| 阶段 | 状态 | 提交 | 说明 |
+|---|---|---|---|
+| **S0 冻结基线** | ✅ | `1a3c2d0` `c923cc3` | git init + tag `pre-L4`；基线 `.py = 85,212 行`（与 PLAN 完全一致） |
+| **S1-P1 独立化** | ✅ | `1f430d7` | 去作者品牌（收款码/头像/赞助按钮/死样式/孤儿脚本）+ 切断远端更新（热更新 UI/自动检查/8 条路由 410/公告只读本地） |
+| **S1-P2 骨架** | ✅ | `256ec8a` | `kernel/` 17,019 行原样搬迁（逐行核对 verbatim，只有 2 行 import）；`store/ conn/ domain/ services/ modules/ api/` 目录占位 |
+| **S1-P3 连接层** | ⬜ | | 用 `conn/` 替换旧主循环 |
+| **S1-P4 域层** | ⬜ | | delivery → orders → reply 逐域切换 |
+| **S1-P5 API 层** | ⬜ | | `reply_server.py` 重写，路由 128 → ~40；同时消除 `/api/update/*` 与 auto_updater 依赖 |
+| **S1-P6 清理** | ⬜ | | C 组删除 + `app.js` 里不可达的 `hotUpdate*` 死代码 |
+| **S2 完善功能与 UI** | ⬜ | | |
+| **S3 修复 bug** | ⬜ | | |
+
+### 行数追踪（口径：`\n` 计数，排除 static/lib）
+
+| 时点 | .py 文件 | .py 行数 | 备注 |
+|---|---|---|---|
+| S0 基线 | 53 | **85,212** | 与 PLAN 的"现状"一致 |
+| S1-P1 后 | 53 | 85,212 | 只动前端静态资源 + 公告，未删 .py |
+| S1-P2 后 | **61** | **85,362** | +8 文件 = `kernel/__init__.py` + 6 个骨架 `__init__.py` + 1 个烟测；+150 行全是新增文件 |
+
+> **关键**：P1/P2 没有减少 .py 行数——这是**预期**的。
+> 内核是"原样保留"（不减），C 组删除和 API 层重写分别在 **P5 / P6** 才发生。
+> 真正的大头是 P5（`reply_server.py` 16,363 → ~4,500）和 P6（`auto_updater` 1,056 + `item_publisher` 944 + 死代码 3,008）。
+
+### 当前关键文件行数
+
+| 文件 | 行数 | 计划归类 |
+|---|---|---|
+| `XianyuAutoAsync.py` | 19,000 | B 重写（P3/P4） |
+| `reply_server.py` | 16,363 | B 重写（P5） |
+| `kernel/slider_stealth.py` | 13,889 | **A 保留**（已就位） |
+| `db_manager.py` | 11,462 | B 重写（P4→store/） |
+| `kernel/slider_fallback.py` | 2,162 | **A 保留**（已就位） |
+| `order_status_handler.py` | 1,759 | B 重写（P4→domain/orders.py） |
+| `auto_updater.py` | 1,056 | **C 删除**（P6） |
+| `utils/item_publisher.py` | 944 | **C 删除**（P6） |
