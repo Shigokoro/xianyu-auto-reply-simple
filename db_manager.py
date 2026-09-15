@@ -830,7 +830,7 @@ class DBManager:
             CREATE TABLE IF NOT EXISTS notification_channels (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL,
-                type TEXT NOT NULL CHECK (type IN ('qq','ding_talk','dingtalk','feishu','lark','bark','email','webhook','wechat','telegram')),
+                type TEXT NOT NULL CHECK (type IN ('qq','ding_talk','dingtalk','feishu','lark','bark','email','webhook','wechat','telegram','serverchan3')),
                 config TEXT NOT NULL,
                 enabled BOOLEAN DEFAULT TRUE,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -1562,6 +1562,14 @@ Cookie数量: {cookie_count}
                 self.set_system_setting("db_version", "1.7", "数据库版本号")
                 logger.info("数据库升级到版本1.7完成")
 
+            # 升级到版本1.8 - 通知渠道类型新增 Server酱³（B-1）
+            #   SQLite 不能 ALTER 一个 CHECK 约束，沿用本项目既有做法：重建表。
+            if current_version < "1.8":
+                logger.info("开始升级数据库到版本1.8...")
+                self.upgrade_notification_channels_types(cursor)
+                self.set_system_setting("db_version", "1.8", "数据库版本号")
+                logger.info("数据库升级到版本1.8完成")
+
             # 迁移遗留数据（在所有版本升级完成后执行）
             self.migrate_legacy_data(cursor)
 
@@ -1824,6 +1832,14 @@ Cookie数量: {cookie_count}
                 logger.info("notification_channels表不存在，无需升级")
                 return True
 
+            # ★ B-1 幂等守卫：约束里已经含 serverchan3 就直接返回，避免无意义的 DROP/重建。
+            #   本函数被 1.2 / 1.4 / 1.8 三个版本步骤复用，必须可重复调用。
+            cursor.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='notification_channels'")
+            _row = cursor.fetchone()
+            if 'serverchan3' in ((_row[0] if _row else '') or ''):
+                logger.info("notification_channels表约束已包含 serverchan3，跳过重建")
+                return True
+
             # 检查表中是否有数据
             cursor.execute("SELECT COUNT(*) FROM notification_channels")
             count = cursor.fetchone()[0]
@@ -1841,7 +1857,7 @@ Cookie数量: {cookie_count}
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL,
                 user_id INTEGER NOT NULL,
-                type TEXT NOT NULL CHECK (type IN ('qq','ding_talk','dingtalk','feishu','lark','bark','email','webhook','wechat','telegram')),
+                type TEXT NOT NULL CHECK (type IN ('qq','ding_talk','dingtalk','feishu','lark','bark','email','webhook','wechat','telegram','serverchan3')),
                 config TEXT NOT NULL,
                 enabled BOOLEAN DEFAULT TRUE,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -1867,7 +1883,8 @@ Cookie数量: {cookie_count}
                         'email': 'email',        # 邮件通知
                         'webhook': 'webhook',    # Webhook通知
                         'wechat': 'wechat',      # 微信通知
-                        'telegram': 'telegram'   # Telegram通知
+                        'telegram': 'telegram',  # Telegram通知
+                        'serverchan3': 'serverchan3'  # Server酱³（B-1）
                     }
 
                     new_type = type_mapping.get(old_type, 'qq')  # 默认为qq
@@ -1907,6 +1924,7 @@ Cookie数量: {cookie_count}
             logger.info("   - webhook (Webhook通知)")
             logger.info("   - wechat (微信通知)")
             logger.info("   - telegram (Telegram通知)")
+            logger.info("   - serverchan3 (Server酱³通知)")
             return True
         except Exception as e:
             logger.error(f"升级notification_channels表类型失败: {e}")
@@ -2107,7 +2125,14 @@ Cookie数量: {cookie_count}
             # 处理一些可能的变体
             'dingding': 'dingtalk',
             'weixin': 'wechat',
-            'tg': 'telegram'
+            'tg': 'telegram',
+            # ★ B-1：Server酱³。此处对未知类型兜底成 'qq'，必须显式登记，
+            #   否则 legacy 迁移会把 serverchan3 静默改写成 qq。
+            'serverchan3': 'serverchan3',
+            'serverchan': 'serverchan3',
+            'sc3': 'serverchan3',
+            'sctp': 'serverchan3',
+            'ft07': 'serverchan3'
         }
         return type_mapping.get(old_type.lower(), 'qq')
     

@@ -7,7 +7,7 @@
 
 ## B-1　添加 Server酱³（SC3）通知渠道
 
-**提出**：用户（第 45 轮追加）　　**状态**：待排期　　**优先级**：中
+**提出**：用户（第 45 轮追加）　　**状态**：已实现，待真实凭据做端到端（2026-09-16 收口）　　**优先级**：中
 
 ### 需求
 
@@ -53,6 +53,22 @@
   在拿到之前只能验证：配置校验、URL 拼装、错误分支、以及"未配置时给出明确提示"。
 * 不要把 SendKey 写进仓库或日志（本项目日志有脱敏机制，落点时需接入）。
 * SC3 与旧版 Turbo 的接口不同，**只实现 SC3**，不要顺带兼容旧版（避免又引入一条需要维护的链路）。
+
+### 实施结果（2026-09-16 收口）
+
+| 项 | 结论 |
+|---|---|
+| 后端 | `utils/notification_dispatcher.py`：别名归一（`serverchan3`/`serverchan`/`sc3`/`sctp`/`ft07`）· `resolve_serverchan3_uid` / `build_serverchan3_request` / `interpret_serverchan3_response` 三个**纯函数** · `_send_serverchan3_notification` + 分发分支 |
+| 前端 | 通知渠道页新增卡片与弹窗（SendKey 必填 / uid / tag / 标题 / 卡片摘要）；列表类型徽章显示「Server酱³」 |
+| **阻塞 1（已修）** | 保存返回 400：`notification_channels.type` 的 SQLite CHECK 约束里没有 `serverchan3`。SQLite **不能 ALTER 一个 CHECK**，沿用本项目既有的「重建表」做法 → 新增 **db_version 1.8** 步进调用 `upgrade_notification_channels_types()`；同时给该函数加**幂等守卫**（DDL 已含 serverchan3 就跳过重建），并在类型映射里登记 serverchan3，避免重建时被 `type_mapping.get(old_type,'qq')` 兜底改写成 qq |
+| **阻塞 2（已修）** | `POST /notification-templates/test` 是一条独立的内联发送循环，SC3 会落到「不支持的渠道类型」。改为**委派给 dispatcher**（单一实现，避免测试链路与真实链路各写一套 SC3 规则） |
+| 顺手修的缺陷 | ① SC3「未发送」日志打的是 `request['ok']`（永远显示 False）→ 改 `request['error']`；② 测试通知的兜底 except 用 `str(e)`，`TimeoutError` 这类空消息异常会渲染成「渠道名 ()」→ 改 `str(e) or type(e).__name__` |
+| 门禁 | AST 契约一致 ✓ · 运行时路由表 **216/216** ✓ · 容器全量 **354 用例全过**（新增本批 3 例迁移回归 + 上一会话 17 例 SC3 用例） |
+| WebUI 识图 | 卡片 / 弹窗 / 「通知渠道添加成功」toast / 列表回显（类型徽章 = Server酱³、配置四项齐全）逐张核对 |
+| 真实链路 | 建 TEST- SC3 渠道 → 200 落库 → 测试通知**真的走到 SC3 发送**（日志落在 `notification_dispatcher.py` 的真实 POST 行）→ 删除 200 → 列表回到 0；`scan_residue` = `{}` |
+| ⚠️ 端到端推送仍未完成 | 测试容器**没有外网**（curl 连 baidu 都超时，DNS 能解析）→ 表现为 10s `TimeoutError`。**必须在有外网的环境 + 用户真实 `sctp` SendKey/uid** 才能完成上面第 3 条验收 |
+
+新增工具：`tools/check_residue.py` —— 免掉 `docker exec ... python3 -c "..."` 的多层引号地狱（踩坑 §7-4），可直接当门禁用（退出码 1 = 有残留）。
 
 ---
 

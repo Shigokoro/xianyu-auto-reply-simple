@@ -7496,6 +7496,22 @@ async def test_notification_template(data: TestNotificationIn, current_user: Dic
                             else:
                                 failed_channels.append(f"{channel_name} (HTTP {resp.status})")
 
+            elif channel_type in ('serverchan3', 'serverchan', 'sc3', 'sctp', 'ft07'):
+                # ★ B-1：测试通知复用 utils/notification_dispatcher 的单实现（URL/参数/判定），
+                #   避免「测试链路」与「真实链路」各写一套 SC3 规则而漂移。
+                from utils.notification_dispatcher import send_channel_notification
+                sent = await send_channel_notification(
+                    channel_type,
+                    config_data,
+                    template,
+                    title='测试通知',
+                    account_id='test',
+                )
+                if sent:
+                    success_channels.append(channel_name)
+                else:
+                    failed_channels.append(f"{channel_name} (Server酱³发送失败，详见日志)")
+
             elif channel_type == 'email':
                 failed_channels.append(f"{channel_name} (邮件测试暂不支持)")
 
@@ -7506,7 +7522,9 @@ async def test_notification_template(data: TestNotificationIn, current_user: Dic
             logger.error(f"渠道 {channel_name} 发送失败: {e}")
             import traceback
             logger.error(traceback.format_exc())
-            failed_channels.append(f"{channel_name} ({str(e)})")
+            # ★ B-1 顺手修：TimeoutError / CancelledError 这类异常的 str(e) 是空串，
+            #   原来会渲染成「渠道名 ()」，操作者看不到任何原因。
+            failed_channels.append(f"{channel_name} ({str(e) or type(e).__name__})")
 
     # 返回结果
     if success_channels:

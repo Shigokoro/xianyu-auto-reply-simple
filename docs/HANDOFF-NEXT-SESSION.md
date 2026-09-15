@@ -118,6 +118,12 @@ P0 3/3、P1 16/17。重点：`F-16` 卡券确认标记 · `F-2` 落地回执 · 
 * 落点：`utils/notification_dispatcher.py`（`normalize_channel_type` 别名 + `_send_serverchan3_notification` + `send_channel_notification` 分支）、`notification_channels.config` 存 `uid/sendkey/tags/short`、前端通知渠道页卡片与弹窗；
 * **前置条件：需要用户提供真实 SendKey 与 uid** 才能端到端验收。
 
+> **2026-09-16 状态更新（第 47 轮）**：B-1 已实现并收口，两个阻塞都已修（① CHECK 约束走
+> db_version 1.8 重建表迁移 + 幂等守卫；② `/notification-templates/test` 委派给 dispatcher）。
+> 门禁：AST 一致 · 运行时 216/216 · 容器全量 **354 用例**全过 · WebUI 识图 + 真实链路（建/测/删）
+> 通过 · 残留为空。**唯一未完成项**：真机推送验收 —— 测试容器没有外网（curl 连 baidu 都超时），
+> 需要在有外网的环境配真实 `sctp` SendKey/uid。细节见 `docs/BACKLOG.md`（B-1 实施结果）。
+
 ### C3 第五刀（可选）
 
 手动发货路由还剩约 400 行：发货组循环（`_build_delivery_send_groups` 之后的逐组发送、平台确认、

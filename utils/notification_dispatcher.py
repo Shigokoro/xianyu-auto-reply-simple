@@ -445,7 +445,7 @@ async def _send_serverchan3_notification(config_data: Dict[str, Any], message: s
     """发送 Server酱³ 推送（标题 / tags / 内容）。"""
     request = build_serverchan3_request(config_data, message, title=title)
     if not request['ok']:
-        logger.warning(f"【{account_id}】Server酱³通知未发送: {request['ok']}")
+        logger.warning(f"【{account_id}】Server酱³通知未发送: {request['error']}")
         return False
 
     async with aiohttp.ClientSession() as session:
