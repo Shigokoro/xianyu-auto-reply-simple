@@ -233,7 +233,22 @@ POST /api/orders/{order_id}/deliver 是 reply_server 里最大的路由（627 �
 **C3 的收益是"可测性"，不是行数** —— 这一点在动手前就写在计划里，现在有了实证：
 11 个此前无法验证的分支变成了可单测的纯函数。
 
-累计（C 开始至今）：reply_server.py 14,992 -> 14,570（**−422**）。
+累计（C 开始至今）：reply_server.py 14,992 -> 14,556（**−436**）。
+
+## C3（2/n）· 响应信封与进度文案抽成纯函数
+
+| 文件 | 说明 |
+|---|---|
+| `services/delivery_result.py` | 响应信封（fail / delivery_failed / ok / 两条短路成功）+ 决策（待补完成下标 / 补完成失败文案 / delivered 判定）+ 进度文案（逐单元片段 / 聚合汇总） |
+| `tests/test_services_delivery_result.py` | 15 个用例，逐字面钉死每条用户可见文案与判定 |
+
+为什么值得抽：这些文案会**直接显示给操作者**，而 `delivered` 决定前端是否刷新订单列表 ——
+都是对外契约，却埋在 627 行 async 路由里没有测试。抽取后 reply_server.py 该块 32 行 -> 17 行。
+
+★ 抽取过程中我自己的一个 bug 被新用例当场抓住：
+`MESSAGE_SEPARATOR = "，"` 写成了 `"，",`（多了逗号 -> 元组），`ok()` 直接 AttributeError。
+纯函数 + 毫秒级用例的价值就在这里。
+
 
 
 

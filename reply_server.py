@@ -27,6 +27,7 @@ from collections import defaultdict
 import cookie_manager
 from db_manager import db_manager
 from services import delivery_preflight      # ★ C3：手动发货前置判定（纯函数）
+from services import delivery_result          # ★ C3：响应信封与进度文案（纯函数）
 from config import RISK_CONTROL
 from file_log_collector import setup_file_logging, get_file_log_collector
 from ai_reply_engine import ai_reply_engine
@@ -13496,7 +13497,9 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
                 return {"success": False, "delivered": False, "message": f"重置发货状态失败: {reset_error}"}
 
         progress_summary_before = xianyu_instance._summarize_delivery_progress(order_id, expected_quantity)
-        pending_finalize_units = [] if effective_send_only else list(progress_summary_before.get('pending_finalize_unit_indexes') or [])
+        pending_finalize_units = delivery_result.pending_finalize_indexes(
+            progress_summary_before, effective_send_only
+        )
         finalize_completed_units = 0
         for unit_index in pending_finalize_units:
             pending_finalize_meta = xianyu_instance._get_pending_delivery_finalization_meta(order_id, unit_index)
@@ -13509,7 +13512,7 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
                 item_id=item_id
             )
             if not finalize_result.get('success'):
-                finalize_error = finalize_result.get('error') or f'检测到第 {unit_index} 个发货单元已发送记录，但补完成收尾失败'
+                finalize_error = delivery_result.finalize_error_text(unit_index, finalize_result)
                 if hasattr(xianyu_instance, '_is_platform_confirm_failure_error') and xianyu_instance._is_platform_confirm_failure_error(finalize_error):
                     xianyu_instance._mark_delivery_pending_platform_confirm(
                         order_id=order_id,
@@ -13530,7 +13533,7 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
                         status='sent',
                         last_error=finalize_error
                     )
-                return {"success": False, "delivered": False, "message": finalize_error}
+                return delivery_result.fail(finalize_error)
 
             xianyu_instance._persist_delivery_finalization_state(
                 order_id=order_id,
@@ -13558,8 +13561,8 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
         if not remaining_unit_indexes:
             aggregate_status = progress_after_finalize.get('aggregate_status')
             if aggregate_status == 'shipped':
-                return {"success": True, "delivered": True, "message": "订单所有发货单元都已完成，本次仅补完成未收尾记录"}
-            return {"success": True, "delivered": True, "message": "订单当前没有可补发的未完成单元"}
+                return delivery_result.all_units_done()
+            return delivery_result.no_remaining_units()
 
         unit_results = []
         prepared_units = []
@@ -13952,43 +13955,28 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
 
         finalized_now = [r for r in unit_results if r.get('status') == 'finalized']
         card_sent_now = [r for r in unit_results if r.get('status') == 'card_sent']
-        pending_finalize_now = [r for r in unit_results if r.get('status') == 'pending_finalize']
-        failed_now = [r for r in unit_results if r.get('status') == 'failed']
 
-        message_parts = []
-        if finalize_completed_units > 0:
-            message_parts.append(f"已补完成 {finalize_completed_units} 个未收尾单元")
-        if card_sent_now:
-            message_parts.append(f"仅补发卡券成功 {len(card_sent_now)} 个单元（未调用平台确认发货）")
-        if finalized_now:
-            message_parts.append(f"本次补发成功 {len(finalized_now)} 个单元")
-        if pending_finalize_now:
-            message_parts.append(f"仍有 {len(pending_finalize_now)} 个单元待补确认")
-        if failed_now:
-            message_parts.append(f"仍有 {len(failed_now)} 个单元补发失败")
+        # ★ C3（第二刀）：响应信封与进度文案已抽到 services/delivery_result.py（纯函数）；
+        #   这里保持原有顺序：逐单元文案 -> 聚合汇总 -> delivered 判定 -> 空文案兜底。
+        message_parts = delivery_result.unit_message_parts(finalize_completed_units, unit_results)
+        aggregate_message = delivery_result.aggregate_status_message(
+            progress_summary_after, expected_quantity
+        )
+        if aggregate_message:
+            message_parts.append(aggregate_message)
 
-        aggregate_status = progress_summary_after.get('aggregate_status')
-        if aggregate_status == 'shipped':
-            message_parts.append(f"订单已全部完成（{progress_summary_after.get('finalized_count', 0)}/{expected_quantity}）")
-        elif aggregate_status == 'partial_pending_finalize':
-            message_parts.append(
-                f"订单当前为待补确认（已完成 {progress_summary_after.get('finalized_count', 0)}/{expected_quantity}，待补确认 {progress_summary_after.get('pending_finalize_count', 0)}）"
-            )
-        elif aggregate_status == 'partial_success':
-            message_parts.append(
-                f"订单当前为部分发货（已完成 {progress_summary_after.get('finalized_count', 0)}/{expected_quantity}，待补发 {progress_summary_after.get('remaining_count', 0)}）"
-            )
-
-        delivered = bool(finalized_now or card_sent_now or finalize_completed_units > 0)
+        delivered = delivery_result.delivered_flag(
+            finalized_now, card_sent_now, finalize_completed_units
+        )
         if not message_parts:
-            message_parts.append("订单当前没有可推进的发货单元")
+            message_parts.append(delivery_result.MSG_EMPTY_PROGRESS)
 
         # 已发货订单补发失败时，把订单状态恢复为「已发货」，
         # 避免本地显示"待发货"与平台实际状态（已发货）不一致造成误导。
         if already_shipped and not delivered:
             try:
                 db_manager.insert_or_update_order(order_id=order_id, order_status='shipped', cookie_id=cookie_id)
-                message_parts.append("补发未成功，订单状态已恢复为已发货")
+                message_parts.append(delivery_result.MSG_RESTORE_SHIPPED)
                 log_with_user(
                     'warning',
                     f"手动发货: 订单 {order_id} 补发未成功，状态已恢复为「已发货」（与平台一致）",
@@ -13997,13 +13985,13 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
             except Exception as restore_error:
                 logger.warning(f"恢复订单已发货状态失败: {restore_error}")
 
-        return {"success": True, "delivered": delivered, "message": '，'.join(message_parts)}
+        return delivery_result.ok(delivered, message_parts)
 
     except Exception as e:
         log_with_user('error', f"手动发货异常: 订单 {order_id} - {str(e)}", current_user)
         import traceback
         logger.error(f"手动发货异常堆栈: {traceback.format_exc()}")
-        return {"success": False, "delivered": False, "message": f"发货失败: {str(e)}"}
+        return delivery_result.delivery_failed(e)
 
 
 async def _apply_platform_status_fallback(order_id: str, platform_status: str, cookie_id: str, context: str) -> bool:
