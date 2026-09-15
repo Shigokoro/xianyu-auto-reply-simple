@@ -2060,6 +2060,14 @@ class XianyuLive:
         #   连续跑了 15 小时以上，"订单状态解析为 unknown" 当日计数 91 次。
         #   这里加：尝试次数上限 + 指数退避 + 陈年订单不发闸门。
         self._stale_recovery_attempts: Dict[str, Dict[str, float]] = {}
+
+        # ★ F7：订单状态"接口兜底"的限流表与间隔。
+        #   兜底要起一个无头浏览器去抓历史订单页，成本不低，
+        #   所以按订单限流（默认 30 分钟一次）。
+        self._platform_status_fallback_times: Dict[str, float] = {}
+        self._platform_status_fallback_interval = max(60.0, float(
+            os.environ.get("XY_PLATFORM_STATUS_FALLBACK_INTERVAL", "1800") or 1800
+        ))
         self._stale_recovery_max_attempts = max(1, int(
             os.environ.get("XY_STALE_RECOVERY_MAX_ATTEMPTS", "3") or 3
         ))
@@ -5419,6 +5427,79 @@ class XianyuLive:
             buyer_id=buyer_id,
             source=source,
         )
+
+    async def _platform_status_fallback(self, order_id: str, *, context: str) -> Optional[str]:
+        """订单详情拿不到状态时，用历史订单接口兜底（★ F7）。
+
+        为什么需要：`fetch_platform_order_status` 此前**只**被
+        `/api/orders/{id}/refresh` 调用 —— 也就是只有人工点「刷新」才会走接口兜底。
+        其余自动链路（详情刷新、状态信号强刷、_recover_stale_unsettled_orders、
+        _recover_recent_missing_orders、历史同步）都只调 fetch_order_detail_info，
+        页面解析一旦持续失败，状态就永久停更 —— 自动评价（要求 completed）也跟着永不执行。
+
+        生产实证：订单 5125871666408017934 平台侧 2026-08-04 已完成，
+        本地一直是 shipped、is_rated=0；该账号当日 91 次详情解析为 unknown。
+
+        成本控制：这个接口要起一个无头浏览器去抓历史订单页，
+        所以按订单限流（XY_PLATFORM_STATUS_FALLBACK_INTERVAL，默认 1800 秒），
+        并且只在"确实没拿到状态"时才被调用。
+
+        写入走 OrderStatusHandler（★ F9：不直写），失败/被拒都如实记录。
+        """
+        target = str(order_id or '').strip()
+        if not target:
+            return None
+
+        now = time.time()
+        last = self._platform_status_fallback_times.get(target, 0.0)
+        if now - last < self._platform_status_fallback_interval:
+            logger.info(
+                f"【{self.cookie_id}】订单接口兜底限流中，跳过: order_id={target}, "
+                f"距上次 {int(now - last)} 秒（间隔 {int(self._platform_status_fallback_interval)} 秒）"
+            )
+            return None
+        self._platform_status_fallback_times[target] = now
+
+        try:
+            platform_status, _candidate = await self.fetch_platform_order_status(target, max_orders=30)
+        except Exception as fallback_error:
+            logger.warning(
+                f"【{self.cookie_id}】订单接口兜底异常: order_id={target}, "
+                f"context={context}, error={self._safe_str(fallback_error)}"
+            )
+            return None
+
+        if not platform_status:
+            logger.warning(
+                f"【{self.cookie_id}】订单接口兜底未取到平台状态: order_id={target}, context={context}"
+            )
+            return None
+
+        try:
+            from order_status_handler import order_status_handler
+            applied = await asyncio.to_thread(
+                order_status_handler.update_order_status,
+                target, platform_status, self.cookie_id, f"接口兜底({context})",
+            )
+        except Exception as write_error:
+            logger.warning(
+                f"【{self.cookie_id}】订单接口兜底写入异常: order_id={target}, "
+                f"error={self._safe_str(write_error)}"
+            )
+            return None
+
+        if applied:
+            logger.warning(
+                f"【{self.cookie_id}】接口兜底成功纠正订单状态: order_id={target}, "
+                f"status={platform_status}, context={context}"
+            )
+            return platform_status
+
+        logger.warning(
+            f"【{self.cookie_id}】接口兜底取到 {platform_status}，但被状态机拒绝: "
+            f"order_id={target}, context={context}"
+        )
+        return None
 
     async def fetch_platform_order_status(self, order_id: str, max_orders: int = 30):
         """通过历史订单接口（HTTP）查询指定订单的平台状态。
@@ -12202,6 +12283,9 @@ class XianyuLive:
                         logger.info(f"【{self.cookie_id}】📊 订单状态: {order_status} (source={order_status_source})")
                     elif raw_order_status and raw_order_status.lower() == 'unknown':
                         logger.warning(f"【{self.cookie_id}】订单状态解析为unknown，跳过状态字段写库")
+                        # ★ F7：详情页解析不出状态时走接口兜底（限流）。
+                        #   旧代码只有人工点「刷新」才会兜底，自动链路一律停更。
+                        await self._platform_status_fallback(order_id, context="详情页状态解析为unknown")
 
                     if spec_name and spec_value:
                         logger.info(f"【{self.cookie_id}】📋 规格名称: {spec_name}")
@@ -12403,6 +12487,8 @@ class XianyuLive:
                     return result
                 else:
                     logger.warning(f"【{self.cookie_id}】订单详情获取失败: {order_id}")
+                    # ★ F7：页面抓不到就试接口兜底（限流），避免状态永久停更。
+                    await self._platform_status_fallback(order_id, context="详情页获取失败")
                     return None
 
             except Exception as e:
