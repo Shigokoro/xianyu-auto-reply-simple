@@ -15,6 +15,11 @@ services:
       dockerfile: Dockerfile-cn
     image: xianyu-auto-reply-l4:latest
     container_name: xianyu-auto-reply-l4
+    # 容器内 PID 1 用 tini：否则 bash -c 入口不转发 SIGTERM，docker stop 必走 10s 超时被 SIGKILL
+    # 实测对照：无 init -> Exited(137) 耗时 10s；有 init -> Exited(143) 耗时 1s
+    init: true
+    # 优雅退出预留时间（应用关闭链含滑块 worker 有界等待，最长 10s）
+    stop_grace_period: 20s
     restart: unless-stopped
     user: "0:0"
     entrypoint: ["/bin/bash", "-c", "dos2unix /app/entrypoint.sh 2>/dev/null || true; bash /app/entrypoint.sh"]
