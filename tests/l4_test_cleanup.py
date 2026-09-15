@@ -41,6 +41,9 @@ TEST_TABLES: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     # ★ S3/F-3：会话ID缓存也要纳入残留扫描（旧行一旦被测试写入而没清掉，
     #   会影响后续"从持久化缓存取会话ID"的行为，比别的残留更危险）
     ("conversation_cid_cache", ("cookie_id", "peer_uid")),
+    # ★ S2：默认回复是**按账号一行**（cookie_id 是主键，不是命名实体）——验证时必须改完还原；
+    #   登记在这里是为了"万一没还原"也能被 scan_residue 抓出来（内容带 TEST- 前缀）
+    ("default_replies", ("cookie_id", "reply_content")),
 )
 
 

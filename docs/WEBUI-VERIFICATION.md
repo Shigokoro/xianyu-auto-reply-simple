@@ -638,3 +638,39 @@ GET /static/login.html -> 200
 * 残留：CRUD 数据一律 `TEST-` 前缀，跑完 `scan_residue = {}`；
 * 本批**未改任何产品代码**（纯验证）；门禁照跑以证明基线未漂移：AST 契约一致 ·
   运行时 **216/216** · 容器全量 **366 用例**全过。
+
+---
+
+## 第 13 轮（2026-09-16）· S2 加深：卡券管理 + 自动回复的真实 CRUD / 改完还原
+
+### 卡券管理：新增 / 编辑 / 删除全链路（**走页面自己的函数**）
+
+| 步骤 | 实测 |
+|---|---|
+| 新增 | `showAddCardModal()` → `#cardName` + `#cardType=text` + `#textContent` → `saveCard()`：列表 0→1，记录 `{id:165, name:'TEST-S2-卡券', type:'text', text:'TEST-S2-固定文字内容', enabled:true}`，toast「卡券保存成功」 |
+| 编辑 | `editCard(id)` 回填 → 改文字 → `updateCard()`：回读 `TEST-S2-固定文字内容已编辑`，toast「卡券更新成功」 |
+| 删除 | `deleteCard(id)`：列表 1→0，DOM 回到「暂无卡券数据」 |
+| 全程 | `jsErrors = 0`；识图 `_webtest/l4/s2crud-cards.png`（列表 1 行 + 统计「总卡券数 1 / 固定文字 1」+ 保存成功 toast） |
+
+### 自动回复：**改完还原**（它不是一次性测试数据，而是账号配置）
+
+`default_replies` 以 `cookie_id` 为主键（**按账号一行**，不是命名实体），所以验证方式不是"建了再删"，
+而是 **记录 → 设值 → 校验 → 还原 → 再校验**：
+
+| 步骤 | 实测 |
+|---|---|
+| 记录原始 | `{'enabled': false, 'reply_content': '', 'reply_once': false}` |
+| 设值 | 走页面 `saveDefaultReply()`（PUT）→ 回读 `reply_content='TEST-S2-默认回复内容（请忽略）'`、`enabled=true` |
+| 还原 | 三个字段写回原值 → 回读一致 ⇒ **`restoredExactly = true`**（逐字段 JSON 比对） |
+| 直查库 | `default_replies = [('default', 0, None, 0)]` ⇒ 确实还原（API 的 `''` 与库里的 `NULL` 等价） |
+
+### 顺带加固：把"按账号一行"的表纳入残留扫描
+
+`default_replies` 原本**不在** `l4_test_cleanup` 的残留扫描表里 —— 这类"按账号一行"的表最容易漏
+（清理脚本只管有名字的实体）。已登记 `("default_replies", ("cookie_id", "reply_content"))`，
+于是"万一没还原"也能被 `scan_residue` 抓出来（同类的 `conversation_cid_cache` 是上一轮加的）。
+
+### 验证
+
+* 残留：`scan_residue = {}`（卡券已删、默认回复已还原）✓
+* 容器全量 **366 用例全过**（本批动了测试支撑文件，故照跑）· AST 契约一致 · 运行时 **216/216**
