@@ -42,7 +42,7 @@ import sys
 import aiohttp
 from collections import defaultdict, deque
 from typing import Any, Dict, Optional, Tuple
-from db_manager import db_manager
+from db_manager import db_manager, MANUAL_RESET_REASON_MARKER
 from utils.notification_dispatcher import (
     build_face_verify_notification,
     dispatch_account_notifications,
@@ -4552,6 +4552,21 @@ class XianyuLive:
         except Exception as reset_error:
             logger.warning(f"【{self.cookie_id}】重置发货单元状态异常: {self._safe_str(reset_error)}")
 
+        # ★ F5：删除发货单元会抹掉"这个订单发过货"的唯一证据，
+        #   而纠偏闸门（_should_accept_order_detail_status_correction）正是靠
+        #   "已发货 + 无证据"来判定"其实从没发过货"，从而允许把状态改回待发货 ——
+        #   接着 15 分钟巡检或买家任意消息又会自动发一次卡，形成重复发卡。
+        #   所以这里留一条**持久化**的人工重置记录，闸门据此把该订单一律视为"有证据"。
+        try:
+            self._record_delivery_log(
+                order_id=order_id,
+                status='skipped',
+                reason=MANUAL_RESET_REASON_MARKER,
+                channel='manual',
+            )
+        except Exception as marker_error:
+            logger.warning(f"【{self.cookie_id}】记录人工重置标记失败: {self._safe_str(marker_error)}")
+
         # 内存侧：已发货集合、发货时间、延迟锁
         try:
             self.delivery_sent_orders.discard(order_id)
@@ -4592,7 +4607,7 @@ class XianyuLive:
 
         logger.warning(
             f"【{self.cookie_id}】{reason}: 已重置订单 {order_id} 发货状态"
-            f"（清理发货单元 {removed_units} 条，订单状态退回 paid），允许重新发送"
+            f"（清理发货单元 {removed_units} 条，订单状态退回 pending_ship），允许重新发送"
         )
         return {'reset_units': removed_units}
 
@@ -4743,7 +4758,29 @@ class XianyuLive:
         state_count = int(summary.get('state_count') or 0)
         finalized_count = int(summary.get('finalized_count') or 0)
         pending_finalize_count = int(summary.get('pending_finalize_count') or 0)
-        return state_count > 0 or finalized_count > 0 or pending_finalize_count > 0
+        if state_count > 0 or finalized_count > 0 or pending_finalize_count > 0:
+            return True
+
+        # ★ F5：发货单元可能被"人工强制重发"删掉了 —— 那不是"从没发过货"。
+        #   人工重置过的订单一律按"有证据"处理，闸门因此保持关闭，
+        #   不会被一次页面解析（source=selector/button）把状态改回待发货。
+        try:
+            from db_manager import db_manager as _db_for_reset
+            if _db_for_reset.has_manual_delivery_reset(normalized_order_id):
+                logger.warning(
+                    f"【{self.cookie_id}】订单 {normalized_order_id} 发货单元为空，但存在人工重置记录，"
+                    f"按已有发货证据处理（避免被纠偏回待发货导致重复发卡）"
+                )
+                return True
+        except Exception as marker_error:
+            # 查不到就保守地按"有证据"处理 —— 宁可少纠偏，也不要重复发卡
+            logger.warning(
+                f"【{self.cookie_id}】查询人工重置记录失败，按已有发货证据处理: "
+                f"{self._safe_str(marker_error)}"
+            )
+            return True
+
+        return False
 
     def _reserve_order_detail_force_refresh(self, order_id: str, *, reason: str,
                                             log_prefix: str = "", cooldown_seconds: float = None) -> bool:

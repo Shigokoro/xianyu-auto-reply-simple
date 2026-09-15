@@ -17,6 +17,11 @@ from urllib.parse import parse_qs, urlparse
 from cryptography.fernet import Fernet, InvalidToken
 from loguru import logger
 
+# F5: 人工重置发货状态的日志标记。
+#   纠偏闸门靠它区分"从没发过货"和"发过但被人工重置"，避免重复发卡。
+MANUAL_RESET_REASON_MARKER = 'MANUAL_RESET_FOR_RESEND'
+
+
 class DBManager:
     """SQLite数据库管理，持久化存储Cookie和关键字"""
     
@@ -5521,6 +5526,32 @@ Cookie数量: {cookie_count}
             except Exception as e:
                 logger.error(f"获取订单全部发货 finalize 状态失败: {e}")
                 return []
+
+    def has_manual_delivery_reset(self, order_id: str) -> bool:
+        """该订单是否经历过"人工重置发货状态"（F5）。
+
+        手动强制重发 / 已发货订单补发卡券会 DELETE 掉 delivery_finalization_states，
+        于是"已发货 + 无任何发货单元"这个组合会被纠偏闸门
+        (_should_accept_order_detail_status_correction) 误判成"其实从没发过货"，
+        从而允许把状态改回待发货；接着 15 分钟巡检或买家任意消息
+        又会触发一次自动发货 —— 重复发卡。
+
+        生产实证：11 条 shipped 订单里有 4 条完全没有发货单元记录。
+        所以"人工重置过"这件事必须留下持久化痕迹供闸门查询。
+        """
+        if not order_id:
+            return False
+        with self.lock:
+            try:
+                cursor = self.conn.cursor()
+                cursor.execute(
+                    "SELECT 1 FROM delivery_logs WHERE order_id = ? AND reason LIKE ? LIMIT 1",
+                    (order_id, "%" + MANUAL_RESET_REASON_MARKER + "%"),
+                )
+                return cursor.fetchone() is not None
+            except Exception as e:
+                logger.error(f"查询人工重置记录失败: {e}")
+                return False
 
     def reset_delivery_finalization_states(self, order_id: str) -> int:
         """删除订单的全部发货单元状态（人工强制重发前调用）。返回删除行数。"""
