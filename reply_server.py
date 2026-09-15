@@ -32,6 +32,7 @@ from services import delivery_reason          # ★ C3：发货日志原因的�
 from services import delivery_unit            # ★ C3：发货单元的形状与失败文案（纯函数）
 from services import delivery_resend          # ★ C3：强制重发前置重置的判定与文案（纯函数）
 from conn.session import TaskRegistry         # ★ C-13/C-15 接线：常驻后台任务按名字管理（幂等/异常不丢）
+from services import sales_stats              # ★ C3 第五刀第 2 段：销售额过滤与聚合（纯函数）
 from config import RISK_CONTROL
 from file_log_collector import setup_file_logging, get_file_log_collector
 from ai_reply_engine import ai_reply_engine
@@ -1762,57 +1763,26 @@ async def get_sales_data(
         # 执行查询
         orders = db_manager.execute_query(query, params)
         
-        # 处理数据
-        sales_by_date = {}
-        total_sales = 0.0
-        valid_count = 0
-        skipped_invalid_amount = 0
-        skipped_ineligible_status = 0
-
-        for order in orders:
-            amount_str = order[0]
-            effective_sales_at = order[1]
-            order_status = order[2]
-
-            if not is_sales_eligible_order_status(order_status):
-                skipped_ineligible_status += 1
-                continue
-
-            amount = parse_order_amount_value(amount_str)
-            if amount is None:
-                skipped_invalid_amount += 1
-                continue
-
-            local_date = utc_timestamp_to_local_date_string(effective_sales_at)
-            if not local_date:
-                continue
-
-            total_sales += amount
-            valid_count += 1
-
-            if local_date not in sales_by_date:
-                sales_by_date[local_date] = 0
-            sales_by_date[local_date] += amount
+        # ★ C3 第五刀第 2 段：过滤规则 + 聚合都移到 services/sales_stats.py（纯函数，可单测）。
+        #   判据函数由本处注入 —— services 层不反向依赖 kernel/utils。
+        kept, skipped_invalid_amount, skipped_ineligible_status = sales_stats.filter_sales_rows(
+            orders,
+            is_eligible_status=is_sales_eligible_order_status,
+            parse_amount=parse_order_amount_value,
+            to_local=utc_timestamp_to_local_date_string,
+        )
+        formatted_data, total_sales, valid_count = sales_stats.sales_by_date(kept)
 
         logger.info(
             f"销售额数据统计完成: valid_count={valid_count}, skipped_invalid_amount={skipped_invalid_amount}, "
             f"skipped_ineligible_status={skipped_ineligible_status}"
         )
-        
-        # 转换为列表格式
-        formatted_data = [
-            {
-                'date': date,
-                'amount': round(amount, 2)
-            }
-            for date, amount in sorted(sales_by_date.items())
-        ]
-        
+
         return {
             'success': True,
             'data': {
                 'sales': formatted_data,
-                'total': round(total_sales, 2),
+                'total': total_sales,
                 'count': valid_count
             },
             'message': '获取销售额数据成功'
@@ -1883,55 +1853,28 @@ async def get_sales_summary(
         )
         all_orders = db_manager.execute_query(query, [month_start_utc] + cookie_ids)
 
-        # 计算销售额
-        today_sales = 0.0
-        week_sales = 0.0
-        month_sales = 0.0
-        skipped_invalid_amount = 0
-        skipped_ineligible_status = 0
-
-        for order in all_orders:
-            amount_str = order[0]
-            effective_sales_at = order[1]
-            order_status = order[2]
-
-            if not is_sales_eligible_order_status(order_status):
-                skipped_ineligible_status += 1
-                continue
-
-            amount = parse_order_amount_value(amount_str)
-            if amount is None:
-                skipped_invalid_amount += 1
-                continue
-
-            local_effective_sales_at = utc_timestamp_to_local_datetime(effective_sales_at)
-            if not local_effective_sales_at:
-                continue
-
-            if local_effective_sales_at >= month_start:
-                month_sales += amount
-
-            if local_effective_sales_at >= week_start:
-                week_sales += amount
-
-            if local_effective_sales_at >= today_start:
-                today_sales += amount
+        # ★ C3 第五刀第 2 段：与 /api/sales 共用同一套过滤规则（此前是各写一遍）
+        kept, skipped_invalid_amount, skipped_ineligible_status = sales_stats.filter_sales_rows(
+            all_orders,
+            is_eligible_status=is_sales_eligible_order_status,
+            parse_amount=parse_order_amount_value,
+            to_local=utc_timestamp_to_local_datetime,
+        )
+        windows = sales_stats.sales_windows(
+            kept, month_start=month_start, week_start=week_start, today_start=today_start
+        )
 
         logger.info(
             f"销售额摘要统计完成: skipped_invalid_amount={skipped_invalid_amount}, "
             f"skipped_ineligible_status={skipped_ineligible_status}"
         )
-        
-        today_sales = round(today_sales, 2)
-        week_sales = round(week_sales, 2)
-        month_sales = round(month_sales, 2)
-        
+
         return {
             'success': True,
             'data': {
-                'today_sales': today_sales,
-                'week_sales': week_sales,
-                'month_sales': month_sales,
+                'today_sales': windows['today_sales'],
+                'week_sales': windows['week_sales'],
+                'month_sales': windows['month_sales'],
                 'update_time': now.strftime('%Y-%m-%d %H:%M:%S')
             },
             'message': '获取销售额摘要成功'

@@ -43,5 +43,13 @@
   ],
   "provided_by": "services.delivery_reason.extract_spec_mode_context",
   "pinned_by_test": "tests/test_services_delivery_reason.py"
+ },
+ "GET /api/sales": {
+  "keys": [
+   "amount",
+   "date"
+  ],
+  "provided_by": "services.sales_stats.sales_by_date（逐日期条目 {'date','amount'}）",
+  "pinned_by_test": "tests/test_services_sales_stats.py"
  }
 }
