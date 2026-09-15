@@ -14656,6 +14656,40 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
         return {"success": False, "delivered": False, "message": f"发货失败: {str(e)}"}
 
 
+async def _apply_platform_status_fallback(order_id: str, platform_status: str, cookie_id: str, context: str) -> bool:
+    """把"平台接口兜底"拿到的订单状态**经状态机**写入（★ F9）。
+
+    旧代码在刷新接口的两处兜底里直接 `db_manager.insert_or_update_order(...)`，
+    绕过了三件事：
+      1. 状态机的合法转移校验（`_is_valid_status_transition`）；
+      2. `pre_refund_status` 维护；
+      3. **`order.updated` 事件** —— 于是多标签页 / 其它会话的状态不同步。
+
+    这里统一走 `OrderStatusHandler.update_order_status`（它内部把这三点都做了）。
+
+    update_order_status 是同步的（内部是 SQLite I/O），用 to_thread 挪出事件循环 ——
+    与 C-08 同一个理由：不要在事件循环上做同步数据库操作。
+    """
+    try:
+        from order_status_handler import order_status_handler
+        applied = await asyncio.to_thread(
+            order_status_handler.update_order_status,
+            order_id, platform_status, cookie_id, context,
+        )
+        if not applied:
+            logger.warning(
+                f"平台状态兜底被状态机拒绝，保留数据库现有状态: "
+                f"order_id={order_id}, incoming={platform_status}, context={context}"
+            )
+        return bool(applied)
+    except Exception as fallback_write_error:
+        logger.warning(
+            f"平台状态兜底写入失败: order_id={order_id}, "
+            f"error={fallback_write_error}"
+        )
+        return False
+
+
 @app.post('/api/orders/{order_id}/refresh')
 async def refresh_order_status(order_id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """刷新订单状态 - 从闲鱼平台获取最新订单状态"""
@@ -14714,17 +14748,23 @@ async def refresh_order_status(order_id: str, current_user: Dict[str, Any] = Dep
                     platform_status = None
                     logger.warning(f"订单接口兜底异常: {fallback_error}")
                 if platform_status:
-                    db_manager.insert_or_update_order(
-                        order_id=order_id,
-                        order_status=platform_status,
-                        cookie_id=cookie_id,
+                    # ★ F9：不再直写，统一走状态机（校验 + pre_refund + order.updated 事件）
+                    applied = await _apply_platform_status_fallback(
+                        order_id, platform_status, cookie_id, "刷新接口页面解析失败的平台兜底"
                     )
-                    new_status = platform_status
-                    log_with_user(
-                        'info',
-                        f"刷新订单状态: 页面解析失败，已用订单接口兜底获取平台状态 -> {platform_status}",
-                        current_user,
-                    )
+                    if applied:
+                        new_status = platform_status
+                        log_with_user(
+                            'info',
+                            f"刷新订单状态: 页面解析失败，已用订单接口兜底获取平台状态 -> {platform_status}",
+                            current_user,
+                        )
+                    else:
+                        log_with_user(
+                            'warning',
+                            f"刷新订单状态: 接口兜底取到 {platform_status}，但被状态机拒绝，保留原状态",
+                            current_user,
+                        )
 
             status_changed = db_manager._normalize_order_status(old_status) != db_manager._normalize_order_status(new_status)
             log_with_user('info', f"刷新订单状态成功: 订单 {order_id}, 状态: {old_status} -> {new_status}", current_user)
@@ -14742,7 +14782,10 @@ async def refresh_order_status(order_id: str, current_user: Dict[str, Any] = Dep
             except Exception as fallback_error:
                 logger.warning(f"订单接口兜底异常: {fallback_error}")
             if platform_status:
-                db_manager.insert_or_update_order(order_id=order_id, order_status=platform_status, cookie_id=cookie_id)
+                # ★ F9：同上，统一走状态机
+                await _apply_platform_status_fallback(
+                    order_id, platform_status, cookie_id, "刷新接口详情获取失败的平台兜底"
+                )
                 log_with_user(
                     'info',
                     f"刷新订单状态: 详情获取失败，已用订单接口兜底获取平台状态 -> {platform_status}",

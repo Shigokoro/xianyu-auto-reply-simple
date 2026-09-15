@@ -221,6 +221,15 @@ class DBManager:
             logger.warning(f"检测到未映射订单状态，按原值保存: {status}")
         return mapped
 
+    # ★ F9：系统认可的订单状态全集（与 _normalize_order_status 的 status_map 一致）。
+    #   未映射的状态一律不得写库 —— 见 resolve_external_order_status 里的守卫。
+    #   注意 unknown 不在此列：它是"没有信息"的哨兵值，由调用方另行处理。
+    KNOWN_ORDER_STATUSES = frozenset({
+        'processing', 'pending_payment', 'pending_ship', 'partial_success',
+        'partial_pending_finalize', 'shipped', 'completed', 'refunding',
+        'refund_cancelled', 'cancelled',
+    })
+
     def _get_order_status_priority(self, status: str) -> int:
         normalized = self._normalize_order_status(status)
         priority_map = {
@@ -245,6 +254,19 @@ class DBManager:
         if not normalized_incoming or normalized_incoming == 'unknown':
             return None
 
+        # ★ F9：未映射的状态一律拒绝 —— 旧代码在这里**放行**，而且是双重放行：
+        #   1) 下面"当前状态为空就早返回"会把未映射状态直接当成新状态；
+        #   2) 即便走到优先级比较，_get_order_status_priority 对未映射状态返回 0，
+        #      "双方优先级都非 0"的条件短路，整条守卫被跳过。
+        #   生产实例：paid（强制重发写的，见 F4 —— 与 unknown 同类的统计/评价盲区）。
+        #   所以判定必须放在**早返回之前**。
+        if normalized_incoming not in self.KNOWN_ORDER_STATUSES:
+            logger.warning(
+                f"拒绝写入未映射的订单状态: source={source}, "
+                f"current={normalized_current}, incoming={normalized_incoming!r}"
+            )
+            return normalized_current or None
+
         if not normalized_current or normalized_current == 'unknown':
             return normalized_incoming
 
@@ -258,6 +280,7 @@ class DBManager:
             'refunding': {'processing', 'pending_payment', 'pending_ship', 'partial_success', 'partial_pending_finalize', 'shipped'},
             'cancelled': {'processing', 'pending_payment', 'pending_ship', 'partial_success', 'partial_pending_finalize', 'shipped', 'completed', 'refunding'},
         }
+
 
         blocked_incoming = blocked_incoming_map.get(normalized_current, set())
         if normalized_incoming in blocked_incoming:
