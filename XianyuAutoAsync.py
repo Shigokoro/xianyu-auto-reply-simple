@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlparse
 from loguru import logger
 import websockets
 from conn.queue import BoundedMessageQueue, Priority, classify
+from conn.locks import CrossLoopLock
 from conn.router import InboundKind, RoutingDecision, decide
 from conn.router import inspect as inspect_inbound
 from conn.session import (
@@ -282,7 +283,12 @@ class XianyuLive:
     _lock_hold_info = {}
 
     # 独立的锁字典，用于订单详情获取（不使用延迟锁机制）
-    _order_detail_locks = defaultdict(lambda: asyncio.Lock())
+    # ★ F10：订单详情锁必须是**跨事件循环**安全的。
+    #   本进程有两个循环（WS 主循环 + uvicorn 后台线程自己的循环），
+    #   asyncio.Lock 绑定首次 await 的循环，跨循环使用会抛错；
+    #   旧代码"发现循环不匹配就换一把新锁"——那等于没有互斥，
+    #   同一订单会被两个循环并发抓取（两个无头浏览器 + 两个 read-modify-write）。
+    _order_detail_locks = defaultdict(CrossLoopLock)
     # 记录订单详情锁的使用时间
     _order_detail_lock_times = {}
 
@@ -4700,6 +4706,14 @@ class XianyuLive:
 
             # 清理过期的订单详情锁
             for order_id in expired_detail_locks:
+                # ★ F10：只删"确实没人持有"的锁。
+                #   旧代码无条件删 —— 若某次抓详情耗时超过 max_age_seconds，
+                #   锁会在**仍被持有**时被删掉，下一个调用者拿到一把全新的锁，
+                #   于是同一订单又被并发抓取（与"重建锁"是同一类漏洞）。
+                stale_lock = self._order_detail_locks.get(order_id)
+                if stale_lock is not None and getattr(stale_lock, "locked", lambda: False)():
+                    self._order_detail_lock_times[order_id] = current_time
+                    continue
                 if order_id in self._order_detail_locks:
                     del self._order_detail_locks[order_id]
                 if order_id in self._order_detail_lock_times:
@@ -12068,16 +12082,10 @@ class XianyuLive:
         # 使用独立的订单详情锁，不与自动发货锁冲突
         order_detail_lock = self._order_detail_locks[order_id]
 
-        # 如果锁绑定了不同的事件循环（如从 Web API 调用），创建新锁
-        try:
-            current_loop = asyncio.get_running_loop()
-            lock_loop = getattr(order_detail_lock, '_loop', None)
-            if lock_loop is not None and lock_loop is not current_loop:
-                order_detail_lock = asyncio.Lock()
-                self._order_detail_locks[order_id] = order_detail_lock
-                logger.info(f"【{self.cookie_id}】订单详情锁 {order_id} 事件循环不匹配，已重建")
-        except RuntimeError:
-            pass
+        # ★ F10：这里原本有"锁绑定了不同事件循环就换一把新锁"的逻辑 —— 已删除。
+        #   换锁等于放弃互斥：WS 线程持有旧锁抓详情的同时，API 线程拿着新锁
+        #   也会去抓同一订单。现在用 CrossLoopLock（底层 threading.Lock + 轮询），
+        #   两个循环之间真正互斥，不再需要"重建"。
 
         # 记录订单详情锁的使用时间
         self._order_detail_lock_times[order_id] = time.time()
