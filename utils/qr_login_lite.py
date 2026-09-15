@@ -32,7 +32,7 @@ import requests
 from loguru import logger
 
 from utils.build_cookies import UA, _MTOP_HEADERS, build_initial_session
-from utils.xianyu_utils import generate_device_id
+from kernel.xianyu_utils import generate_device_id
 
 
 _PASSPORT_HEADERS = {
@@ -112,7 +112,7 @@ def qrcode_login_lite(
 
     Returns:
         cookies_dict: 登录后 `.goofish.com` 与 `.mmstat.com` 域全部 cookie 的扁平 dict，
-            可直接喂给 `utils.xianyu_utils.trans_cookies` 反向使用，或拼成 cookie 头串。
+            可直接喂给 `kernel.xianyu_utils.trans_cookies` 反向使用，或拼成 cookie 头串。
         account_info: {'unb', 'tracknick', 'device_id'}。
 
     Raises:

@@ -1,7 +1,7 @@
 import unittest
 from unittest import mock
 
-import utils.xianyu_slider_stealth as slider_module
+import kernel.slider_stealth as slider_module
 
 
 class _FakeResponse:

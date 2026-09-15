@@ -33,11 +33,11 @@ from blacklist_service import blacklist_service
 from message_filter_service import message_filter_service
 from utils.qr_login import qr_login_manager
 from utils.qr_login_lite import qrcode_login_lite
-from utils.xianyu_utils import trans_cookies
+from kernel.xianyu_utils import trans_cookies
 from utils.image_utils import image_manager
 from utils.item_pagination import MAX_ITEM_LIST_PAGE_SIZE
 from utils.product_sku import ProductSkuValidationError, normalize_sku_config
-from utils.time_utils import (
+from kernel.time_utils import (
     LOCAL_TIMEZONE,
     get_local_now,
     local_date_to_utc_end_exclusive,
@@ -5264,7 +5264,7 @@ def _get_latest_risk_log_epoch_for_account(account_id: str) -> Optional[float]:
     注意：风控日志的 created_at/updated_at 由 SQLite CURRENT_TIMESTAMP 写入（UTC），
     必须用 parse_db_timestamp 按 UTC 解析，否则 Asia/Shanghai 部署会有 8 小时偏差。
     """
-    from utils.time_utils import parse_db_timestamp
+    from kernel.time_utils import parse_db_timestamp
     logs = db_manager.get_risk_control_logs(cookie_id=str(account_id), limit=5)
     latest = None
     for log in logs:
@@ -5365,7 +5365,7 @@ async def _execute_password_login(session_id: str, account_id: str, account: str
     try:
         _vnc_active = False
         try:
-            from utils.xianyu_slider_stealth import is_vnc_client_connected
+            from kernel.slider_stealth import is_vnc_client_connected
             _vnc_active = bool(is_vnc_client_connected())
         except Exception:
             pass
@@ -5421,7 +5421,7 @@ async def _execute_password_login(session_id: str, account_id: str, account: str
                 return
         
         # 导入 XianyuSliderStealth
-        from utils.xianyu_slider_stealth import XianyuSliderStealth
+        from kernel.slider_stealth import XianyuSliderStealth
         import base64
         import io
         
@@ -5887,7 +5887,7 @@ async def _execute_password_login(session_id: str, account_id: str, account: str
             finally:
                 # 清理实例（释放并发槽位）
                 try:
-                    from utils.xianyu_slider_stealth import concurrency_manager
+                    from kernel.slider_stealth import concurrency_manager
                     if concurrency_manager.unregister_instance(account_id, slider_instance):
                         log_with_user('debug', f"已释放并发槽位: {account_id}", current_user)
                 except Exception as cleanup_e:
@@ -5942,11 +5942,11 @@ async def _execute_manual_cookie_import(
     current_user: Dict[str, Any],
 ):
     try:
-        from utils.xianyu_slider_stealth import (
+        from kernel.slider_stealth import (
             XianyuSliderStealth,
             probe_cookie_verification_from_cookie,
         )
-        from utils.slider_orchestrator import run_slider_with_fallback
+        from kernel.slider_orchestrator import run_slider_with_fallback
         from XianyuAutoAsync import XianyuLive
 
         existing_cookie_info = db_manager.get_cookie_details(account_id) or {}
@@ -6154,7 +6154,7 @@ async def _execute_manual_cookie_import(
                 logger.error(traceback.format_exc())
             finally:
                 try:
-                    from utils.xianyu_slider_stealth import concurrency_manager
+                    from kernel.slider_stealth import concurrency_manager
                     concurrency_manager.unregister_instance(account_id, slider_instance)
                 except Exception:
                     pass

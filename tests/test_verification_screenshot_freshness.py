@@ -9,7 +9,7 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 import reply_server
-from utils.time_utils import parse_db_timestamp
+from kernel.time_utils import parse_db_timestamp
 
 
 class LatestRiskLogEpochUtcTest(unittest.TestCase):

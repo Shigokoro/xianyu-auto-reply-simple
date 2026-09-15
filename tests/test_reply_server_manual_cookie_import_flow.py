@@ -74,9 +74,9 @@ class ReplyServerManualCookieImportFlowTest(unittest.TestCase):
                 current_user={"user_id": 1, "username": "admin"},
             )
 
-        with mock.patch("utils.xianyu_slider_stealth.XianyuSliderStealth", return_value=fake_slider), \
-             mock.patch("utils.xianyu_slider_stealth.probe_cookie_verification_from_cookie", return_value=probe_result), \
-             mock.patch("utils.xianyu_slider_stealth.concurrency_manager.unregister_instance"), \
+        with mock.patch("kernel.slider_stealth.XianyuSliderStealth", return_value=fake_slider), \
+             mock.patch("kernel.slider_stealth.probe_cookie_verification_from_cookie", return_value=probe_result), \
+             mock.patch("kernel.slider_stealth.concurrency_manager.unregister_instance"), \
              mock.patch("XianyuAutoAsync.XianyuLive.protected_merge_cookie_dicts", return_value={
                  "incoming_missing_protected_fields": [],
                  "preserved_protected_fields": [],

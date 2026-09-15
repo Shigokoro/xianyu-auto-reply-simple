@@ -567,7 +567,7 @@ class XianyuSearcher:
                     pass  # slider_success 已经在上面设置
                 else:
                     # 普通滑块：使用 XianyuSliderStealth（同步API）
-                    from utils.xianyu_slider_stealth import XianyuSliderStealth
+                    from kernel.slider_stealth import XianyuSliderStealth
                     
                     # 创建滑块处理实例
                     slider_handler = XianyuSliderStealth(

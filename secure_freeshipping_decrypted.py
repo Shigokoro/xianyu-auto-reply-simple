@@ -2,7 +2,7 @@ import asyncio
 import time
 import aiohttp
 from loguru import logger
-from utils.xianyu_utils import trans_cookies, generate_sign
+from kernel.xianyu_utils import trans_cookies, generate_sign
 
 
 class SecureFreeshipping:

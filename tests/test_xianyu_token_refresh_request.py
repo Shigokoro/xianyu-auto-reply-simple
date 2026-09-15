@@ -2,7 +2,7 @@ import unittest
 from unittest import mock
 
 from XianyuAutoAsync import ConnectionState, XianyuLive
-from utils.slider_orchestrator import (
+from kernel.slider_orchestrator import (
     extract_x5_cookies,
     has_x5_cookie,
     run_slider_with_fallback,
@@ -99,7 +99,7 @@ class SliderOrchestratorTest(unittest.TestCase):
                     "data": {"cookies": {"unb": "remote_user", "x5sec": "remote_ticket"}},
                 }
 
-        with mock.patch("utils.slider_orchestrator.requests.post", return_value=_FakeResponse()) as post_mock:
+        with mock.patch("kernel.slider_orchestrator.requests.post", return_value=_FakeResponse()) as post_mock:
             result = run_slider_with_fallback(
                 _PrimarySlider(),
                 "https://example.com/punish?action=captcha",
@@ -230,7 +230,7 @@ class XianyuTokenRefreshRequestTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch("XianyuAutoAsync.db_manager.get_cookie_details", return_value={}), \
              mock.patch("XianyuAutoAsync.log_captcha_event"), \
              mock.patch.dict("os.environ", {"XY_SLIDER_DRISSION_FALLBACK": "0"}), \
-             mock.patch("utils.xianyu_slider_stealth.XianyuSliderStealth", _FakeSlider):
+             mock.patch("kernel.slider_stealth.XianyuSliderStealth", _FakeSlider):
             result = await live._handle_captcha_verification(
                 {"data": {"url": "https://example.com/punish?action=captcha"}}
             )
@@ -269,7 +269,7 @@ class XianyuTokenRefreshRequestTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch("XianyuAutoAsync.db_manager.get_cookie_details", return_value={}), \
              mock.patch("XianyuAutoAsync.log_captcha_event"), \
              mock.patch.dict("os.environ", {"XY_SLIDER_DRISSION_FALLBACK": "0"}), \
-             mock.patch("utils.xianyu_slider_stealth.XianyuSliderStealth", _FakeSlider):
+             mock.patch("kernel.slider_stealth.XianyuSliderStealth", _FakeSlider):
             result = await live._handle_captcha_verification(
                 {"data": {"url": "https://example.com/punish?action=captcha"}}
             )

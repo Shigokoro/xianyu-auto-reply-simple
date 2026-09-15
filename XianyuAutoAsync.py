@@ -13,7 +13,7 @@ from enum import Enum
 from urllib.parse import parse_qs, urlparse
 from loguru import logger
 import websockets
-from utils.xianyu_utils import (
+from kernel.xianyu_utils import (
     decrypt, generate_mid, generate_uuid, trans_cookies,
     generate_device_id, generate_sign
 )
@@ -643,7 +643,7 @@ class XianyuLive:
         因此不再把标记文件当作接管信号。
         """
         try:
-            from utils.xianyu_slider_stealth import is_vnc_client_connected
+            from kernel.slider_stealth import is_vnc_client_connected
             if is_vnc_client_connected():
                 return True
         except Exception:
@@ -7328,7 +7328,7 @@ class XianyuLive:
 
         timeout = self._get_soft_auth_token_preflight_timeout()
         try:
-            from utils.xianyu_slider_stealth import probe_cookie_verification_from_cookie
+            from kernel.slider_stealth import probe_cookie_verification_from_cookie
 
             logger.info(
                 f"【{self.cookie_id}】开始{normalized_source}软Token预检，timeout={timeout:.1f}s（失败不阻断原流程）"
@@ -7546,7 +7546,7 @@ class XianyuLive:
         full_version = '139.0.0.0'
         browser_family = 'chrome'
         try:
-            from utils.xianyu_slider_stealth import XianyuSliderStealth
+            from kernel.slider_stealth import XianyuSliderStealth
             detector = XianyuSliderStealth.__new__(XianyuSliderStealth)
             info = detector._detect_local_browser_info() or {}
             detected_version = str(info.get('version') or '').strip()
@@ -7578,7 +7578,7 @@ class XianyuLive:
         if raw in {'0', 'false', 'no', 'off'}:
             return True
         try:
-            from utils.xianyu_slider_stealth import (
+            from kernel.slider_stealth import (
                 is_vnc_client_connected,
                 was_vnc_recently_connected,
             )
@@ -8429,8 +8429,8 @@ class XianyuLive:
             # 使用滑块验证器（独立实例，解决并发冲突）
             try:
                 # 使用集成的滑块验证方法（无需猴子补丁）
-                from utils.xianyu_slider_stealth import XianyuSliderStealth
-                from utils.slider_orchestrator import run_slider_async_with_fallback
+                from kernel.slider_stealth import XianyuSliderStealth
+                from kernel.slider_orchestrator import run_slider_async_with_fallback
                 logger.info(f"【{self.cookie_id}】XianyuSliderStealth导入成功，使用滑块验证")
 
                 # 读取账号配置以决定浏览器模式（默认无头）
@@ -8462,7 +8462,7 @@ class XianyuLive:
                 # 这样验证请求的时机取决于"人何时连上 VNC"，不再呈固定周期规律。
                 _fb = getattr(slider_stealth, 'last_verification_feedback', None) or {}
                 if str(_fb.get('status') or '') == 'manual_required_vnc_wait':
-                    from utils.xianyu_slider_stealth import is_vnc_client_connected
+                    from kernel.slider_stealth import is_vnc_client_connected
                     await self.send_token_refresh_notification(
                         "需要人工接管验证：请用 VNC 客户端连接 10.0.0.1:8092（无密码）完成滑块验证，接通后系统将自动开始",
                         "manual_vnc_wait",
@@ -9077,7 +9077,7 @@ class XianyuLive:
                 return False
             
             # 使用集成的 Playwright 登录方法（无需猴子补丁）
-            from utils.xianyu_slider_stealth import XianyuSliderStealth
+            from kernel.slider_stealth import XianyuSliderStealth
             browser_mode = "有头" if show_browser else "无头"
             logger.info(f"【{self.cookie_id}】开始使用{browser_mode}浏览器进行密码登录刷新Cookie...")
             logger.info(f"【{self.cookie_id}】使用账号: {username}")
@@ -10248,7 +10248,7 @@ class XianyuLive:
         else:
             logger.warning("cookies中没有找到_m_h5_tk token")
 
-        from utils.xianyu_utils import generate_sign
+        from kernel.xianyu_utils import generate_sign
         sign = generate_sign(params['t'], token, data_val)
         params['sign'] = sign
 
@@ -14573,7 +14573,7 @@ class XianyuLive:
         try:
             import asyncio
             from playwright.async_api import async_playwright
-            from utils.xianyu_utils import trans_cookies
+            from kernel.xianyu_utils import trans_cookies
 
             logger.info(f"【{target_cookie_id}】开始使用扫码登录cookie获取真实cookie...")
             logger.info(f"【{target_cookie_id}】扫码cookie长度: {len(qr_cookies_str)}")
@@ -14963,7 +14963,7 @@ class XianyuLive:
         try:
             import asyncio
             from playwright.async_api import async_playwright
-            from utils.xianyu_utils import trans_cookies
+            from kernel.xianyu_utils import trans_cookies
 
             logger.info(f"【{self.cookie_id}】开始使用当前cookie访问指定页面获取真实cookie...")
             logger.info(f"【{self.cookie_id}】当前cookie长度: {len(current_cookies_str)}")

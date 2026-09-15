@@ -53,7 +53,7 @@ def main() -> int:
     if args.stealth_mode != "auto":
         os.environ["XY_SLIDER_STEALTH_MODE"] = args.stealth_mode
 
-    from utils.xianyu_slider_stealth import XianyuSliderStealth, resolve_verification_url_from_cookie
+    from kernel.slider_stealth import XianyuSliderStealth, resolve_verification_url_from_cookie
 
     target_url = args.url or resolve_verification_url_from_cookie(cookie, proxy)
     print(f"verification_url={target_url}")

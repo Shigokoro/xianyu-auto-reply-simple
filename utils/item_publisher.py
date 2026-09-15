@@ -9,7 +9,7 @@ import aiohttp
 from PIL import Image
 from loguru import logger
 
-from utils.xianyu_utils import generate_sign, trans_cookies
+from kernel.xianyu_utils import generate_sign, trans_cookies
 from utils.product_sku import build_sku_payload_fields, normalize_sku_config
 
 

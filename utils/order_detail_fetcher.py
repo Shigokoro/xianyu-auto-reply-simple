@@ -14,7 +14,7 @@ import re
 import json
 from threading import Lock
 from collections import defaultdict
-from utils.time_utils import parse_local_datetime_text_to_db_utc
+from kernel.time_utils import parse_local_datetime_text_to_db_utc
 
 # 修复Docker环境中的asyncio事件循环策略问题
 if sys.platform.startswith('linux') or os.getenv('DOCKER_ENV'):

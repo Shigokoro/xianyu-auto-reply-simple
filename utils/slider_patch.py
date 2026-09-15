@@ -579,7 +579,7 @@ def patch_check_date_validity():
     try:
         # 尝试多种导入方式
         try:
-            from utils.xianyu_slider_stealth import XianyuSliderStealth
+            from kernel.slider_stealth import XianyuSliderStealth
         except ImportError:
             try:
                 from xianyu_slider_stealth import XianyuSliderStealth
@@ -924,7 +924,7 @@ def patch_simulate_slide():
     try:
         # 尝试多种导入方式
         try:
-            from utils.xianyu_slider_stealth import XianyuSliderStealth
+            from kernel.slider_stealth import XianyuSliderStealth
         except ImportError:
             try:
                 from xianyu_slider_stealth import XianyuSliderStealth
@@ -1574,7 +1574,7 @@ def patch_login_with_password_headful():
     try:
         # 尝试多种导入方式
         try:
-            from utils.xianyu_slider_stealth import XianyuSliderStealth
+            from kernel.slider_stealth import XianyuSliderStealth
         except ImportError:
             try:
                 from xianyu_slider_stealth import XianyuSliderStealth
@@ -2111,7 +2111,7 @@ def patch_check_date_validity_force_allow():
     """追加一个干净补丁，确保日期校验永久放行。"""
     try:
         try:
-            from utils.xianyu_slider_stealth import XianyuSliderStealth
+            from kernel.slider_stealth import XianyuSliderStealth
         except ImportError:
             from xianyu_slider_stealth import XianyuSliderStealth
 

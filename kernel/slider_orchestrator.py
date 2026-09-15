@@ -63,7 +63,7 @@ def _manual_takeover_active(slider: Any) -> bool:
     if _env_bool("XY_ENABLE_AUTO_SLIDER", False):
         return False
     try:
-        from utils.xianyu_slider_stealth import (
+        from kernel.slider_stealth import (
             is_vnc_client_connected,
             was_vnc_recently_connected,
         )
@@ -231,7 +231,7 @@ def _run_drissionpage_fallback(
     """运行 DrissionPage 兜底引擎并返回严格判定结果。"""
     try:
         if handler_factory is None:
-            from utils.refresh_util import DrissionHandler
+            from kernel.slider_fallback import DrissionHandler
             handler_factory = DrissionHandler
         handler = handler_factory(
             max_retries=max_retries,

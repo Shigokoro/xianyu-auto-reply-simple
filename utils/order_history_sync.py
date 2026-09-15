@@ -6,8 +6,8 @@ import aiohttp
 from loguru import logger
 
 from utils.order_detail_fetcher import OrderDetailFetcher
-from utils.time_utils import parse_db_timestamp, parse_local_datetime_text_to_db_utc
-from utils.xianyu_utils import generate_sign, trans_cookies
+from kernel.time_utils import parse_db_timestamp, parse_local_datetime_text_to_db_utc
+from kernel.xianyu_utils import generate_sign, trans_cookies
 
 
 ORDER_LIST_API_URL = 'https://h5api.m.goofish.com/h5/mtop.taobao.idle.trade.merchant.sold.get/1.0/'

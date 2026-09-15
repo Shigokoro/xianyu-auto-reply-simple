@@ -8,7 +8,7 @@ import json
 import time
 import aiohttp
 from loguru import logger
-from utils.xianyu_utils import generate_sign, trans_cookies
+from kernel.xianyu_utils import generate_sign, trans_cookies
 
 
 class SecureConfirm:

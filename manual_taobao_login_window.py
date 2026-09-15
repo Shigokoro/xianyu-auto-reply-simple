@@ -31,7 +31,7 @@ def log(message: str) -> None:
 
 def main() -> int:
     from db_manager import db_manager
-    from utils.xianyu_slider_stealth import XianyuSliderStealth, is_vnc_client_connected
+    from kernel.slider_stealth import XianyuSliderStealth, is_vnc_client_connected
 
     if not is_vnc_client_connected():
         log("VNC 未连接，人工登录窗口不启动（请先连接 VNC 再触发）")

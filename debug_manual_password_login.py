@@ -57,7 +57,7 @@ def main() -> int:
         "proxy_pass": args.proxy_pass,
     }
 
-    from utils.xianyu_slider_stealth import XianyuSliderStealth
+    from kernel.slider_stealth import XianyuSliderStealth
 
     headless = True if args.headless else not args.show_browser
     print(f"account_id={args.account_id}")

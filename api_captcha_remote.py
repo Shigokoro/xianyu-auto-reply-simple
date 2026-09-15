@@ -77,8 +77,8 @@ async def slider_solve(request: SliderSolveRequest):
         return {"success": False, "message": "punish 链接必须以 http:// 或 https:// 开头", "data": None}
 
     try:
-        from utils.xianyu_slider_stealth import XianyuSliderStealth
-        from utils.slider_orchestrator import run_slider_async_with_fallback
+        from kernel.slider_stealth import XianyuSliderStealth
+        from kernel.slider_orchestrator import run_slider_async_with_fallback
 
         account_id = str(request.account_id or "external").strip() or "external"
         slider = XianyuSliderStealth(
