@@ -896,22 +896,9 @@ class ChangePasswordRequest(BaseModel):
     new_password: str
 
 
-class RegisterRequest(BaseModel):
-    username: str
-    email: str
-    password: str
-    verification_code: str
-
-
 class RegisterResponse(BaseModel):
     success: bool
     message: str
-
-
-class SendCodeRequest(BaseModel):
-    email: str
-    session_id: Optional[str] = None
-    type: Optional[str] = 'register'  # 'register' 或 'login'
 
 
 class SendCodeResponse(BaseModel):
@@ -1365,44 +1352,6 @@ async def login_page():
             return HTMLResponse(f.read())
     else:
         return HTMLResponse('<h3>Login page not found</h3>')
-
-
-# 注册页面路由
-@app.get('/register.html', response_class=HTMLResponse)
-async def register_page():
-    # 检查注册是否开启
-    from db_manager import db_manager
-    registration_enabled = db_manager.get_system_setting('registration_enabled')
-    if registration_enabled != 'true':
-        return HTMLResponse('''
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <title>注册已关闭</title>
-            <meta charset="utf-8">
-            <style>
-                body { font-family: Arial, sans-serif; text-align: center; padding: 50px; }
-                .message { color: #666; font-size: 18px; }
-                .back-link { margin-top: 20px; }
-                .back-link a { color: #007bff; text-decoration: none; }
-            </style>
-        </head>
-        <body>
-            <h2>🚫 注册功能已关闭</h2>
-            <p class="message">系统管理员已关闭用户注册功能</p>
-            <div class="back-link">
-                <a href="/">← 返回首页</a>
-            </div>
-        </body>
-        </html>
-        ''', status_code=403)
-
-    register_path = os.path.join(static_dir, 'register.html')
-    if os.path.exists(register_path):
-        with open(register_path, 'r', encoding='utf-8') as f:
-            return HTMLResponse(f.read())
-    else:
-        return HTMLResponse('<h3>Register page not found</h3>')
 
 
 # 管理页面（不需要服务器端认证，由前端JavaScript处理）
@@ -2059,139 +2008,6 @@ async def verify_captcha(request: VerifyCaptchaRequest):
         return VerifyCaptchaResponse(
             success=False,
             message="图形验证码验证失败"
-        )
-
-
-# 发送验证码接口（需要先验证图形验证码）
-@app.post('/send-verification-code')
-async def send_verification_code(request: SendCodeRequest):
-    from db_manager import db_manager
-
-    try:
-        # 检查是否已验证图形验证码
-        # 通过检查数据库中是否存在已验证的图形验证码记录
-        with db_manager.lock:
-            cursor = db_manager.conn.cursor()
-            current_time = time.time()
-
-            # 查找最近5分钟内该session_id的验证记录
-            # 由于验证成功后验证码会被删除，我们需要另一种方式来跟踪验证状态
-            # 这里我们检查该session_id是否在最近验证过（通过检查是否有已删除的记录）
-
-            # 为了简化，我们要求前端在验证图形验证码成功后立即发送邮件验证码
-            # 或者我们可以在验证成功后设置一个临时标记
-            pass
-
-        # 根据验证码类型进行不同的检查
-        if request.type == 'register':
-            # 注册验证码：检查邮箱是否已注册
-            existing_user = db_manager.get_user_by_email(request.email)
-            if existing_user:
-                return SendCodeResponse(
-                    success=False,
-                    message="该邮箱已被注册"
-                )
-        elif request.type == 'login':
-            # 登录验证码：检查邮箱是否存在
-            existing_user = db_manager.get_user_by_email(request.email)
-            if not existing_user:
-                return SendCodeResponse(
-                    success=False,
-                    message="该邮箱未注册"
-                )
-
-        # 生成验证码
-        code = db_manager.generate_verification_code()
-
-        # 保存验证码到数据库
-        if not db_manager.save_verification_code(request.email, code, request.type):
-            return SendCodeResponse(
-                success=False,
-                message="验证码保存失败，请稍后重试"
-            )
-
-        # 发送验证码邮件
-        if await db_manager.send_verification_email(request.email, code):
-            return SendCodeResponse(
-                success=True,
-                message="验证码已发送到您的邮箱，请查收"
-            )
-        else:
-            return SendCodeResponse(
-                success=False,
-                message="验证码发送失败，请检查邮箱地址或稍后重试"
-            )
-
-    except Exception as e:
-        logger.error(f"发送验证码失败: {e}")
-        return SendCodeResponse(
-            success=False,
-            message="发送验证码失败，请稍后重试"
-        )
-
-
-# 用户注册接口
-@app.post('/register')
-async def register(request: RegisterRequest):
-    from db_manager import db_manager
-
-    # 检查注册是否开启
-    registration_enabled = db_manager.get_system_setting('registration_enabled')
-    if registration_enabled != 'true':
-        logger.warning(f"【{request.username}】注册失败: 注册功能已关闭")
-        return RegisterResponse(
-            success=False,
-            message="注册功能已关闭，请联系管理员"
-        )
-
-    try:
-        logger.info(f"【{request.username}】尝试注册，邮箱: {request.email}")
-
-        # 验证邮箱验证码
-        if not db_manager.verify_email_code(request.email, request.verification_code):
-            logger.warning(f"【{request.username}】注册失败: 验证码错误或已过期")
-            return RegisterResponse(
-                success=False,
-                message="验证码错误或已过期"
-            )
-
-        # 检查用户名是否已存在
-        existing_user = db_manager.get_user_by_username(request.username)
-        if existing_user:
-            logger.warning(f"【{request.username}】注册失败: 用户名已存在")
-            return RegisterResponse(
-                success=False,
-                message="用户名已存在"
-            )
-
-        # 检查邮箱是否已注册
-        existing_email = db_manager.get_user_by_email(request.email)
-        if existing_email:
-            logger.warning(f"【{request.username}】注册失败: 邮箱已被注册")
-            return RegisterResponse(
-                success=False,
-                message="该邮箱已被注册"
-            )
-
-        # 创建用户
-        if db_manager.create_user(request.username, request.email, request.password):
-            logger.info(f"【{request.username}】注册成功")
-            return RegisterResponse(
-                success=True,
-                message="注册成功，请登录"
-            )
-        else:
-            logger.error(f"【{request.username}】注册失败: 数据库操作失败")
-            return RegisterResponse(
-                success=False,
-                message="注册失败，请稍后重试"
-            )
-
-    except Exception as e:
-        logger.error(f"【{request.username}】注册异常: {e}")
-        return RegisterResponse(
-            success=False,
-            message="注册失败，请稍后重试"
         )
 
 
@@ -7974,29 +7790,15 @@ def update_system_setting(key: str, setting_data: SystemSettingIn, current_user:
 
 @app.get('/registration-status')
 def get_registration_status():
-    """获取注册开关状态（公开接口，无需认证）"""
-    from db_manager import db_manager
-    try:
-        enabled_str = db_manager.get_system_setting('registration_enabled')
-        logger.info(f"从数据库获取的注册设置值: '{enabled_str}'")  # 调试信息
+    """注册开关状态（公开接口，无需认证）。
 
-        # 如果设置不存在，默认为开启
-        if enabled_str is None:
-            enabled_bool = True
-            message = '注册功能已开启'
-        else:
-            enabled_bool = enabled_str == 'true'
-            message = '注册功能已开启' if enabled_bool else '注册功能已关闭'
-
-        logger.info(f"解析后的注册状态: enabled={enabled_bool}, message='{message}'")  # 调试信息
-
-        return {
-            'enabled': enabled_bool,
-            'message': message
-        }
-    except Exception as e:
-        logger.error(f"获取注册状态失败: {e}")
-        return {'enabled': True, 'message': '注册功能已开启'}  # 出错时默认开启
+    ★ D4（S1-P5b）：多用户注册入口已整体移除 —— /register.html 页面与
+    /register、/send-verification-code 接口都已删除。本接口保留只是为了
+    兼容仍在调用它的登录页 JS（它负责隐藏「立即注册」区块），
+    因此语义**固定为关闭**，并且不再读 system_settings：
+    那个开关只影响一个已经不存在的能力，继续读它只会让攻击面看起来还在。
+    """
+    return {'enabled': False, 'message': '注册功能已移除（单用户部署）'}
 
 
 @app.get('/login-info-status')
@@ -8020,39 +7822,9 @@ def get_login_info_status():
         return {"enabled": True}
 
 
-class RegistrationSettingUpdate(BaseModel):
-    enabled: bool
-
-
 class LoginInfoSettingUpdate(BaseModel):
     enabled: bool
 
-
-@app.put('/registration-settings')
-def update_registration_settings(setting_data: RegistrationSettingUpdate, admin_user: Dict[str, Any] = Depends(require_admin)):
-    """更新注册开关设置（仅管理员）"""
-    from db_manager import db_manager
-    try:
-        enabled = setting_data.enabled
-        success = db_manager.set_system_setting(
-            'registration_enabled',
-            'true' if enabled else 'false',
-            '是否开启用户注册'
-        )
-        if success:
-            log_with_user('info', f"更新注册设置: {'开启' if enabled else '关闭'}", admin_user)
-            return {
-                'success': True,
-                'enabled': enabled,
-                'message': f"注册功能已{'开启' if enabled else '关闭'}"
-            }
-        else:
-            raise HTTPException(status_code=500, detail='更新注册设置失败')
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"更新注册设置失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
 
 @app.put('/login-info-settings')
 def update_login_info_settings(setting_data: LoginInfoSettingUpdate, admin_user: Dict[str, Any] = Depends(require_admin)):

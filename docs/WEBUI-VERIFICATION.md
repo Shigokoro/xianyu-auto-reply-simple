@@ -423,11 +423,15 @@ blacklist_service.list_platform_blacklist   (D5：保留不启用)
 | 项 | 位置 |
 |---|---|
 | `registrationEnabled` 开关 | 系统设置页（默认 `true`） |
-| 登录页「邮箱/密码」「邮箱/验证码」两个 tab + 「还没有账号？立即注册」 | `index.html` |
+| 登录页「邮箱/密码」「邮箱/验证码」两个 tab + 「还没有账号？立即注册」 | `static/login.html` |
+| 注册页（独立整页） | `static/register.html` |
 | `users` / `email_verifications` / `captcha_codes` 三张表 | `db_manager.py` |
 | 对应路由（注册/验证码/邮件验证/找回密码） | `reply_server.py` |
 
 删除需要**前后端同步**（前端有引用，不能只删后端），属 P5b 前端改造。
+
+> **第 40 轮已完成**（见文末「第 10 轮 · P5b（D4）」）。`users` 表与 `captcha_codes`
+> （单用户登录验证码）**保留** —— 前者装管理员账号，后者不属于多用户登录能力。
 ## 第 9 轮（2026-09-16）· 对抗性自审
 
 35 轮里所有测试都是我自己写的 —— **自己验自己有盲区**。
@@ -493,3 +497,59 @@ if success and status_to_write in {...} and fresh_status != status_to_write:
 
 **附带记录**：落地校验给每次自动发货带来最多 8 秒延迟（await，不阻塞事件循环）——
 这是为了让「确认发货」建立在真实回执之上，与计划的设计红线一致。
+
+---
+
+## 第 10 轮（2026-09-16）· P5b：D4 多用户登录入口整体移除
+
+### 改了什么
+
+| 层 | 移除内容 | 证据 |
+|---|---|---|
+| 后端 | `POST /register`、`POST /send-verification-code`、`GET /register.html`、`PUT /registration-settings` + `RegisterRequest`/`SendCodeRequest`/`RegistrationSettingUpdate` 三个模型 | 路由装饰器 222 → 218 |
+| 后端 | `GET /registration-status` **保留但固定返回 enabled=false**，且不再读 `system_settings` | 登录页 JS 仍在调用它，删掉会让登录页报错 |
+| 页面 | `static/register.html` 整页删除 | `/register.html` → **404** |
+| 登录页 | 两个邮箱 tab、两个邮箱表单块、「立即注册」区块、`sendVerificationCode()` | 961 → 830 行 |
+| 设置页 | 「开启用户注册」开关 + `loadRegistrationSettings()` + 保存分支 | `index.html` −3 行、`app.js` −40 行 |
+
+### 为什么登录页保留两个**空**容器 + 一个隐藏单选
+
+登录页既有 JS 在 `switchLoginType()` / `showSecurityCaptcha()` 里按 id 取用
+`emailPasswordLoginForm` / `emailCodeLoginForm`，并读 `input[name="loginType"]:checked`
+的值做分支。**直接删节点会让它抛 TypeError 并打断登录流程** —— 所以：
+
+* 两个表单块保留为 `display:none` 的空 div（同名 id 不变）；
+* 保留一个 `class="d-none"` 的 username 单选，值仍是 `username`。
+
+这条约束写进了回归测试（`test_login_page_keeps_js_contract_nodes`），
+避免后来者「顺手清理」时把登录页打死。
+
+### 验证（截图 + 识图 + 路由探测）
+
+```
+GET /                  -> 200
+GET /register.html     -> 404      ← 路由与页面都已删除
+GET /static/login.html -> 200
+```
+
+* 登录页识图复核：只有「用户名 / 密码 / 登录」+ 默认账号提示，
+  **没有**三个 tab、**没有**「还没有账号？立即注册」（`_webtest/l4/d4-login.png`）；
+* 实际登录一次：`admin` / `admin123` → 跳转 `/admin`，仪表盘正常（`d4-dashboard.png`）；
+* 系统设置页识图复核：卡片标题已是「**登录设置**」，只剩「显示默认登录信息」与
+  「登录页面安全验证」两个开关，「开启用户注册」已消失（`d4-settings4.png`）。
+
+### 踩坑记录（同类第 3 次）
+
+断言「某文案/路径已消失」时**必须先去注释**：
+
+1. `reply_server.py` 里我写的解释性 docstring 提到 `/register.html` → 假失败；
+2. `index.html` 里我写的 HTML 注释提到「开启用户注册」→ 假失败；
+3. 更早的 C-08 / F10 / F9 也是同类（注释里提到旧代码）。
+
+现在的测试统一走 `python_code_only()`（先 `ast` 去 docstring，再正则去 `#` 注释 ——
+顺序不能反，反了会因字符串里的 `#` 被截断而 `SyntaxError`）与 `html_without_comments()`。
+
+### 测试
+
+新增 `tests/test_api_single_user_login.py`（9 个用例）。容器全量 **269 个用例全过**
+（0 失败 / 0 跳过）。

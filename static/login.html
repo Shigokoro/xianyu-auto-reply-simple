@@ -124,20 +124,11 @@
     </div>
     
     <div class="login-body">
-      <!-- 登录方式选择 -->
-      <div class="login-tabs mb-4">
-        <div class="btn-group w-100" role="group">
-          <input type="radio" class="btn-check" name="loginType" id="usernameLogin" value="username" checked>
-          <label class="btn btn-outline-primary" for="usernameLogin">用户名/密码</label>
-
-          <input type="radio" class="btn-check" name="loginType" id="emailPasswordLogin" value="email-password">
-          <label class="btn btn-outline-primary" for="emailPasswordLogin">邮箱/密码</label>
-
-          <input type="radio" class="btn-check" name="loginType" id="emailCodeLogin" value="email-code">
-          <label class="btn btn-outline-primary" for="emailCodeLogin">邮箱/验证码</label>
-        </div>
-      </div>
-
+      <!-- ★ D4（S1-P5b）：多用户登录入口已移除
+           （邮箱/密码、邮箱/验证码两个 tab 与「立即注册」）。
+           保留一个隐藏的 username 单选：登录页既有 JS 会读
+           input[name="loginType"]:checked 的值做分支，删掉会直接报 TypeError。 -->
+      <input type="radio" class="d-none" name="loginType" id="usernameLogin" value="username" checked>
       <form id="loginForm">
         <!-- 用户名/密码登录 -->
         <div id="usernameLoginForm" class="login-form-section">
@@ -175,84 +166,11 @@
           </div>
         </div>
 
-        <!-- 邮箱/密码登录 -->
-        <div id="emailPasswordLoginForm" class="login-form-section" style="display: none;">
-          <div class="input-group">
-            <i class="bi bi-envelope-fill"></i>
-            <input type="email" class="form-control" id="emailForPassword" placeholder="请输入邮箱地址">
-          </div>
-
-          <div class="input-group">
-            <i class="bi bi-lock-fill"></i>
-            <input type="password" class="form-control" id="emailPassword" placeholder="请输入密码">
-          </div>
-          
-          <!-- 登录验证码（邮箱密码登录用） -->
-          <div id="emailSecurityCaptchaSection" class="mb-3">
-            <label class="form-label"><i class="bi bi-shield-check text-primary me-1"></i>安全验证</label>
-            <div class="row g-2">
-              <div class="col-7">
-                <input type="text" class="form-control" id="emailSecurityCaptchaCode" placeholder="输入验证码" maxlength="4" autocomplete="off">
-              </div>
-              <div class="col-5">
-                <div class="captcha-container" style="position: relative; height: 38px;">
-                  <img id="emailSecurityCaptchaImage" src="" alt="安全验证码"
-                       style="width: 100%; height: 100%; border: 1px solid #ddd; border-radius: 5px; cursor: pointer; object-fit: contain; background: #f8f9fa;"
-                       onclick="refreshEmailSecurityCaptcha()" title="点击刷新验证码">
-                  <div id="emailSecurityCaptchaLoading" style="display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);">
-                    <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="form-text text-muted">
-              <i class="bi bi-info-circle me-1"></i>请输入图中验证码，点击图片可刷新
-            </div>
-          </div>
-        </div>
-
-        <!-- 邮箱/验证码登录 -->
-        <div id="emailCodeLoginForm" class="login-form-section" style="display: none;">
-          <div class="input-group">
-            <i class="bi bi-envelope-fill"></i>
-            <input type="email" class="form-control" id="emailForCode" placeholder="请输入邮箱地址">
-          </div>
-
-          <!-- 图形验证码 -->
-          <div class="mb-3">
-            <label class="form-label">图形验证码</label>
-            <div class="row g-2">
-              <div class="col-7">
-                <input type="text" class="form-control" id="captchaCode" placeholder="输入4位验证码" maxlength="4">
-              </div>
-              <div class="col-5">
-                <div class="captcha-container" style="position: relative;">
-                  <img id="captchaImage" src="" alt="图形验证码"
-                       style="width: 100%; height: 38px; border: 1px solid #ddd; border-radius: 5px; cursor: pointer;"
-                       onclick="refreshCaptcha()">
-                  <div id="captchaLoading" class="text-center" style="display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);">
-                    <div class="spinner-border spinner-border-sm" role="status"></div>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="form-text">
-              <span id="captchaStatus">请输入图形验证码，点击图片可刷新</span>
-            </div>
-          </div>
-
-          <!-- 邮箱验证码 -->
-          <div class="input-group">
-            <input type="text" class="form-control" id="verificationCode" placeholder="输入6位验证码" maxlength="6">
-            <button type="button" class="btn btn-outline-secondary" id="sendCodeBtn" onclick="sendVerificationCode()" disabled>
-              发送验证码
-            </button>
-          </div>
-          <div class="form-text mb-3">
-            <span id="codeStatus">请先验证图形验证码</span>
-          </div>
-        </div>
-
+        <!-- ★ D4（S1-P5b）：邮箱/密码 与 邮箱/验证码 两种登录已整体移除。
+             保留同名空容器（display:none）而不是删节点：
+             switchLoginType() / showSecurityCaptcha() 会按 id 取用它们，删节点会打断登录流程。 -->
+        <div id="emailPasswordLoginForm" class="login-form-section" style="display: none;"></div>
+        <div id="emailCodeLoginForm" class="login-form-section" style="display: none;"></div>
         <div id="errorAlert" class="alert alert-danger d-none" role="alert">
           <i class="bi bi-exclamation-triangle-fill me-2"></i>
           <span id="errorMessage"></span>
@@ -264,14 +182,9 @@
         </button>
       </form>
 
-      <!-- 注册链接 -->
-      <div id="registerSection" class="text-center mt-3">
-        <span class="text-muted">还没有账号？</span>
-        <a href="/register.html" class="text-decoration-none">
-          <i class="bi bi-person-plus me-1"></i>立即注册
-        </a>
-      </div>
-
+      <!-- ★ D4（S1-P5b）：注册入口已移除（/register.html 页面与 /register 接口均已删除）。
+           #registerSection 保留为空：checkRegistrationStatus() 依赖它做存在性判断。 -->
+      <div id="registerSection" class="d-none"></div>
       <!-- 默认账号提示 -->
       <div id="defaultLoginInfo" class="mt-4 p-3 bg-light rounded-3">
         <div class="text-center">
@@ -835,50 +748,6 @@
     }
 
     // 发送邮箱验证码
-    async function sendVerificationCode() {
-      const email = document.getElementById('emailForCode').value.trim();
-
-      if (!captchaVerified) {
-        showError('请先验证图形验证码');
-        return;
-      }
-
-      if (!email) {
-        showError('请先输入邮箱地址');
-        return;
-      }
-
-      if (!validateEmail(email)) {
-        showError('请输入有效的邮箱地址');
-        return;
-      }
-
-      try {
-        const response = await fetch('/send-verification-code', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            email: email,
-            type: 'login',
-            session_id: sessionId
-          })
-        });
-
-        const result = await response.json();
-
-        if (result.success) {
-          startCountdown();
-        } else {
-          showError(result.message);
-        }
-      } catch (error) {
-        console.error('发送验证码失败:', error);
-        showError('发送验证码失败，请检查网络连接');
-      }
-    }
-
     // 检查注册状态
     async function checkRegistrationStatus() {
       try {
