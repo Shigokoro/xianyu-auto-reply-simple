@@ -21,7 +21,7 @@
   ★ 门禁的「部署源一致」会检查**最近一次提交改过的全部非 docs/非 .ps1 文件**是否已在部署目录里，
   所以**新增的 tests/ 与 tools/ 文件也必须推**，否则下一次门禁必红。
 - 四道门禁：`& '.\tools\l4_gate.ps1'`（`-Container` 默认生产跑运行时路由表/残留；`-SuiteContainer` 默认 `xianyu-l4-test` 跑全量用例）
-- 当前基线：AST 契约一致（**基线 214 / 现存 204 + 10 工厂运行时注册**）· 运行时 **214/214** · 用例 **400 全过** · 残留 **{}**
+- 当前基线：AST 契约一致（**基线 206 / 现存 196 + 15 工厂运行时注册**）· 运行时 **206/206** · 用例 **445 全过** · 残留 **{}**
 
 ## 3. 已完成（都有 commit 与实测证据）
 | commit | 内容 |
@@ -37,25 +37,41 @@
 | `66b1e72` | **② C3 第五刀第 1 段**：强制重发前置重置的判定与文案 → `services/delivery_resend.py`（+11 例回归） |
 | `e6f7dea` | **③ C-13/C-15 第 1 处接线**：reply_server 三个启动常驻循环改由 `TaskRegistry` 管理（+7 例回归） |
 | `3e8cc33` | **④ 三页逐功能识图**工具 `tools/vis_check4.py`（侧栏真实可见项盘点 + data-menu-id 精确进入） |
+| `734b4c7` | 交接文档更新到 P5/C3/C-13-C15/识图 全部落地 |
+| `5c2c697` | ⑤ 验收工具 `tools/sc3_push_check.py`（SC3 真机推送：HTTP 层与业务层分开判定） |
+| `f0bbc6c` | **商品发布（item-publish）全功能下线**（前后端+表单+素材库，共删 3,939 行；基线 214→206；+11 例守卫） |
+| `6c33adc` | **C2 第 3 个家族**：`/cards` 5 条路由改由 `api/crud.py` 工厂注册（真实链路逐字面验收） |
+| `4000b0f` | **B-2 接线**：扫码登录的两个后台任务（修掉一个真孤儿：监控任务引用都没存） |
+| `75ede2f` | **B-3 接线**：reply_server 的 6 个后台作业（含 `delayed_restart` 常量名单例） |
+| `54d5a72` | **B-4 接线**：cookie_manager 账号级常驻任务（3 处派发垫片刻意豁免） |
+| `be1984b` | **B-5 接线**：XianyuLive 6 个常驻任务 + **修掉 C-13 点名的异常吞噬**（`_create_tracked_task` 只 discard 不取异常） |
+| `ba27197` | **B 收口**：Start.py 并入 registry + `order_detail_fetcher` 异常提级 + **全仓对账守卫** `tests/test_no_untracked_tasks.py` |
+| `cb6c943` | **C3 第五刀第 2 段**：`/api/sales` + `/api/sales/summary` 的过滤与聚合 → `services/sales_stats.py`（+8 例双跑对拍） |
+| `091229d` | 真实链路验收工具 `tools/c3_sales_link_check.py` + vis_check5 抗抖动 |
 
-上线动作已做完并复核：镜像重建 `cf6d0f6e91f8` → 容器重建 → `Up (healthy)`、`/health` 200、
-运行时路由表 214 且已删路由不在表内、三个常驻任务各启动 1 次、无 `Task exception was never retrieved`。
+上线动作已做完并复核：镜像重建 `d912db7f94f6` → 容器重建 → `Up (healthy)`、`/health` 200、
+运行时路由表 **206**、启动日志「常驻任务异常 = 0」、**ERROR+Traceback = 0**、
+**全站 16 页逐页实测 0 个坏请求 / 0 个 console error**。
 
 ## 4. 待办
-1. **⑤ 账号「言情诗心」恢复启用 + SC3 真机推送**（唯一剩余项，都需要用户）。
+1. **⑤ 账号「言情诗心」恢复启用 + SC3 真机推送**（需要用户）。
    - 账号当前 `cookie_status=0`（面板「在线客服」显示"已断开"）；启用前先确认风控冷却已过。
    - SC3 真机推送需要**用户提供真实的 sctp SendKey + uid + 能出外网的环境**；
-     验收时必须记录**原始响应**，不得把 HTTP 200 当业务成功。
-2. **P5 已到尽头**：214 条里 212 条有活证据，"删死路由"这条路走完了。
-   若还要压缩 API 面，只能**按功能下线**（例如整块拿掉 `/product-publish` + `/publish-logs` 与前端页面）——
-   那是产品决策，需先确认。
-3. **面板菜单可见性**（新发现，待用户决策）：`商品发布 / 消息过滤 / 指定商品回复 / 黑名单管理`
-   四个菜单在侧栏里是 `display:none` —— 由**系统设置里的菜单可见性**（`settings.menu_visibility`，
-   持久化在应用库）关掉，不是折叠、不是 DOM 副本问题。功能本身正常（已用 `showSection()` 入口截图验证）。
-4. 其余 C-13/C-15 接线点（`cookie_manager` 6 处 / `qr_login` 2 处 / `reply_server` 其余 6 处 /
-   `Start.py` 1 处 / `order_detail_fetcher` 1 处），以及 `XianyuAutoAsync` 的 9 处**最后接**
-   （先确认 `_reset_background_tasks` 语义不被覆盖）。
-5. C3 第五刀后续段落（第 1 段已落地；下一段建议 `#32` 或 finalize 失败分支的分类逻辑）。
+     验收工具已就绪：`tools/sc3_push_check.py`（HTTP 层与业务层分开判定，原样回显响应）。
+2. **(C) C3 大路由拆分（进行中）**：已落地 2 段（`services/delivery_resend.py`、`services/sales_stats.py`）。
+   现存 >100 行路由还有 11 条，按「纯函数边界」优先级推荐：
+   `POST /notification-templates/test`(245) · `POST /login`(229) · `POST /api/auto-comment/batch-rate`(212)
+   · `GET /face-verification/screenshot/{account_id}`(129) · `POST /send-message`(128)
+   · `POST /qr-login/refresh-cookies`(123) · `GET /qr-login/check/{session_id}`(123)
+   · `POST /password-login`(114) · `POST /api/orders/{order_id}/refresh`(114) · `manual_deliver_order` 剩余 52 段。
+   ★ 每段都要：抽纯函数 → 双跑对拍测试 → 四道门禁 → 推送 → 单独 commit。
+3. **(B-2/B-3/B-4) 三个 UI 改进**（已登记 `docs/BACKLOG.md`）：原作者图标 / 深浅色切换图标与状态不符 /
+   自动发货规则显示商品名（前端映射，不改后端响应结构）。
+4. **面板菜单可见性**（待用户决策）：`消息过滤 / 指定商品回复 / 黑名单管理` 在侧栏是 `display:none`
+   （由系统设置里的 `settings.menu_visibility` 关掉，不是折叠、不是 DOM 副本问题）。
+   ★ 商品发布已按用户指令整块下线，菜单可见性里即便有残留键也不再对应任何页面。
+5. **C2 已实质见底**：剩余 3 个候选家族（`/default-replies`、`/cookies`、`/scheduled-tasks`）的响应/
+   错误形状都超出工厂能力（已逐个对表），要迁必须先扩工厂，收益约 −150 行 —— 已问过用户，倾向不扩。
 
 ## 5. 铁律（每次都适用）
 - kernel 改动必须带回归；每批留四类证据（契约 / 用例 / 真实链路 / 识图）
