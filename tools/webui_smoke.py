@@ -13,7 +13,7 @@ import http.cookiejar
 
 BASE = "http://127.0.0.1:8090"
 PAGES = [
-    ("商品发布", ["/items", "/product-materials"]),
+    ("商品管理", ["/items"]),
     ("消息过滤", ["/api/message-filters", "/api/blacklist/personal"]),
     ("在线客服", ["/api/chat/accounts", "/api/chat/sessions?cookie_id=%E8%A8%80%E6%83%85%E8%AF%97%E5%BF%83"]),
     ("（旁证）", ["/cards", "/delivery-rules", "/default-replies", "/api/orders"]),

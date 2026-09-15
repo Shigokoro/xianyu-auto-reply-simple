@@ -65,9 +65,6 @@
  "DELETE /notification-channels/{channel_id}": {
   "name": "delete_notification_channel"
  },
- "DELETE /product-materials/{material_id}": {
-  "name": "delete_product_material"
- },
  "DELETE /scheduled-tasks/{task_id}": {
   "name": "delete_scheduled_task"
  },
@@ -317,15 +314,6 @@
  "GET /password-login/check/{session_id}": {
   "name": "check_password_login_status"
  },
- "GET /product-materials": {
-  "name": "list_product_materials"
- },
- "GET /product-materials/{material_id}": {
-  "name": "get_product_material"
- },
- "GET /publish-logs": {
-  "name": "list_publish_logs"
- },
  "GET /qr-login-lite/check/{session_id}": {
   "name": "check_qr_code_status_lite"
  },
@@ -467,9 +455,6 @@
  "POST /generate-captcha": {
   "name": "generate_captcha"
  },
- "POST /item-publish": {
-  "name": "publish_item"
- },
  "POST /items/get-all-from-account": {
   "name": "get_all_items_from_account"
  },
@@ -523,12 +508,6 @@
  },
  "POST /password-login/cancel/{session_id}": {
   "name": "cancel_password_login"
- },
- "POST /product-materials": {
-  "name": "create_product_material"
- },
- "POST /product-publish": {
-  "name": "publish_product_json"
  },
  "POST /qr-login-lite/generate": {
   "name": "generate_qr_code_lite"
@@ -628,9 +607,6 @@
  },
  "PUT /notification-templates/{template_type}": {
   "name": "update_notification_template"
- },
- "PUT /product-materials/{material_id}": {
-  "name": "update_product_material"
  },
  "PUT /scheduled-tasks/{task_id}": {
   "name": "update_scheduled_task"

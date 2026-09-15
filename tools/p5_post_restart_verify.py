@@ -14,7 +14,7 @@ PW = sys.argv[1] if len(sys.argv) > 1 else ""
 # 已删路由（期望 404）
 GONE = [("GET", "/ai-reply-settings"), ("POST", "/items/search")]
 # 仍在用路由（期望 200）
-KEEP = ["/health", "/items", "/product-materials", "/api/message-filters",
+KEEP = ["/health", "/items", "/api/message-filters",
         "/api/blacklist/personal", "/api/chat/accounts", "/system-settings", "/cookies"]
 # 与已删路由同族的参数版，必须仍然活着（证明删的是"集合版"而不是整个族）
 FAMILY = ["/ai-reply-settings/%E8%A8%80%E6%83%85%E8%AF%97%E5%BF%83", "/items/search_multiple"]

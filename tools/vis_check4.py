@@ -26,7 +26,6 @@ OUT = "/app/_vis"
 PUB = "/app/static/uploads/_vis"
 
 PAGES = [
-    ("item-publish", "商品发布", "30"),
     ("message-filters", "消息过滤", "31"),
     ("online-im", "在线客服", "03"),
 ]

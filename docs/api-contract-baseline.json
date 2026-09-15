@@ -433,25 +433,6 @@
   ],
   "response_model": ""
  },
- "DELETE /product-materials/{material_id}": {
-  "auth": true,
-  "body_lines": 7,
-  "error_details": {
-   "404": "商品素材不存在"
-  },
-  "generic500_wrapped": false,
-  "handler": "delete_product_material",
-  "line": 9906,
-  "raises": [
-   "404"
-  ],
-  "request_model": "",
-  "response_keys": [
-   "message",
-   "success"
-  ],
-  "response_model": ""
- },
  "DELETE /scheduled-tasks/{task_id}": {
   "auth": true,
   "body_lines": 16,
@@ -1999,53 +1980,6 @@
   ],
   "response_model": ""
  },
- "GET /product-materials": {
-  "auth": true,
-  "body_lines": 10,
-  "error_details": {},
-  "generic500_wrapped": false,
-  "handler": "list_product_materials",
-  "line": 9835,
-  "raises": [],
-  "request_model": "",
-  "response_keys": [
-   "success"
-  ],
-  "response_model": ""
- },
- "GET /product-materials/{material_id}": {
-  "auth": true,
-  "body_lines": 8,
-  "error_details": {
-   "404": "商品素材不存在"
-  },
-  "generic500_wrapped": false,
-  "handler": "get_product_material",
-  "line": 9865,
-  "raises": [
-   "404"
-  ],
-  "request_model": "",
-  "response_keys": [
-   "material",
-   "success"
-  ],
-  "response_model": ""
- },
- "GET /publish-logs": {
-  "auth": true,
-  "body_lines": 21,
-  "error_details": {},
-  "generic500_wrapped": false,
-  "handler": "list_publish_logs",
-  "line": 9916,
-  "raises": [],
-  "request_model": "",
-  "response_keys": [
-   "success"
-  ],
-  "response_model": ""
- },
  "GET /qr-login-lite/check/{session_id}": {
   "auth": true,
   "body_lines": 32,
@@ -3055,23 +2989,6 @@
   "response_keys": [],
   "response_model": ""
  },
- "POST /item-publish": {
-  "auth": true,
-  "body_lines": 43,
-  "error_details": {},
-  "generic500_wrapped": false,
-  "handler": "publish_item",
-  "line": 10130,
-  "raises": [
-   "400"
-  ],
-  "request_model": "",
-  "response_keys": [
-   "content",
-   "filename"
-  ],
-  "response_model": ""
- },
  "POST /items/get-all-from-account": {
   "auth": true,
   "body_lines": 44,
@@ -3477,51 +3394,6 @@
    "message",
    "status",
    "success"
-  ],
-  "response_model": ""
- },
- "POST /product-materials": {
-  "auth": true,
-  "body_lines": 14,
-  "error_details": {
-   "500": "保存商品素材失败"
-  },
-  "generic500_wrapped": false,
-  "handler": "create_product_material",
-  "line": 9848,
-  "raises": [
-   "500"
-  ],
-  "request_model": "ProductMaterialRequest",
-  "response_keys": [
-   "material",
-   "message",
-   "success"
-  ],
-  "response_model": ""
- },
- "POST /product-publish": {
-  "auth": true,
-  "body_lines": 33,
-  "error_details": {},
-  "generic500_wrapped": false,
-  "handler": "publish_product_json",
-  "line": 9942,
-  "raises": [],
-  "request_model": "ProductSinglePublishRequest",
-  "response_keys": [
-   "brand",
-   "can_self_pickup",
-   "category",
-   "condition",
-   "delivery_method",
-   "description",
-   "images",
-   "original_price",
-   "postage",
-   "price",
-   "sku_config",
-   "title"
   ],
   "response_model": ""
  },
@@ -4179,30 +4051,6 @@
   "request_model": "",
   "response_keys": [
    "msg"
-  ],
-  "response_model": ""
- },
- "PUT /product-materials/{material_id}": {
-  "auth": true,
-  "body_lines": 27,
-  "error_details": {
-   "400": "没有可更新的字段",
-   "404": "商品素材不存在",
-   "500": "更新商品素材失败"
-  },
-  "generic500_wrapped": false,
-  "handler": "update_product_material",
-  "line": 9876,
-  "raises": [
-   "400",
-   "404",
-   "500"
-  ],
-  "request_model": "ProductMaterialUpdateRequest",
-  "response_keys": [
-   "material",
-   "message",
-   "success"
   ],
   "response_model": ""
  },

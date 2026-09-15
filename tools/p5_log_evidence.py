@@ -44,7 +44,7 @@ POSITIVE_LOG = [
     "POST /login",
     "GET /items",
     "GET /cookies",
-    "GET /product-materials",
+    "GET /notification-channels",
     "GET /api/message-filters",
     "GET /api/blacklist/personal",
     "GET /api/chat/accounts",
