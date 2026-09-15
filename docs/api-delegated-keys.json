@@ -51,5 +51,33 @@
   ],
   "provided_by": "services.sales_stats.sales_by_date（逐日期条目 {'date','amount'}）",
   "pinned_by_test": "tests/test_services_sales_stats.py"
+ },
+ "POST /notification-templates/test": {
+  "keys": [
+   "account_id",
+   "account_paused",
+   "action_hint",
+   "buyer_id",
+   "buyer_name",
+   "cookie_count",
+   "cookie_refresh_success",
+   "delivery",
+   "error_message",
+   "face_verify",
+   "item_id",
+   "password_login_success",
+   "pause_reason",
+   "result",
+   "slider_success",
+   "status_note",
+   "status_text",
+   "time",
+   "token_refresh",
+   "verification_action",
+   "verification_type",
+   "verification_url"
+  ],
+  "provided_by": "services.notification_preview.build_test_data（测试取值字面量整体搬走；这些是模板占位符名，不是响应键）",
+  "pinned_by_test": "tests/test_services_notification_test.py"
  }
 }

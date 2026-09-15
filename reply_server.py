@@ -33,6 +33,7 @@ from services import delivery_unit            # ★ C3：发货单元的形状�
 from services import delivery_resend          # ★ C3：强制重发前置重置的判定与文案（纯函数）
 from conn.session import TaskRegistry         # ★ C-13/C-15 接线：常驻后台任务按名字管理（幂等/异常不丢）
 from services import sales_stats              # ★ C3 第五刀第 2 段：销售额过滤与聚合（纯函数）
+from services import notification_preview    # ★ C3 第五刀第 3 段：测试通知的取值与模板渲染（纯函数）
 from config import RISK_CONTROL
 from file_log_collector import setup_file_logging, get_file_log_collector
 from ai_reply_engine import ai_reply_engine
@@ -7288,69 +7289,14 @@ async def test_notification_template(data: TestNotificationIn, current_user: Dic
     if not enabled_channels:
         raise HTTPException(status_code=400, detail='没有已启用的通知渠道，请先在「通知渠道」页面配置')
 
-    # 准备测试数据
-    test_data = {
-        'message': {
-            'account_id': '测试账号',
-            'buyer_name': '测试买家',
-            'buyer_id': '123456789',
-            'item_id': '987654321',
-            'chat_id': 'test_chat_001',
-            'message': '这是一条测试消息',
-            'time': time_module.strftime('%Y-%m-%d %H:%M:%S')
-        },
-        'token_refresh': {
-            'account_id': '测试账号',
-            'time': time_module.strftime('%Y-%m-%d %H:%M:%S'),
-            'error_message': '这是一条测试异常信息',
-            'verification_url': 'https://example.com/verify'
-        },
-        'delivery': {
-            'account_id': '测试账号',
-            'buyer_name': '测试买家',
-            'buyer_id': '234567890',
-            'item_id': '876543210',
-            'chat_id': 'test_chat_002',
-            'result': '测试发货成功',
-            'time': time_module.strftime('%Y-%m-%d %H:%M:%S')
-        },
-        'slider_success': {
-            'account_id': '测试账号',
-            'time': time_module.strftime('%Y-%m-%d %H:%M:%S'),
-            'status_text': 'cookies已自动更新到数据库'
-        },
-        'face_verify': {
-            'account_id': '测试账号',
-            'time': time_module.strftime('%Y-%m-%d %H:%M:%S'),
-            'verification_action': '请点击验证链接完成验证:',
-            'verification_url': 'https://passport.goofish.com/mini_login.htm?example=test',
-            'verification_type': '身份验证'
-        },
-        'password_login_success': {
-            'account_id': '测试账号',
-            'time': time_module.strftime('%Y-%m-%d %H:%M:%S'),
-            'cookie_count': '30'
-        },
-        'cookie_refresh_success': {
-            'account_id': '测试账号',
-            'time': time_module.strftime('%Y-%m-%d %H:%M:%S'),
-            'cookie_count': '30'
-        },
-        'account_paused': {
-            'account_id': '测试账号',
-            'status_note': '待二维码验证',
-            'pause_reason': '二维码验证',
-            'time': time_module.strftime('%Y-%m-%d %H:%M:%S'),
-            'error_message': '检测到需要人工完成的二维码验证',
-            'verification_url': 'https://passport.goofish.com/mini_login.htm?example=test',
-            'action_hint': '请先完成验证，再恢复账号运行。'
-        }
-    }
+    # ★ C3 第五刀第 3 段：取值与渲染移到 services/notification_preview.py（纯函数）。
+    #   判据函数由本处注入 —— services 层不反向依赖 kernel/utils。
+    test_data = notification_preview.build_test_data(
+        time_module.strftime(notification_preview.TEST_TIME_FORMAT)
+    )
 
     # 格式化模板
-    template = data.template
-    for key, value in test_data.get(data.template_type, {}).items():
-        template = template.replace(f'{{{key}}}', str(value))
+    template = notification_preview.render_template(data.template, data.template_type, test_data)
 
     # 发送测试通知到所有已启用的渠道
     success_channels = []
