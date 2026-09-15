@@ -413,3 +413,115 @@ class SessionMetrics:
                 "出现 %d 次自掐重连（应为 0）：%r"
                 % (self.reconnects_self_inflicted, self.reason_counts)
             )
+
+
+# --------------------------------------------------------------------------- #
+# 看门狗循环本体 —— 放在 conn/ 里，脱离 XianyuLive 也能测
+# --------------------------------------------------------------------------- #
+@dataclass
+class LivenessProbe:
+    """一次探针采样的结果。由调用方（XianyuLive）负责填充。"""
+
+    connected_at: Optional[float] = None
+    last_heartbeat_response: Optional[float] = None
+    is_connected: bool = True
+
+
+ProbeFn = Callable[[], LivenessProbe]
+ReconnectFn = Callable[[str], Awaitable[Any]]
+StopFn = Callable[[], bool]
+IdleFn = Callable[[], None]
+
+
+async def liveness_watchdog_loop(
+    *,
+    policy: LivenessPolicy,
+    metrics: SessionMetrics,
+    probe: ProbeFn,
+    on_reconnect: ReconnectFn,
+    check_interval: float = 30.0,
+    should_stop: Optional[StopFn] = None,
+    on_idle: Optional[IdleFn] = None,
+    on_heartbeat_stale: Optional[IdleFn] = None,
+    sleep: Optional[Callable[[float], Awaitable[Any]]] = None,
+    logger: Any = None,
+) -> None:
+    """连接存活看门狗。
+
+    这是 C-02 修复的**执行体**：判据全部交给 LivenessPolicy，
+    本函数只负责"按节拍采样 → 问策略 → 该动手才动手"。
+
+    与旧实现（XianyuAutoAsync.py 原 1529-1598）的关键差别：
+      * 业务空闲**不会**触发重连 —— 冷清账号不会被自掐
+      * 心跳应答缺失**一定会**触发重连 —— 被顶号 / TCP 半死能被发现
+      * 每次判定都写进 SessionMetrics，可事后核对"自掐重连 = 0"
+
+    依赖注入（probe / on_reconnect / sleep / should_stop）让本函数无需
+    XianyuLive、无需真实网络即可完整测试。
+    """
+    _sleep = sleep or asyncio.sleep
+    while True:
+        if should_stop is not None and should_stop():
+            break
+        await _sleep(check_interval)
+        if should_stop is not None and should_stop():
+            break
+
+        try:
+            snapshot = probe()
+        except Exception as exc:  # 探针异常不应打断看门狗
+            if logger is not None:
+                try:
+                    logger.error("看门狗探针异常: %r" % (exc,))
+                except Exception:
+                    pass
+            continue
+
+        if snapshot is None or not snapshot.is_connected:
+            continue
+
+        now = time.time()
+        verdict = policy.evaluate(
+            now=now,
+            connected_at=snapshot.connected_at,
+            last_heartbeat_response=snapshot.last_heartbeat_response,
+        )
+        metrics.watchdog_ticks += 1
+
+        if not policy.should_reconnect(verdict):
+            if verdict is LivenessVerdict.HEALTHY:
+                metrics.watchdog_idle_skips += 1
+                if on_idle is not None:
+                    try:
+                        on_idle()
+                    except Exception:
+                        pass
+            continue
+
+        if verdict is LivenessVerdict.HEARTBEAT_STALE:
+            age = now - (snapshot.last_heartbeat_response or 0.0)
+            reason = "心跳失联%.0f秒，连接已不可用" % age
+            if on_heartbeat_stale is not None:
+                try:
+                    on_heartbeat_stale()
+                except Exception:
+                    pass
+        else:
+            reason = "看门狗要求重连"
+
+        metrics.note_reconnect(reason, heartbeat_stale=(verdict is LivenessVerdict.HEARTBEAT_STALE))
+        if logger is not None:
+            try:
+                logger.warning("看门狗判定需要重连: %s" % reason)
+            except Exception:
+                pass
+        try:
+            await on_reconnect(reason)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            if logger is not None:
+                try:
+                    logger.error("看门狗重连失败: %r" % (exc,))
+                except Exception:
+                    pass

@@ -15,8 +15,10 @@ from loguru import logger
 import websockets
 from conn.session import (
     LivenessPolicy,
+    LivenessProbe,
     LivenessVerdict,
     SessionMetrics,
+    liveness_watchdog_loop,
 )
 from kernel.xianyu_utils import (
     decrypt, generate_mid, generate_uuid, trans_cookies,
@@ -1531,94 +1533,60 @@ class XianyuLive:
         )
         await self.send_token_refresh_notification(notification_message, "message_stream_stale")
 
-    async def message_stream_watchdog_loop(self):
-        """检测“只有心跳、没有业务包”的假在线状态。"""
-        heartbeat_stale_timeout = max(self.heartbeat_timeout * 2, self.heartbeat_interval * 3)
+    def _liveness_probe(self) -> LivenessProbe:
+        """看门狗探针：只读快照，不做任何副作用。"""
+        ws = self.ws
+        return LivenessProbe(
+            connected_at=self.last_successful_connection,
+            last_heartbeat_response=self.last_heartbeat_response,
+            is_connected=bool(ws) and not getattr(ws, "closed", False),
+        )
+
+    def _watchdog_should_stop(self) -> bool:
         try:
-            while True:
-                try:
-                    from cookie_manager import manager as cookie_manager
-                    if cookie_manager and not cookie_manager.get_cookie_status(self.cookie_id):
-                        logger.info(f"【{self.cookie_id}】账号已禁用，停止业务流看门狗")
-                        break
+            from cookie_manager import manager as cookie_manager
+            return bool(cookie_manager) and not cookie_manager.get_cookie_status(self.cookie_id)
+        except Exception:
+            return False
 
-                    await self._interruptible_sleep(self.stream_watchdog_check_interval)
+    async def _watchdog_reconnect(self, reason: str) -> None:
+        """看门狗要求重连时的动作。连接已经没了就不用再动。"""
+        ws = self.ws
+        if not ws or getattr(ws, "closed", False):
+            return
+        await self._force_websocket_reconnect(reason)
 
-                    ws = self.ws
-                    if not ws or getattr(ws, "closed", False):
-                        continue
+    async def message_stream_watchdog_loop(self):
+        """连接存活看门狗。
 
-                    if not self.last_successful_connection:
-                        continue
+        判定逻辑在 conn/session.py 的 liveness_watchdog_loop（纯函数式、可单测），
+        这里只提供探针 / 重连 / 停止条件三个接口。
 
-                    now = time.time()
-                    connected_for = now - self.last_successful_connection
-
-                    # ★ C-02 修复：判据反转
-                    #   旧逻辑（XianyuAutoAsync.py 原 1554-1586）：
-                    #     if heartbeat_age > stale: continue        # 心跳失联反而跳过检测
-                    #     if business_idle < 1800: continue
-                    #     reconnect("业务消息流长时间只有心跳，疑似假在线")   # 业务空闲就掐连接
-                    #   实测后果：冷清账号每 30 分钟被自掐一次，全天 28 次。
-                    #   新逻辑：
-                    #     业务空闲 + 心跳健康 = HEALTHY      —— 账号冷清不是故障，什么都不做
-                    #     心跳应答缺失        = HEARTBEAT_STALE —— 这才是真正的假在线，必须重连
-                    verdict = self._liveness_policy.evaluate(
-                        now=now,
-                        connected_at=self.last_successful_connection,
-                        last_heartbeat_response=self.last_heartbeat_response,
-                    )
-                    self._session_metrics.watchdog_ticks += 1
-
-                    last_business_at = self.last_non_heartbeat_message_time or self.last_successful_connection
-                    business_idle = now - last_business_at
-
-                    if not self._liveness_policy.should_reconnect(verdict):
-                        if verdict is LivenessVerdict.HEALTHY:
-                            self._session_metrics.watchdog_idle_skips += 1
-                        continue
-
-                    if verdict is LivenessVerdict.HEARTBEAT_STALE:
-                        heartbeat_age = now - (self.last_heartbeat_response or 0)
-                        reason = f"心跳失联{heartbeat_age:.0f}秒，连接已不可用"
-                    else:
-                        reason = "看门狗要求重连"
-                        # 非心跳类重连沿用原有的节流，避免抖动
-                        if (
-                            self.last_stream_watchdog_reconnect_time
-                            and now - self.last_stream_watchdog_reconnect_time < self.message_stream_watchdog_timeout / 2
-                        ):
-                            continue
-
-                    self.last_stream_watchdog_reconnect_time = now
-                    self._session_metrics.note_reconnect(
-                        reason, heartbeat_stale=(verdict is LivenessVerdict.HEARTBEAT_STALE)
-                    )
-                    if self.last_sync_package_time:
-                        sync_status = f"最近同步包距今{(now - self.last_sync_package_time):.0f}秒"
-                    else:
-                        sync_status = "当前连接尚未收到同步包"
-                    if self.last_user_chat_time:
-                        user_chat_status = f"，最近真实买家消息距今{(now - self.last_user_chat_time):.0f}秒"
-                    else:
-                        user_chat_status = "，当前连接尚未收到真实买家消息"
-
-                    logger.warning(
-                        f"【{self.cookie_id}】看门狗判定需要重连: {reason} "
-                        f"(已连接{connected_for:.0f}秒，最近非心跳业务包距今{business_idle:.0f}秒，"
-                        f"{sync_status}{user_chat_status})"
-                    )
-                    await self._force_websocket_reconnect(reason)
-                    await self._maybe_notify_message_stream_stale(now, connected_for, business_idle)
-                except asyncio.CancelledError:
-                    logger.info(f"【{self.cookie_id}】业务流看门狗收到取消信号，准备退出")
-                    raise
-                except Exception as e:
-                    logger.error(f"【{self.cookie_id}】业务流看门狗异常: {self._safe_str(e)}")
-                    await self._interruptible_sleep(30)
+        ★ S1-P3 修复（C-02）：旧实现放在本方法里，判据是**反的** ——
+            if heartbeat_age > heartbeat_stale_timeout: continue   # 心跳失联反而跳过检测
+            if business_idle < 1800: continue
+            reconnect("业务消息流长时间只有心跳，疑似假在线")        # 业务空闲就掐连接
+          实测后果：冷清账号每 30 分钟被自掐一次（全天 28 次），
+          而被顶号 / TCP 半死这种真正危险的情况永远发现不了。
+          新判据：业务空闲 + 心跳健康 = 不动作；心跳应答缺失 = 必须重连。
+        """
+        try:
+            logger.info(f"【{self.cookie_id}】启动连接存活看门狗（conn.session.liveness_watchdog_loop）")
+            await liveness_watchdog_loop(
+                policy=self._liveness_policy,
+                metrics=self._session_metrics,
+                probe=self._liveness_probe,
+                on_reconnect=self._watchdog_reconnect,
+                check_interval=self.stream_watchdog_check_interval,
+                should_stop=self._watchdog_should_stop,
+                sleep=self._interruptible_sleep,
+                logger=logger,
+            )
         except asyncio.CancelledError:
-            logger.info(f"【{self.cookie_id}】业务流看门狗已取消，正在退出...")
+            logger.info(f"【{self.cookie_id}】业务流看门狗收到取消信号，准备退出")
             raise
+        except Exception as e:
+            logger.error(f"【{self.cookie_id}】业务流看门狗异常: {self._safe_str(e)}")
         finally:
             logger.info(f"【{self.cookie_id}】业务流看门狗已退出")
 
