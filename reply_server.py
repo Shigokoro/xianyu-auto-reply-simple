@@ -29,6 +29,7 @@ from db_manager import db_manager
 from services import delivery_preflight      # ★ C3：手动发货前置判定（纯函数）
 from services import delivery_result          # ★ C3：响应信封与进度文案（纯函数）
 from services import delivery_reason          # ★ C3：发货日志原因的写入/解析（成对，有往返测试）
+from services import delivery_unit            # ★ C3：发货单元的形状与失败文案（纯函数）
 from config import RISK_CONTROL
 from file_log_collector import setup_file_logging, get_file_log_collector
 from ai_reply_engine import ai_reply_engine
@@ -13594,7 +13595,7 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
                 if not delivery_steps:
                     delivery_steps = xianyu_instance._build_delivery_steps(delivery_content, '')
                 if not delivery_steps:
-                    fail_reason = f"第 {unit_index} 个发货单元发货步骤构建失败"
+                    fail_reason = delivery_unit.step_build_failed(unit_index)
                     xianyu_instance._release_data_reservation_if_needed(
                         {'data_reservation_id': data_reservation_id},
                         error=fail_reason
@@ -13614,32 +13615,24 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
                         status='failed',
                         reason=format_delivery_reason(fail_reason, order_spec_mode, rule_spec_mode, item_config_mode)
                     )
-                    unit_results.append({'unit_index': unit_index, 'status': 'failed', 'error': fail_reason})
+                    unit_results.append(delivery_unit.unit_failed(unit_index, fail_reason))
                     continue
 
-                prepared_units.append({
-                    'unit_index': unit_index,
-                    'delivery_steps': delivery_steps,
-                    'card_type': card_type,
-                    'rule_meta': {
-                        'success': True,
-                        'rule_id': rule_id,
-                        'rule_keyword': rule_keyword,
-                        'card_id': card_id,
-                        'card_type': card_type,
-                        'match_mode': match_mode,
-                        'order_spec_mode': order_spec_mode,
-                        'rule_spec_mode': rule_spec_mode,
-                        'item_config_mode': item_config_mode,
-                        'data_card_pending_consume': data_card_pending_consume,
-                        'data_line': data_line,
-                        'data_reservation_id': data_reservation_id,
-                        'data_reservation_status': data_reservation_status,
-                        'delivery_unit_index': unit_index,
-                    }
-                })
+                prepared_units.append(delivery_unit.prepared_unit(
+                    unit_index, delivery_steps, card_type,
+                    delivery_unit.rule_meta(
+                        rule_id=rule_id, rule_keyword=rule_keyword, card_id=card_id,
+                        card_type=card_type, match_mode=match_mode,
+                        order_spec_mode=order_spec_mode, rule_spec_mode=rule_spec_mode,
+                        item_config_mode=item_config_mode,
+                        data_card_pending_consume=data_card_pending_consume,
+                        data_line=data_line, data_reservation_id=data_reservation_id,
+                        data_reservation_status=data_reservation_status,
+                        unit_index=unit_index,
+                    ),
+                ))
             else:
-                fail_reason = failure_reason or f"第 {unit_index} 个发货单元未匹配到发货规则，请检查卡券和发货规则配置"
+                fail_reason = delivery_unit.no_rule_matched(unit_index, failure_reason)
                 db_manager.create_delivery_log(
                     user_id=user_id,
                     cookie_id=cookie_id,
@@ -13655,7 +13648,7 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
                     status='failed',
                     reason=format_delivery_reason(fail_reason, order_spec_mode, rule_spec_mode, item_config_mode)
                 )
-                unit_results.append({'unit_index': unit_index, 'status': 'failed', 'error': fail_reason})
+                unit_results.append(delivery_unit.unit_failed(unit_index, fail_reason))
 
         # 发送优先复用主连接（额外建连会被平台判为新会话并踢掉主会话）：
         # 会话ID 依次从订单 sid → 内存缓存 → 聊天记录 → 主连接 create_chat 解析。
@@ -13743,7 +13736,7 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
                         status='failed',
                         reason=format_delivery_reason(f"第 {unit_index} 个发货单元消息发送失败: {send_error_text}", rule_meta.get('order_spec_mode'), rule_meta.get('rule_spec_mode'), rule_meta.get('item_config_mode'))
                     )
-                    unit_results.append({'unit_index': unit_index, 'status': 'failed', 'error': send_error_text})
+                    unit_results.append(delivery_unit.unit_failed(unit_index, send_error_text))
                 continue
 
             for prepared_unit in group_units:
@@ -13773,7 +13766,7 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
                             status='failed',
                             reason=format_delivery_reason('批量数据预占标记已发送失败', rule_meta.get('order_spec_mode'), rule_meta.get('rule_spec_mode'), rule_meta.get('item_config_mode'))
                         )
-                        unit_results.append({'unit_index': unit_index, 'status': 'failed', 'error': '批量数据预占标记已发送失败'})
+                        unit_results.append(delivery_unit.unit_failed(unit_index, '批量数据预占标记已发送失败'))
                         continue
 
                     # 仅补发卡券模式（订单已发货 / 显式 send_only）：卡券发出即算该单元
@@ -13805,7 +13798,7 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
                                 rule_meta.get('order_spec_mode'), rule_meta.get('rule_spec_mode'), rule_meta.get('item_config_mode')
                             )
                         )
-                        unit_results.append({'unit_index': unit_index, 'status': 'card_sent'})
+                        unit_results.append(delivery_unit.unit_card_sent(unit_index))
                         continue
 
                     xianyu_instance._persist_delivery_finalization_state(
@@ -13847,7 +13840,7 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
                             status='failed',
                             reason=format_delivery_reason(finalize_result.get('error') or f'第 {unit_index} 个发货单元发送成功但提交发货副作用失败', rule_meta.get('order_spec_mode'), rule_meta.get('rule_spec_mode'), rule_meta.get('item_config_mode'))
                         )
-                        unit_results.append({'unit_index': unit_index, 'status': 'pending_finalize', 'error': finalize_result.get('error') or '发送成功但提交发货副作用失败'})
+                        unit_results.append(delivery_unit.unit_pending_finalize(unit_index, finalize_result.get('error') or '发送成功但提交发货副作用失败'))
                         continue
 
                     xianyu_instance._persist_delivery_finalization_state(
@@ -13876,7 +13869,7 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
                         status='success',
                         reason=format_delivery_reason(success_reason, rule_meta.get('order_spec_mode'), rule_meta.get('rule_spec_mode'), rule_meta.get('item_config_mode'))
                     )
-                    unit_results.append({'unit_index': unit_index, 'status': 'finalized'})
+                    unit_results.append(delivery_unit.unit_finalized(unit_index))
 
                 except Exception as unit_post_error:
                     unit_error_text = str(unit_post_error)
@@ -13904,7 +13897,7 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
                         status='failed',
                         reason=format_delivery_reason(f"第 {unit_index} 个发货单元消息已发送，但发送后处理异常: {unit_error_text}", rule_meta.get('order_spec_mode'), rule_meta.get('rule_spec_mode'), rule_meta.get('item_config_mode'))
                     )
-                    unit_results.append({'unit_index': unit_index, 'status': 'pending_finalize', 'error': unit_error_text})
+                    unit_results.append(delivery_unit.unit_pending_finalize(unit_index, unit_error_text))
 
         progress_summary_after = xianyu_instance._sync_order_delivery_progress(
             order_id=order_id,

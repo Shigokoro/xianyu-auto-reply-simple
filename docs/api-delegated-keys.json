@@ -2,10 +2,33 @@
  "POST /api/orders/{order_id}/deliver": {
   "keys": [
    "blacklist",
-   "blocked"
+   "blocked",
+   "card_id",
+   "card_type",
+   "data_card_pending_consume",
+   "data_line",
+   "data_reservation_status",
+   "delivery_steps",
+   "delivery_unit_index",
+   "error",
+   "item_config_mode",
+   "match_mode",
+   "order_spec_mode",
+   "rule_id",
+   "rule_keyword",
+   "rule_meta",
+   "rule_spec_mode",
+   "status",
+   "unit_index"
   ],
-  "provided_by": "services.delivery_preflight.blacklist_rejection",
-  "pinned_by_test": "tests/test_services_delivery_preflight.py"
+  "provided_by": [
+   "services.delivery_preflight.blacklist_rejection",
+   "services.delivery_unit.rule_meta / prepared_unit / unit_*"
+  ],
+  "pinned_by_test": [
+   "tests/test_services_delivery_preflight.py",
+   "tests/test_services_delivery_unit.py"
+  ]
  },
  "GET /delivery-logs/recent": {
   "keys": [

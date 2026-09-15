@@ -233,7 +233,39 @@ POST /api/orders/{order_id}/deliver 是 reply_server 里最大的路由（627 �
 **C3 的收益是"可测性"，不是行数** —— 这一点在动手前就写在计划里，现在有了实证：
 11 个此前无法验证的分支变成了可单测的纯函数。
 
-累计（C 开始至今）：reply_server.py 14,992 -> 14,516（**−476**）。
+累计（C 开始至今）：reply_server.py 14,992 -> 14,509（**−483**）。
+
+## C3（4/n）· 发货单元的数据形状抽出（`rule_meta` 14 键 + 4 种单元结果）
+
+| 文件 | 说明 |
+|---|---|
+| `services/delivery_unit.py` | `rule_meta()`（14 键、顺序冻结）· `prepared_unit()` · 4 种 `unit_results` 条目（failed / card_sent / pending_finalize / finalized）· 两条失败文案 |
+| `tests/test_services_delivery_unit.py` | 11 例：键集与键序逐字面断言 · 默认值 · `error` 键的可选语义（哨兵区分"没传"与"显式 None"）· **跨模块不变量**（这些 status 正好喂给 `delivery_result.unit_message_parts`） |
+
+**为什么这两台结构值得抽**：它们的**键集本身就是契约** —— API 响应的 `response_keys`、
+发货日志、进度统计都依赖它们，而原代码在 11 处手工拼装。任何一处漏键或写错键名，
+都要等某次真实发货或某次日志展示才暴露。
+
+接手时用**行级改写**（对缩进不敏感）而不是字符串匹配：同一条 `unit_results.append({...})`
+在路由里出现在两种缩进层级（20 与 16 格），纯字符串匹配会漏改一半 —— 这也是这一刀
+第一次尝试失败的原因，改成行级后一次性改对 8 处。
+
+`reply_server.py` 该段：−7 行（形状搬走，行数中性规律不变）。
+
+### 契约门禁第三次"诚实误报"
+
+`POST /api/orders/{order_id}/deliver` 一次少了 **17 个键**（card_id / rule_meta / delivery_steps …）——
+全部搬进了 `services/delivery_unit.py`。委派键条目升级为**支持多提供方**：
+该路由现在声明两个来源（preflight 的 blacklist/blocked + delivery_unit 的形状键），
+每个来源都带 `provided_by` 与 `pinned_by_test`，门禁每次运行都打印。
+
+### 验证
+
+* 容器全量 **334 个用例全过**（独立库）；运行时门禁 216/216；AST 契约一致
+* 纯函数用例累计 **49 个**（preflight 11 + result 15 + reason 12 + unit 11），本地毫秒级
+* 真实链路：手动发货拒绝路径 200「订单不存在」· `/delivery-logs/recent` **200 且列表为空**
+  （证明上一轮的残留清理生效、且本轮没有新增残留）· `/delivery-rules` 200
+
 
 ## C3（3/n）· 发货日志原因的写入/解析成对抽出 + 测试残留全表扫描
 
