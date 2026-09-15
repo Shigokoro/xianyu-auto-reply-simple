@@ -97,34 +97,6 @@ class SecureConfirm:
         except:
             return "无法转换的对象"
 
-    async def _get_real_item_id(self):
-        """从数据库中获取一个真实的商品ID"""
-        try:
-            from db_manager import db_manager
-            
-            # 获取该账号的商品列表
-            items = db_manager.get_items_by_cookie(self.cookie_id)
-            if items:
-                # 返回第一个商品的ID
-                item_id = items[0].get('item_id')
-                if item_id:
-                    logger.debug(f"【{self.cookie_id}】获取到真实商品ID: {item_id}")
-                    return item_id
-            
-            # 如果该账号没有商品，尝试获取任意一个商品ID
-            all_items = db_manager.get_all_items()
-            if all_items:
-                item_id = all_items[0].get('item_id')
-                if item_id:
-                    logger.debug(f"【{self.cookie_id}】使用其他账号的商品ID: {item_id}")
-                    return item_id
-            
-            logger.warning(f"【{self.cookie_id}】数据库中没有找到任何商品ID")
-            return None
-            
-        except Exception as e:
-            logger.error(f"【{self.cookie_id}】获取真实商品ID失败: {self._safe_str(e)}")
-            return None
 
     async def _update_config_cookies(self):
         """更新数据库中的Cookie配置"""

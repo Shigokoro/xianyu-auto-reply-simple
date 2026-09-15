@@ -1101,40 +1101,8 @@ def _build_chat_blacklist_status(user_id: int, buyer_id: str, cookie_id: str) ->
     }
 
 
-def match_reply(cookie_id: str, message: str) -> Optional[str]:
-    """根据 cookie_id 及消息内容匹配回复
-    只有启用的账号才会匹配关键字回复
-    """
-    mgr = cookie_manager.manager
-    if mgr is None:
-        return None
-
-    # 检查账号是否启用
-    if not mgr.get_cookie_status(cookie_id):
-        return None  # 禁用的账号不参与自动回复
-
-    # 优先账号级关键字
-    if mgr.get_keywords(cookie_id):
-        for k, r in mgr.get_keywords(cookie_id):
-            if k in message:
-                return r
-
-    # 全局关键字
-    for k, r in KEYWORDS_MAPPING:
-        if k in message:
-            return r
-    return None
 
 
-class RequestModel(BaseModel):
-    cookie_id: str
-    msg_time: str
-    user_url: str
-    send_user_id: str
-    send_user_name: str
-    item_id: str
-    send_message: str
-    chat_id: str
 
 
 class ResponseData(BaseModel):
@@ -2769,22 +2737,6 @@ class CopyKeywordsRequest(BaseModel):
     target_item_ids: List[str]
 
 
-class ChatHydrationDebug(BaseModel):
-    success: bool
-    cookie_id: str
-    chat_id: str
-    stage: str
-    message: str
-    fetched: int = 0
-    saved: int = 0
-    normalized_count: int = 0
-    skipped_count: int = 0
-    sample_sender_id: Optional[str] = None
-    sample_sender_name: Optional[str] = None
-    sample_content: Optional[str] = None
-    remote_history_status: Optional[str] = None
-    remote_history_checked_at: Optional[str] = None
-    runtime_status: Optional[Dict[str, Any]] = None
 
 
 _chat_session_enrichment_cache: Dict[str, Dict[str, Any]] = {}
@@ -2814,28 +2766,6 @@ def _get_cached_chat_history_probe(cookie_id: str, chat_id: str) -> Optional[Dic
     return dict(cached)
 
 
-def _set_cached_chat_history_probe(
-    cookie_id: str,
-    chat_id: str,
-    *,
-    status: str,
-    fetched: int = 0,
-    normalized_count: int = 0,
-    saved: int = 0,
-    note: Optional[str] = None,
-) -> Dict[str, Any]:
-    checked_at = time.time()
-    payload = {
-        'status': str(status or '').strip() or 'unknown',
-        'fetched': max(0, int(fetched or 0)),
-        'normalized_count': max(0, int(normalized_count or 0)),
-        'saved': max(0, int(saved or 0)),
-        'note': str(note or '').strip() or None,
-        'checked_at': checked_at,
-        'checked_at_display': datetime.fromtimestamp(checked_at, tz=LOCAL_TIMEZONE).strftime('%Y-%m-%d %H:%M:%S'),
-    }
-    _chat_history_probe_cache[_build_chat_history_probe_key(cookie_id, chat_id)] = payload
-    return dict(payload)
 
 
 def _apply_chat_history_probe_to_session(cookie_id: str, session: Dict[str, Any]) -> Dict[str, Any]:
@@ -3411,19 +3341,6 @@ def _format_history_created_at(raw_value: Any) -> Optional[str]:
         return None
 
 
-def _build_chat_message_signature(record: Dict[str, Any]) -> tuple:
-    return (
-        str(record.get('chat_id') or ''),
-        str(record.get('sender_id') or ''),
-        str(record.get('content') or ''),
-        int(record.get('content_type') or 0),
-        str(record.get('image_url') or ''),
-        str(record.get('media_url') or ''),
-        str(record.get('link_url') or ''),
-        str(record.get('item_id') or ''),
-        int(record.get('direction') or 0),
-        str(record.get('created_at') or ''),
-    )
 
 
 def _build_chat_sessions_from_recent_orders(cookie_id: str, limit: int = 50) -> List[Dict[str, Any]]:
@@ -3459,31 +3376,6 @@ def _build_chat_sessions_from_recent_orders(cookie_id: str, limit: int = 50) -> 
     return sessions
 
 
-def _merge_chat_sessions_with_order_fallback(
-    local_sessions: List[Dict[str, Any]],
-    fallback_sessions: List[Dict[str, Any]],
-    limit: int = 100,
-) -> List[Dict[str, Any]]:
-    """合并本地会话和订单兜底会话，避免本地只有少量会话时隐藏其他历史入口。"""
-    merged: List[Dict[str, Any]] = []
-    seen_chat_ids = set()
-
-    for session in local_sessions or []:
-        chat_id = str(session.get('chat_id') or '').strip()
-        if not chat_id or chat_id in seen_chat_ids:
-            continue
-        merged.append(session)
-        seen_chat_ids.add(chat_id)
-
-    for session in fallback_sessions or []:
-        chat_id = str(session.get('chat_id') or '').strip()
-        if not chat_id or chat_id in seen_chat_ids:
-            continue
-        merged.append(session)
-        seen_chat_ids.add(chat_id)
-
-    merged.sort(key=lambda item: str(item.get('created_at') or ''), reverse=True)
-    return merged[:limit]
 
 
 def _clean_goofish_id(value: Any) -> str:
@@ -10105,31 +9997,8 @@ def _model_to_dict(model: BaseModel, *, exclude_unset: bool = False) -> Dict[str
     return model.dict(exclude_unset=exclude_unset)
 
 
-def _dedupe_str_list(values: List[Any], field_label: str) -> List[str]:
-    result: List[str] = []
-    for value in values or []:
-        text = str(value or '').strip()
-        if not text:
-            continue
-        if text not in result:
-            result.append(text)
-    if not result:
-        raise HTTPException(status_code=400, detail=f"{field_label}不能为空")
-    return result
 
 
-def _dedupe_int_list(values: List[Any], field_label: str) -> List[int]:
-    result: List[int] = []
-    for value in values or []:
-        try:
-            number = int(value)
-        except (TypeError, ValueError):
-            continue
-        if number > 0 and number not in result:
-            result.append(number)
-    if not result:
-        raise HTTPException(status_code=400, detail=f"{field_label}不能为空")
-    return result
 
 
 def _normalize_product_publish_data(data: Dict[str, Any], *, partial: bool = False) -> Dict[str, Any]:
@@ -10421,43 +10290,6 @@ async def _publish_product_to_account(
         raise HTTPException(status_code=500, detail=f"商品发布异常: {str(exc)}")
 
 
-async def _run_product_batch_publish(batch_id: str, jobs: List[Dict[str, Any]], current_user: Dict[str, Any]):
-    logger.info(f"{get_user_log_prefix(current_user)} 商品批量发布任务开始: batch_id={batch_id}, total={len(jobs)}")
-    for job in jobs:
-        material = job.get('material') or {}
-        log_id = job.get('log_id')
-        account_id = job.get('account_id')
-        try:
-            await _publish_product_to_account(
-                current_user=current_user,
-                account_id=account_id,
-                title=material.get('title'),
-                description=material.get('description'),
-                images=material.get('images') or [],
-                current_price=material.get('price'),
-                original_price=material.get('original_price'),
-                delivery_choice=material.get('delivery_method') or '包邮',
-                post_price=material.get('postage'),
-                can_self_pickup=bool(material.get('can_self_pickup')),
-                category_hint=material.get('category'),
-                sku_config=material.get('sku_config'),
-                material_id=material.get('id'),
-                batch_id=batch_id,
-                log_id=log_id,
-            )
-        except HTTPException as exc:
-            logger.warning(
-                f"{get_user_log_prefix(current_user)} 商品批量发布失败: batch_id={batch_id}, "
-                f"account_id={account_id}, material_id={material.get('id')}, error={exc.detail}"
-            )
-        except Exception as exc:
-            if log_id:
-                db_manager.update_publish_log(log_id, status='failed', error_message=str(exc))
-            logger.error(
-                f"{get_user_log_prefix(current_user)} 商品批量发布异常: batch_id={batch_id}, "
-                f"account_id={account_id}, material_id={material.get('id')}, error={mask_sensitive_text(exc)}"
-            )
-    logger.info(f"{get_user_log_prefix(current_user)} 商品批量发布任务结束: batch_id={batch_id}")
 
 
 @app.get("/product-materials")
@@ -14945,38 +14777,10 @@ async def remote_update_disabled(current_user: Dict[str, Any] = Depends(get_curr
     raise HTTPException(status_code=410, detail=REMOTE_UPDATE_DISABLED_DETAIL)
 from pydantic import BaseModel as PydanticBaseModel
 
-class UpdateCheckResponse(PydanticBaseModel):
-    """更新检查响应"""
-    has_update: bool
-    current_version: str
-    new_version: str = ""
-    description: str = ""
-    changelog: list = []
-    files_count: int = 0
-    total_size: int = 0
-    release_date: str = ""
 
 
-class UpdateProgressResponse(PydanticBaseModel):
-    """更新进度响应"""
-    status: str
-    current_file: str = ""
-    current_index: int = 0
-    total_files: int = 0
-    downloaded_bytes: int = 0
-    total_bytes: int = 0
-    message: str = ""
-    error: str = ""
 
 
-class UpdateResultResponse(PydanticBaseModel):
-    """更新结果响应"""
-    success: bool
-    message: str
-    updated_files: list = []
-    deleted_files: list = []
-    needs_restart: bool = False
-    new_version: str = ""
 
 
 

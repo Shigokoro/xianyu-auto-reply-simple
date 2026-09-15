@@ -1,39 +1,31 @@
 #!/usr/bin/env python3
-"""死代码扫描器 —— 按"全仓库引用数"找出没人调用的函数/类。
+"""死代码扫描器（O(n) 版）—— 按"全仓库引用数"找出没人调用的函数/类。
 
 用法:
-    python tools/dead_code_scan.py <项目根> [--min-lines 15] [--top 60]
+    python tools/dead_code_scan.py <项目根> [--min-lines 15] [--top 60] [--include-tests]
 
 判据（保守，宁可漏报不可误报）:
-  * 只用 ast 解析，不用正则 —— 避免字符串/注释里的同名文本造成误判；
-  * 定义体自身不计入引用；
+  * 只用 ast 解析定位定义，不用正则找定义；
   * 带装饰器的定义一律跳过（路由/回调/属性，名字不会以普通方式出现）；
-  * dunder / 以 _ 开头但看起来像钩子的名字跳过；
-  * 引用统计覆盖**全仓库**（含 .js/.html）的标识符整词出现 ——
-    getattr(obj, 'name') 这类动态调用也能被这种文本搜索抓到。
-
-输出按"可删行数"降序，便于先啃大块。
+  * dunder 名字跳过；
+  * 引用统计：**一次性**把全仓库 .py/.js/.html 切成标识符频次表，
+    再按名字查表 —— 避免"每个名字跑一遍全文正则"的 O(n*m) 开销；
+  * 定义自身所在文件贡献 1 次，所以 count<=1 即"只有定义本身"。
 """
 import ast
 import os
 import re
 import sys
+from collections import Counter
 
-SKIP_DIRS = {'.git', '__pycache__', 'data', 'logs', 'node_modules'}
-
-
-def iter_source_files(root):
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
-        for name in filenames:
-            if name.endswith(('.py', '.js', '.html')):
-                yield os.path.join(dirpath, name)
+SKIP_DIRS = {'.git', '__pycache__', 'data', 'logs', 'node_modules', 'static'}
+IDENT_RE = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
 
 
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else '.'
-    min_lines = 15
-    top = 60
+    min_lines, top = 15, 60
+    include_tests = '--include-tests' in sys.argv
     for i, a in enumerate(sys.argv):
         if a == '--min-lines' and i + 1 < len(sys.argv):
             min_lines = int(sys.argv[i + 1])
@@ -41,30 +33,34 @@ def main():
             top = int(sys.argv[i + 1])
 
     py_files = []
-    corpus_parts = []
-    for p in iter_source_files(root):
-        try:
-            text = open(p, 'r', encoding='utf-8', errors='ignore').read()
-        except Exception:
-            continue
-        corpus_parts.append(text)
-        if p.endswith('.py'):
-            py_files.append((p, text))
-    corpus = '\n'.join(corpus_parts)
-
-    # 预编译：每个标识符的整词匹配
-    def ref_count(name):
-        return len(re.findall(r'(?<![A-Za-z0-9_])' + re.escape(name) + r'(?![A-Za-z0-9_])', corpus))
+    freq = Counter()
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        for name in filenames:
+            p = os.path.join(dirpath, name)
+            if not name.endswith(('.py', '.js', '.html')):
+                continue
+            try:
+                text = open(p, 'r', encoding='utf-8', errors='ignore').read()
+            except Exception:
+                continue
+            freq.update(IDENT_RE.findall(text))
+            if name.endswith('.py'):
+                py_files.append(p)
 
     findings = []
-    total_dead_lines = 0
-    for path, text in py_files:
+    for path in py_files:
+        rel = os.path.relpath(path, root).replace('\\', '/')
+        if not include_tests and rel.startswith('tests/'):
+            continue
+        try:
+            text = open(path, 'r', encoding='utf-8', errors='ignore').read()
+        except Exception:
+            continue
         try:
             tree = ast.parse(text)
         except SyntaxError:
             continue
-        lines = text.split('\n')
-        # 收集模块级 + 类级定义
         targets = []
         for node in tree.body:
             targets.append((node, ''))
@@ -76,47 +72,33 @@ def main():
                 continue
             if node.decorator_list:
                 continue
-            name = node.name
-            if name.startswith('__') and name.endswith('__'):
-                continue
-            # 钩子/约定的名字跳过
-            if name in ('main', 'handler', 'setup', 'teardown'):
+            nm = node.name
+            if nm.startswith('__') and nm.endswith('__'):
                 continue
             start = node.lineno
             end = getattr(node, 'end_lineno', start)
             size = end - start + 1
             if size < min_lines:
                 continue
-            count = ref_count(name)
-            # 定义本身算 1 次
-            if count <= 1:
-                findings.append({
-                    'path': os.path.relpath(path, root).replace('\\', '/'),
-                    'owner': owner,
-                    'name': name,
-                    'start': start,
-                    'end': end,
-                    'size': size,
-                })
-                total_dead_lines += size
+            if freq.get(nm, 0) <= 1:
+                findings.append({'path': rel, 'owner': owner, 'name': nm,
+                                 'start': start, 'end': end, 'size': size})
 
     findings.sort(key=lambda f: -f['size'])
-    print('=== 死代码候选（引用数 <= 1，即只有定义本身） ===')
-    print('文件: %d 个 .py  ·  候选: %d 个  ·  可删行数: %d' % (len(py_files), len(findings), total_dead_lines))
+    total = sum(f['size'] for f in findings)
+    print('候选 %d 个 / 可删 %d 行（min-lines=%d，%s tests）' % (
+        len(findings), total, min_lines, '含' if include_tests else '不含'))
     print('')
-    print('%8s  %-34s %-40s %s' % ('行数', '文件', '归属.名字', '位置'))
     for f in findings[:top]:
         label = (f['owner'] + '.' if f['owner'] else '') + f['name']
-        print('%8d  %-34s %-40s %d-%d' % (f['size'], f['path'][:34], label[:40], f['start'], f['end']))
-
-    # 按文件汇总
+        print('%7d  %-30s %-38s %d-%d' % (f['size'], f['path'][:30], label[:38], f['start'], f['end']))
     print('')
-    print('=== 按文件汇总（全部候选，不只 top） ===')
+    print('=== 按文件汇总 ===')
     agg = {}
     for f in findings:
         agg[f['path']] = agg.get(f['path'], 0) + f['size']
     for p, n in sorted(agg.items(), key=lambda kv: -kv[1]):
-        print('%8d  %s' % (n, p))
+        print('%7d  %s' % (n, p))
 
 
 if __name__ == '__main__':

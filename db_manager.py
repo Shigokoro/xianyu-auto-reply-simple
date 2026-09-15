@@ -2154,11 +2154,6 @@ Cookie数量: {cookie_count}
             self.conn.close()
             self.conn = None
     
-    def get_connection(self):
-        """获取数据库连接，如果已关闭则重新连接"""
-        if self.conn is None:
-            self.conn = sqlite3.connect(self.db_path, check_same_thread=False)
-        return self.conn
 
     def _log_sql(self, sql: str, params: tuple = None, operation: str = "EXECUTE"):
         """记录SQL执行日志"""
@@ -6157,33 +6152,6 @@ Cookie数量: {cookie_count}
                 logger.error(f"恢复超时批量数据预占失败: {e}")
                 return 0
 
-    def peek_batch_data(self, card_id: int, line_index: int = 0):
-        """预览批量数据指定位置的记录，不执行消费。"""
-        with self.lock:
-            try:
-                cursor = self.conn.cursor()
-                self._execute_sql(cursor, "SELECT data_content FROM cards WHERE id = ? AND type = 'data'", (card_id,))
-                result = cursor.fetchone()
-
-                if not result or not result[0]:
-                    logger.warning(f"卡券 {card_id} 没有批量数据")
-                    return None
-
-                data_content = result[0]
-                lines = [line.strip() for line in data_content.split('\n') if line.strip()]
-                if not lines:
-                    logger.warning(f"卡券 {card_id} 批量数据为空")
-                    return None
-
-                if line_index < 0 or line_index >= len(lines):
-                    logger.warning(f"卡券 {card_id} 预览索引越界: index={line_index}, total={len(lines)}")
-                    return None
-
-                logger.info(f"预览批量数据成功: 卡券ID={card_id}, index={line_index}, 剩余={len(lines)}条")
-                return lines[line_index]
-            except Exception as e:
-                logger.error(f"预览批量数据失败: {e}")
-                return None
 
     def consume_specific_batch_data(self, card_id: int, expected_line: str):
         """仅当第一条记录与预期一致时消费批量数据，避免误删其他卡密。"""
@@ -6233,133 +6201,9 @@ Cookie数量: {cookie_count}
                 self.conn.rollback()
                 return False
 
-    def consume_batch_data(self, card_id: int):
-        """消费批量数据的第一条记录（线程安全）"""
-        with self.lock:
-            try:
-                cursor = self.conn.cursor()
-
-                # 获取卡券的批量数据
-                self._execute_sql(cursor, "SELECT data_content FROM cards WHERE id = ? AND type = 'data'", (card_id,))
-                result = cursor.fetchone()
-
-                if not result or not result[0]:
-                    logger.warning(f"卡券 {card_id} 没有批量数据")
-                    return None
-
-                data_content = result[0]
-                lines = [line.strip() for line in data_content.split('\n') if line.strip()]
-
-                if not lines:
-                    logger.warning(f"卡券 {card_id} 批量数据为空")
-                    return None
-
-                # 获取第一条数据
-                first_line = lines[0]
-
-                # 移除第一条数据，更新数据库
-                remaining_lines = lines[1:]
-                new_data_content = '\n'.join(remaining_lines)
-
-                cursor.execute('''
-                UPDATE cards
-                SET data_content = ?, updated_at = CURRENT_TIMESTAMP
-                WHERE id = ?
-                ''', (new_data_content, card_id))
-
-                self.conn.commit()
-
-                logger.info(f"消费批量数据成功: 卡券ID={card_id}, 剩余={len(remaining_lines)}条")
-                return first_line
-
-            except Exception as e:
-                logger.error(f"消费批量数据失败: {e}")
-                self.conn.rollback()
-                return None
 
     # ==================== 商品信息管理 ====================
 
-    def save_item_basic_info(self, cookie_id: str, item_id: str, item_title: str = None,
-                            item_description: str = None, item_category: str = None,
-                            item_price: str = None, item_detail: str = None) -> bool:
-        """保存或更新商品基本信息，使用原子操作避免并发问题
-
-        Args:
-            cookie_id: Cookie ID
-            item_id: 商品ID
-            item_title: 商品标题
-            item_description: 商品描述
-            item_category: 商品分类
-            item_price: 商品价格
-            item_detail: 商品详情JSON
-
-        Returns:
-            bool: 操作是否成功
-        """
-        try:
-            with self.lock:
-                cursor = self.conn.cursor()
-
-                # 使用 INSERT OR IGNORE + UPDATE 的原子操作模式
-                # 首先尝试插入，如果已存在则忽略
-                cursor.execute('''
-                INSERT OR IGNORE INTO item_info (cookie_id, item_id, item_title, item_description,
-                                               item_category, item_price, item_detail, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-                ''', (cookie_id, item_id, item_title or '', item_description or '',
-                      item_category or '', item_price or '', item_detail or ''))
-
-                # 如果是新插入的记录，直接返回成功
-                if cursor.rowcount > 0:
-                    self.conn.commit()
-                    logger.info(f"新增商品基本信息: {item_id} - {item_title}")
-                    return True
-
-                # 记录已存在，使用原子UPDATE操作，只更新非空字段且不覆盖现有非空值
-                update_parts = []
-                params = []
-
-                # 使用 CASE WHEN 语句进行条件更新，避免覆盖现有数据
-                if item_title:
-                    update_parts.append("item_title = CASE WHEN (item_title IS NULL OR item_title = '') THEN ? ELSE item_title END")
-                    params.append(item_title)
-
-                if item_description:
-                    update_parts.append("item_description = CASE WHEN (item_description IS NULL OR item_description = '') THEN ? ELSE item_description END")
-                    params.append(item_description)
-
-                if item_category:
-                    update_parts.append("item_category = CASE WHEN (item_category IS NULL OR item_category = '') THEN ? ELSE item_category END")
-                    params.append(item_category)
-
-                if item_price:
-                    update_parts.append("item_price = CASE WHEN (item_price IS NULL OR item_price = '') THEN ? ELSE item_price END")
-                    params.append(item_price)
-
-                # 对于item_detail，只有在现有值为空时才更新
-                if item_detail:
-                    update_parts.append("item_detail = CASE WHEN (item_detail IS NULL OR item_detail = '' OR TRIM(item_detail) = '') THEN ? ELSE item_detail END")
-                    params.append(item_detail)
-
-                if update_parts:
-                    update_parts.append("updated_at = CURRENT_TIMESTAMP")
-                    params.extend([cookie_id, item_id])
-
-                    sql = f"UPDATE item_info SET {', '.join(update_parts)} WHERE cookie_id = ? AND item_id = ?"
-                    self._execute_sql(cursor, sql, params)
-
-                    if cursor.rowcount > 0:
-                        logger.info(f"更新商品基本信息: {item_id} - {item_title}")
-                    else:
-                        logger.debug(f"商品信息无需更新: {item_id}")
-
-                self.conn.commit()
-                return True
-
-        except Exception as e:
-            logger.error(f"保存商品基本信息失败: {e}")
-            self.conn.rollback()
-            return False
 
     def save_item_info(self, cookie_id: str, item_id: str, item_data = None) -> bool:
         """保存或更新商品信息
@@ -6694,46 +6538,6 @@ Cookie数量: {cookie_count}
             self.conn.rollback()
             return False
 
-    def update_item_title_only(self, cookie_id: str, item_id: str, item_title: str) -> bool:
-        """仅更新商品标题（并发安全）
-
-        Args:
-            cookie_id: Cookie ID
-            item_id: 商品ID
-            item_title: 商品标题
-
-        Returns:
-            bool: 操作是否成功
-        """
-        try:
-            with self.lock:
-                cursor = self.conn.cursor()
-                # 使用 INSERT OR REPLACE 确保记录存在，但只更新标题字段
-                cursor.execute('''
-                INSERT INTO item_info (cookie_id, item_id, item_title, item_description,
-                                     item_category, item_price, item_detail, created_at, updated_at)
-                VALUES (?, ?, ?,
-                       COALESCE((SELECT item_description FROM item_info WHERE cookie_id = ? AND item_id = ?), ''),
-                       COALESCE((SELECT item_category FROM item_info WHERE cookie_id = ? AND item_id = ?), ''),
-                       COALESCE((SELECT item_price FROM item_info WHERE cookie_id = ? AND item_id = ?), ''),
-                       COALESCE((SELECT item_detail FROM item_info WHERE cookie_id = ? AND item_id = ?), ''),
-                       COALESCE((SELECT created_at FROM item_info WHERE cookie_id = ? AND item_id = ?), CURRENT_TIMESTAMP),
-                       CURRENT_TIMESTAMP)
-                ON CONFLICT(cookie_id, item_id) DO UPDATE SET
-                    item_title = excluded.item_title,
-                    updated_at = CURRENT_TIMESTAMP
-                ''', (cookie_id, item_id, item_title,
-                      cookie_id, item_id, cookie_id, item_id, cookie_id, item_id,
-                      cookie_id, item_id, cookie_id, item_id))
-
-                self.conn.commit()
-                logger.info(f"更新商品标题成功: {item_id} - {item_title}")
-                return True
-
-        except Exception as e:
-            logger.error(f"更新商品标题失败: {e}")
-            self.conn.rollback()
-            return False
 
     def batch_save_item_basic_info(self, items_data: list) -> int:
         """批量保存商品基本信息（并发安全）
@@ -8530,148 +8334,7 @@ Cookie数量: {cookie_count}
                 self.conn.rollback()
                 return False
 
-    def get_order_info(self, order_id: str):
-        """
-        获取订单完整信息（包括亦凡回调相关信息）
-        
-        Args:
-            order_id: 订单ID
-        
-        Returns:
-            Dict: 订单信息
-        """
-        with self.lock:
-            try:
-                cursor = self.conn.cursor()
-                
-                # 检查是否存在yifan相关字段
-                has_yifan_fields = False
-                try:
-                    cursor.execute("SELECT yifan_orderno FROM orders LIMIT 1")
-                    has_yifan_fields = True
-                except:
-                    pass
-                
-                if has_yifan_fields:
-                    cursor.execute('''
-                    SELECT order_id, item_id, buyer_id, spec_name, spec_value,
-                           quantity, amount, order_status, cookie_id,
-                           platform_created_at, platform_paid_at, platform_completed_at,
-                           created_at, updated_at,
-                           yifan_orderno, delivery_status, callback_data, chat_id
-                    FROM orders WHERE order_id = ?
-                    ''', (order_id,))
-                    
-                    row = cursor.fetchone()
-                    if row:
-                        return {
-                            'order_id': row[0],
-                            'item_id': row[1],
-                            'buyer_id': row[2],
-                            'spec_name': row[3],
-                            'spec_value': row[4],
-                            'quantity': row[5],
-                            'amount': row[6],
-                            'order_status': row[7],
-                            'cookie_id': row[8],
-                            'platform_created_at': row[9],
-                            'platform_paid_at': row[10],
-                            'platform_completed_at': row[11],
-                            'created_at': row[12],
-                            'updated_at': row[13],
-                            'yifan_orderno': row[14],
-                            'delivery_status': row[15],
-                            'callback_data': row[16],
-                            'chat_id': row[17]
-                        }
-                else:
-                    # 使用旧的查询方式
-                    cursor.execute('''
-                    SELECT order_id, item_id, buyer_id, spec_name, spec_value,
-                           quantity, amount, order_status, cookie_id,
-                           platform_created_at, platform_paid_at, platform_completed_at,
-                           created_at, updated_at
-                    FROM orders WHERE order_id = ?
-                    ''', (order_id,))
-                    
-                    row = cursor.fetchone()
-                    if row:
-                        return {
-                            'order_id': row[0],
-                            'item_id': row[1],
-                            'buyer_id': row[2],
-                            'spec_name': row[3],
-                            'spec_value': row[4],
-                            'quantity': row[5],
-                            'amount': row[6],
-                            'order_status': row[7],
-                            'cookie_id': row[8],
-                            'platform_created_at': row[9],
-                            'platform_paid_at': row[10],
-                            'platform_completed_at': row[11],
-                            'created_at': row[12],
-                            'updated_at': row[13]
-                        }
-                
-                return None
-                
-            except Exception as e:
-                logger.error(f"获取订单信息失败: {order_id} - {e}")
-                return None
 
-    def get_order_by_yifan_orderno(self, yifan_orderno: str):
-        """
-        根据亦凡订单号查找订单信息
-        
-        Args:
-            yifan_orderno: 亦凡平台订单号
-        
-        Returns:
-            Dict: 订单信息，如果未找到返回None
-        """
-        with self.lock:
-            try:
-                cursor = self.conn.cursor()
-                
-                # 检查是否存在yifan相关字段
-                try:
-                    cursor.execute("SELECT yifan_orderno FROM orders LIMIT 1")
-                except:
-                    logger.warning("orders表不包含yifan_orderno字段")
-                    return None
-                
-                cursor.execute('''
-                SELECT order_id, item_id, buyer_id, spec_name, spec_value,
-                       quantity, amount, order_status, cookie_id, created_at, updated_at,
-                       yifan_orderno, delivery_status, callback_data, chat_id
-                FROM orders WHERE yifan_orderno = ?
-                ''', (yifan_orderno,))
-                
-                row = cursor.fetchone()
-                if row:
-                    return {
-                        'order_id': row[0],
-                        'item_id': row[1],
-                        'buyer_id': row[2],
-                        'spec_name': row[3],
-                        'spec_value': row[4],
-                        'quantity': row[5],
-                        'amount': row[6],
-                        'order_status': row[7],
-                        'cookie_id': row[8],
-                        'created_at': row[9],
-                        'updated_at': row[10],
-                        'yifan_orderno': row[11],
-                        'delivery_status': row[12],
-                        'callback_data': row[13],
-                        'chat_id': row[14]
-                    }
-                
-                return None
-                
-            except Exception as e:
-                logger.error(f"根据亦凡订单号查找订单失败: {yifan_orderno} - {e}")
-                return None
 
     def update_order_chat_id(self, order_id: str, chat_id: str):
         """
@@ -8799,34 +8462,6 @@ Cookie数量: {cookie_count}
         except Exception as e:
             logger.error(f"升级keywords表失败: {e}")
             raise
-    def get_item_replay(self, item_id: str) -> Optional[Dict[str, Any]]:
-        """
-        根据商品ID获取商品回复信息，并返回统一格式
-
-        Args:
-            item_id (str): 商品ID
-
-        Returns:
-            Optional[Dict[str, Any]]: 商品回复信息字典（统一格式），找不到返回 None
-        """
-        try:
-            with self.lock:
-                cursor = self.conn.cursor()
-                cursor.execute('''
-                    SELECT reply_content FROM item_replay
-                    WHERE item_id = ?
-                ''', (item_id,))
-
-                row = cursor.fetchone()
-                if row:
-                    (reply_content,) = row
-                    return {
-                        'reply_content': reply_content or ''
-                    }
-                return None
-        except Exception as e:
-            logger.error(f"获取商品回复失败: {e}")
-            return None
 
     def get_item_reply(self, cookie_id: str, item_id: str) -> Optional[Dict[str, Any]]:
         """
@@ -10369,39 +10004,6 @@ Cookie数量: {cookie_count}
                 logger.error(f"查询商品发布素材失败: {e}")
                 return {'list': [], 'total': 0, 'page': page, 'page_size': page_size, 'total_pages': 0}
 
-    def list_product_materials_by_ids(self, material_ids: List[int], user_id: int = None) -> List[Dict[str, Any]]:
-        """按ID列表查询素材。"""
-        ids = []
-        for material_id in material_ids or []:
-            try:
-                mid = int(material_id)
-            except Exception:
-                continue
-            if mid not in ids:
-                ids.append(mid)
-        if not ids:
-            return []
-        with self.lock:
-            try:
-                cursor = self.conn.cursor()
-                placeholders = ','.join(['?'] * len(ids))
-                params: List[Any] = list(ids)
-                sql = f'''
-                    SELECT id, user_id, title, description, price, original_price, category, images,
-                           delivery_method, postage, can_self_pickup, brand, condition, remark, sku_config,
-                           created_at, updated_at
-                    FROM product_materials
-                    WHERE id IN ({placeholders})
-                '''
-                if user_id is not None:
-                    sql += ' AND user_id = ?'
-                    params.append(user_id)
-                cursor.execute(sql, tuple(params))
-                material_map = {row[0]: self._row_to_product_material(row) for row in cursor.fetchall()}
-                return [material_map[mid] for mid in ids if mid in material_map]
-            except Exception as e:
-                logger.error(f"按ID查询商品发布素材失败: {e}")
-                return []
 
     def update_product_material(self, material_id: int, user_id: int, data: Dict[str, Any]) -> bool:
         """更新商品发布素材。"""
@@ -10587,54 +10189,7 @@ Cookie数量: {cookie_count}
                 logger.error(f"查询商品发布日志失败: {e}")
                 return {'list': [], 'total': 0, 'page': page, 'page_size': page_size, 'total_pages': 0}
 
-    def get_publish_batch_status(self, batch_id: str, user_id: int) -> Dict[str, Any]:
-        """查询批量发布状态。"""
-        logs_data = self.list_publish_logs(user_id=user_id, batch_id=batch_id, page=1, page_size=100)
-        logs = logs_data.get('list') or []
-        counts = {'success': 0, 'failed': 0, 'publishing': 0, 'pending': 0}
-        account_map: Dict[str, Dict[str, int]] = {}
-        for log in logs:
-            status = log.get('status') or 'pending'
-            counts[status] = counts.get(status, 0) + 1
-            account_id = log.get('account_id') or ''
-            account_counts = account_map.setdefault(account_id, {'success': 0, 'failed': 0, 'publishing': 0, 'pending': 0, 'total': 0})
-            account_counts[status] = account_counts.get(status, 0) + 1
-            account_counts['total'] += 1
-        total = len(logs)
-        return {
-            'batch_id': batch_id,
-            'total': total,
-            'success': counts.get('success', 0),
-            'failed': counts.get('failed', 0),
-            'publishing': counts.get('publishing', 0),
-            'pending': counts.get('pending', 0),
-            'finished': total > 0 and (counts.get('publishing', 0) + counts.get('pending', 0)) == 0,
-            'account_statuses': [
-                {
-                    'account_id': account_id,
-                    **status_map,
-                }
-                for account_id, status_map in account_map.items()
-            ],
-            'logs': logs,
-        }
 
-    def clear_old_publish_logs(self, user_id: int, days: int = 30) -> int:
-        """清理指定用户N天前的发布日志。"""
-        with self.lock:
-            try:
-                cursor = self.conn.cursor()
-                cursor.execute('''
-                    DELETE FROM publish_logs
-                    WHERE user_id = ? AND datetime(created_at) < datetime('now', ?)
-                ''', (user_id, f'-{max(1, int(days or 30))} days'))
-                deleted = cursor.rowcount
-                self.conn.commit()
-                return deleted
-            except Exception as e:
-                logger.error(f"清理商品发布日志失败: {e}")
-                self.conn.rollback()
-                return 0
 
     # ==================== 聊天消息 ====================
 
@@ -10763,42 +10318,7 @@ Cookie数量: {cookie_count}
                 logger.error(f"获取聊天消息失败: {e}")
                 return []
 
-    def cleanup_old_chat_messages(self, days: int = 30) -> int:
-        """清理指定天数前的聊天消息"""
-        with self.lock:
-            try:
-                cursor = self.conn.cursor()
-                self._execute_sql(cursor, """
-                    DELETE FROM chat_messages
-                    WHERE created_at < datetime('now', ?)
-                """, (f'-{days} days',))
-                deleted = cursor.rowcount
-                self.conn.commit()
-                if deleted > 0:
-                    logger.info(f"清理了 {deleted} 条过期聊天消息（{days}天前）")
-                return deleted
-            except Exception as e:
-                logger.error(f"清理聊天消息失败: {e}")
-                self.conn.rollback()
-                return 0
 
-    def delete_chat_messages_by_session(self, cookie_id: str, chat_id: str) -> int:
-        """删除指定会话的聊天消息，用于历史补拉重建。"""
-        with self.lock:
-            try:
-                cursor = self.conn.cursor()
-                self._execute_sql(cursor, """
-                    DELETE FROM chat_messages
-                    WHERE cookie_id = ? AND chat_id = ?
-                """, (cookie_id, chat_id))
-                deleted = cursor.rowcount
-                self.conn.commit()
-                logger.info(f"删除会话聊天消息成功: cookie_id={cookie_id}, chat_id={chat_id}, deleted={deleted}")
-                return deleted
-            except Exception as e:
-                logger.error(f"删除会话聊天消息失败: cookie_id={cookie_id}, chat_id={chat_id}, error={e}")
-                self.conn.rollback()
-                return 0
 
     def get_keywords_by_item_id(self, cookie_id: str, item_id: str) -> list:
         """获取指定商品的关键词列表"""
@@ -10875,32 +10395,6 @@ Cookie数量: {cookie_count}
             logger.error(f"复制关键词失败: {e}")
             return 0
 
-    def get_all_chat_sessions(self, user_id: int, limit: int = 200) -> list:
-        """获取用户所有账号的会话列表（三栏布局用）"""
-        with self.lock:
-            try:
-                cursor = self.conn.cursor()
-                self._execute_sql(cursor, """
-                    SELECT m.cookie_id, m.chat_id, m.sender_name, m.content,
-                           m.content_type, m.item_id, m.created_at, m.direction, m.sender_id
-                    FROM chat_messages m
-                    INNER JOIN (
-                        SELECT cookie_id, chat_id, MAX(id) AS max_id
-                        FROM chat_messages
-                        WHERE cookie_id IN (SELECT id FROM cookies WHERE user_id = ?)
-                        GROUP BY cookie_id, chat_id
-                    ) latest ON m.cookie_id = latest.cookie_id
-                               AND m.chat_id = latest.chat_id
-                               AND m.id = latest.max_id
-                    ORDER BY m.created_at DESC
-                    LIMIT ?
-                """, (user_id, limit))
-                rows = cursor.fetchall()
-                columns = [desc[0] for desc in cursor.description]
-                return [dict(zip(columns, row)) for row in rows]
-            except Exception as e:
-                logger.error(f"获取全量会话列表失败: {e}")
-                return []
 
     def _normalize_blacklist_scope_value(self, value: Any) -> Optional[str]:
         if value is None:
@@ -11369,20 +10863,6 @@ Cookie数量: {cookie_count}
                 logger.error(f"更新消息过滤规则失败: {e}")
                 raise
 
-    def get_message_filter_rule(self, rule_id: int, user_id: int) -> Optional[Dict[str, Any]]:
-        """按 ID 查询消息过滤规则。"""
-        with self.lock:
-            cursor = self.conn.cursor()
-            try:
-                self._execute_sql(cursor, "SELECT * FROM xy_message_filter_rules WHERE id = ? AND user_id = ?", (rule_id, user_id))
-                row = cursor.fetchone()
-                if not row:
-                    return None
-                columns = [desc[0] for desc in cursor.description]
-                return self._message_filter_row_to_dict(row, columns)
-            except Exception as e:
-                logger.error(f"查询消息过滤规则失败: {e}")
-                return None
 
     def list_message_filter_rules(
         self,
