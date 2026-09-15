@@ -76,7 +76,10 @@ async def main():
             except Exception as exc:  # noqa: BLE001
                 report.append({"menuId": mid, "name": name, "error": str(exc)[:120]})
                 continue
-            await page.wait_for_timeout(2200)
+            # ★ 踩过的坑：2200ms 对懒加载页（如 risk-control-logs）会偶发取数未回，
+            #   表现为 textLen/api 数骤降，看起来像回归其实是时序抖动（单独复跑即正常）。
+            #   统一给 3000ms，降低误报。
+            await page.wait_for_timeout(3000)
             state = await page.evaluate("""(sid) => {
                 const s = document.getElementById(sid + '-section');
                 if (!s) return {exists: false};
