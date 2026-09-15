@@ -171,6 +171,19 @@ class FakeGoofishServer:
             self._note("client_disconnected", remaining=len(self._clients))
 
     # ---------------- 主动下发 ----------------
+    async def push_raw(self, payload) -> bool:
+        """下发任意一帧（用于构造会话报文等非同步包场景）。"""
+        text = json.dumps(payload, ensure_ascii=False)
+        sent = False
+        for ws in list(self._clients):
+            try:
+                await ws.send(text)
+                sent = True
+                self._note("pushed_raw")
+            except Exception:
+                pass
+        return sent
+
     async def push_sync_package(self, inner: Dict[str, Any], mid: str = "SRV-PUSH") -> bool:
         sent = False
         for ws in list(self._clients):

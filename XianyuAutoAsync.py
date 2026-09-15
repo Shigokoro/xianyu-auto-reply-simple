@@ -14,6 +14,8 @@ from urllib.parse import parse_qs, urlparse
 from loguru import logger
 import websockets
 from conn.queue import BoundedMessageQueue, Priority, classify
+from conn.router import RoutingDecision, decide
+from conn.router import inspect as inspect_inbound
 from conn.session import (
     LivenessPolicy,
     LivenessProbe,
@@ -18290,50 +18292,65 @@ class XianyuLive:
                                 try:
                                     message_data = json.loads(message)
 
-                                    # 缓存会话ID：发货等发送动作需要 cid 时可直接用主连接发送，
-                                    # 避免额外建连（额外建连会被平台踢掉主连接/使会话失效）。
-                                    try:
-                                        self._cache_conversation_cid_from_message(message_data)
-                                    except Exception:
-                                        pass
+                                    # ★ S1-P3：报文的分类与分发交给 conn.router（纯函数、可单测），
+                                    #   主循环只负责调用与副作用，判断顺序集中在一处。
+                                    inbound = inspect_inbound(message_data, my_id=self.myid)
 
+                                    # 1) 会话报文：先更新 cid 缓存。
+                                    #    发货等发送动作靠它直接用主连接发，避免额外建连
+                                    #    （额外建连会被平台踢掉主连接/使会话失效，见 F-1）。
+                                    if inbound.cid:
+                                        try:
+                                            self._cache_conversation_cid_from_message(message_data)
+                                        except Exception:
+                                            pass
+
+                                    logger.info(
+                                        f"【{self.cookie_id}】📨 收到消息 [ID:{inbound.msg_id}] "
+                                        f"{inbound.preview} {len(message) if message else 0}字节"
+                                    )
+
+                                    # 2) LWP 回执：可能有协程正 await 它，必须内联处理
                                     if self._resolve_lwp_response_waiter(message_data):
                                         await self._ack_lwp_message(websocket, message_data)
                                         continue
-                                    
-                                    # 提取消息标识用于日志追踪（防止异步处理导致日志混乱）
-                                    msg_id = "unknown"
-                                    msg_preview = ""
-                                    try:
-                                        # 尝试从headers中提取mid
-                                        if isinstance(message_data, dict) and "headers" in message_data:
-                                            msg_id = message_data["headers"].get("mid", "unknown")
-                                        # 尝试提取消息预览（用于区分不同类型的消息）
-                                        if isinstance(message_data, dict) and "body" in message_data:
-                                            if "syncPushPackage" in message_data["body"]:
-                                                msg_preview = "[同步包]"
-                                            elif "ack" in str(message_data["body"]).lower():
-                                                msg_preview = "[确认]"
-                                    except Exception:
-                                        pass
-                                    
-                                    logger.info(f"【{self.cookie_id}】📨 收到消息 [ID:{msg_id}] {msg_preview} {len(message) if message else 0}字节")
 
-                                    # 处理心跳响应（高优先级，直接处理）
+                                    # 3) 心跳应答：晚了会被看门狗误判失联，必须内联处理
                                     if await self.handle_heartbeat_response(message_data):
                                         continue
 
-                                    is_sync_package = self.is_sync_package(message_data)
-                                    self._mark_non_heartbeat_message(time.time(), is_sync_package=is_sync_package)
+                                    decision = decide(inbound)
+                                    if decision in (RoutingDecision.INLINE_FAST,
+                                                    RoutingDecision.CACHE_ONLY):
+                                        continue
 
-                                    # 处理其他消息
-                                    # 使用高性能消息队列系统处理消息，解决消息阻塞问题
+                                    self._mark_non_heartbeat_message(
+                                        time.time(), is_sync_package=inbound.is_sync_package
+                                    )
+
+                                    # 4) 其余进队列；非队列模式直接起追踪任务
                                     if self.message_queue_enabled and self.message_queue_running:
-                                        # 消息队列模式：快速入队，由工作协程异步处理
-                                        await self._enqueue_message(message_data, websocket, msg_id)
+                                        enqueued = await self._enqueue_message(
+                                            message_data, websocket, inbound.msg_id
+                                        )
+                                        if not enqueued:
+                                            # ★ C-04：入队失败且落盘也失败 —— 绝不静默吞掉，
+                                            #   退回传统模式再给一次机会。
+                                            logger.error(
+                                                f"【{self.cookie_id}】消息[ID:{inbound.msg_id}]"
+                                                f"入队失败，退回传统模式处理"
+                                            )
+                                            self._create_tracked_task(
+                                                self._handle_message_with_semaphore(
+                                                    message_data, websocket, inbound.msg_id
+                                                )
+                                            )
                                     else:
-                                        # 传统模式：使用追踪的异步任务处理消息
-                                        self._create_tracked_task(self._handle_message_with_semaphore(message_data, websocket, msg_id))
+                                        self._create_tracked_task(
+                                            self._handle_message_with_semaphore(
+                                                message_data, websocket, inbound.msg_id
+                                            )
+                                        )
 
                                 except Exception as e:
                                     logger.error(f"处理消息出错: {self._safe_str(e)}")
