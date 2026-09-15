@@ -1,0 +1,161 @@
+"""冻结回 reply_server.py 的 API 契约基线（方案 C 的门禁工具）。
+
+方案 C 的前提是「一条能力都不删」：213 条被前端调用的路由必须
+路径 / 方法 / 鉴权要求 / 请求体字段 / 响应结构逐条兼容。
+所以在动第一行代码之前，先把现状**机器可读地**冻结下来，
+之后每批重写完都跑一次 diff —— 任何一条路由消失或变形都必须让门禁变红。
+
+用法：
+    python tools/api_contract.py snapshot       # 写 docs/api-contract-baseline.json
+    python tools/api_contract.py check          # 与基线比对（CI/收尾用）
+    python tools/api_contract.py diff           # 打印差异明细
+"""
+import ast
+import io
+import json
+import os
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SERVER = os.path.join(ROOT, "reply_server.py")
+BASELINE = os.path.join(ROOT, "docs", "api-contract-baseline.json")
+
+METHODS = ("get", "post", "put", "patch", "delete")
+
+
+def _route_of(func):
+    for d in func.decorator_list:
+        if isinstance(d, ast.Call) and getattr(d.func, "attr", "") in METHODS:
+            path = d.args[0].value if d.args and isinstance(d.args[0], ast.Constant) else ""
+            kwargs = {k.arg: k.value for k in d.keywords if k.arg}
+            response_model = ""
+            if "response_model" in kwargs and isinstance(kwargs["response_model"], ast.Name):
+                response_model = kwargs["response_model"].id
+            return d.func.attr.upper(), path, response_model
+    return None
+
+
+def _request_model(func):
+    """取第一个注解为 BaseModel 子类名的参数（请求体模型）。"""
+    args = list(func.args.args) + list(func.args.kwonlyargs)
+    for a in args:
+        if isinstance(a.annotation, ast.Name) and a.annotation.id.endswith("Request"):
+            return a.annotation.id
+    return ""
+
+
+def _has_auth(func):
+    for a in list(func.args.args) + list(func.args.kwonlyargs):
+        if isinstance(a.annotation, ast.Name) and a.annotation.id in ("Dict", "dict"):
+            return True
+        if a.arg in ("current_user", "admin_user", "user"):
+            return True
+    for node in ast.walk(func):
+        if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "Depends":
+            src = ast.unparse(node) if hasattr(ast, "unparse") else ""
+            if "user" in src:
+                return True
+    return False
+
+
+def _response_keys(func):
+    """启发式取响应顶层键：dict 字面量的字符串键 + JSONResponse 的 content 变量名。"""
+    keys = set()
+    for node in ast.walk(func):
+        if isinstance(node, ast.Dict):
+            for k in node.keys:
+                if isinstance(k, ast.Constant) and isinstance(k.value, str):
+                    keys.add(k.value)
+    return sorted(keys)
+
+
+def _raises(func):
+    codes = set()
+    for node in ast.walk(func):
+        if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "HTTPException":
+            for k in node.keywords:
+                if k.arg == "status_code" and isinstance(k.value, ast.Constant):
+                    codes.add(str(k.value.value))
+    return sorted(codes)
+
+
+def snapshot():
+    src = io.open(SERVER, encoding="utf-8", newline="").read()
+    tree = ast.parse(src)
+    out = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        r = _route_of(node)
+        if not r:
+            continue
+        method, path, response_model = r
+        key = "%s %s" % (method, path)
+        out[key] = {
+            "handler": node.name,
+            "line": node.lineno,
+            "body_lines": node.end_lineno - node.lineno + 1,
+            "auth": _has_auth(node),
+            "request_model": _request_model(node),
+            "response_model": response_model,
+            "response_keys": _response_keys(node),
+            "raises": _raises(node),
+        }
+    return out
+
+
+def load_baseline():
+    if not os.path.exists(BASELINE):
+        return {}
+    return json.load(io.open(BASELINE, encoding="utf-8"))
+
+
+def diff(cur, base):
+    problems = []
+    for key, b in sorted(base.items()):
+        c = cur.get(key)
+        if not c:
+            problems.append("路由消失: " + key)
+            continue
+        if c["auth"] != b["auth"]:
+            problems.append("鉴权要求变化: %s (%s -> %s)" % (key, b["auth"], c["auth"]))
+        if c["request_model"] != b["request_model"]:
+            problems.append("请求模型变化: %s (%s -> %s)" % (key, b["request_model"], c["request_model"]))
+        if c["response_model"] != b["response_model"]:
+            problems.append("响应模型变化: %s (%s -> %s)" % (key, b["response_model"], c["response_model"]))
+        lost = set(b["response_keys"]) - set(c["response_keys"])
+        if lost:
+            problems.append("响应键丢失: %s (少了 %s)" % (key, sorted(lost)))
+        lost_codes = set(b["raises"]) - set(c["raises"])
+        if lost_codes:
+            problems.append("错误码丢失: %s (少了 %s)" % (key, sorted(lost_codes)))
+    return problems
+
+
+def main():
+    mode = sys.argv[1] if len(sys.argv) > 1 else "check"
+    cur = snapshot()
+    if mode == "snapshot":
+        io.open(BASELINE, "w", encoding="utf-8", newline="").write(
+            json.dumps(cur, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
+        print("已写入基线: %s" % BASELINE)
+        print("路由数: %d" % len(cur))
+        return 0
+    base = load_baseline()
+    if not base:
+        print("没有基线，先跑 snapshot")
+        return 2
+    problems = diff(cur, base)
+    print("基线 %d 条 / 当前 %d 条" % (len(base), len(cur)))
+    if problems:
+        print("契约违规 %d 条:" % len(problems))
+        for p in problems[:60]:
+            print("  - " + p)
+        return 1
+    print("契约一致 ✓")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

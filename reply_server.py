@@ -1144,6 +1144,19 @@ app = FastAPI(
     redoc_url="/redoc"
 )
 
+# ★ 方案 C1：统一错误出口。
+#   注册后未捕获异常返回 {"detail": str(e)} + 500 —— 与旧代码每条路由手写的
+#   except Exception as e: raise HTTPException(status_code=500, detail=str(e)) 逐字节一致，
+#   因此可以安全地剥掉那些 try/except 外壳（tools/strip_500_boilerplate.py 自带
+#   "展开 try 后语句序列不变"的自校验）。
+#   4xx 的 HTTPException 与 422 校验错误不受影响（仍由内建处理器负责）。
+try:
+    from api import errors as _api_errors
+    _API_ERROR_INFO = _api_errors.install(app)
+except Exception as _api_errors_error:      # 兜底：注册失败也绝不能让服务起不来
+    _API_ERROR_INFO = {"handlers": [], "error": str(_api_errors_error)}
+    logger.error(f"统一错误出口注册失败（服务继续启动）: {_api_errors_error}")
+
 # 注册刮刮乐远程控制路由
 if CAPTCHA_ROUTER_AVAILABLE:
     app.include_router(captcha_router)
