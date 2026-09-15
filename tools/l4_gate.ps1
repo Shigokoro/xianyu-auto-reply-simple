@@ -13,7 +13,8 @@
 param(
     [string]$RepoRoot   = (Split-Path -Parent $PSScriptRoot),
     [string]$RshPath    = 'C:\Users\Shigokoro\dsh-work\rsh.ps1',
-    [string]$Container  = 'xianyu-l4-test',
+    [string]$Container  = 'xianyu-auto-reply-l4',
+    [string]$SuiteContainer = 'xianyu-l4-test',
     [string]$DeployRoot = 'Z:\_NAS\_config\xianyu-l4',
     [switch]$SkipSuite,
     [int]$TimeoutSec    = 1800
@@ -104,7 +105,7 @@ if ($SkipSuite) {
              ForEach-Object { 'tests.' + $_.BaseName }) -join ' '
     $moduleCount = ($mods -split ' ').Count
     Write-Host "  模块数: $moduleCount（约 90 秒）"
-    $suiteCmd = "docker exec $Container sh -c 'cp -f /app/data/xianyu_data.db /tmp/l4-test.db'; docker exec -w /app -e DB_PATH=/tmp/l4-test.db $Container python3 -m unittest $mods 2>&1 | tail -6"
+    $suiteCmd = "docker exec $SuiteContainer sh -c 'cp -f /app/data/xianyu_data.db /tmp/l4-test.db'; docker exec -w /app -e DB_PATH=/tmp/l4-test.db $SuiteContainer python3 -m unittest $mods 2>&1 | tail -6"
     $suite = (Invoke-Rsh $suiteCmd $TimeoutSec)
     $ran = ($suite -split "`n" | Where-Object { $_ -match '^Ran \d+ tests' } | Select-Object -Last 1)
     Write-Host "  $($ran.Trim())"

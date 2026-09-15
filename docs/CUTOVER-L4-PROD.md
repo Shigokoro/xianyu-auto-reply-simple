@@ -81,3 +81,18 @@ docker exec xianyu-auto-reply-l4 python3 /app/tools/l4_cutover_check.py
 2. `xianyu-auto-reply-fix` 目录的代码已被 P7 就地覆盖为 L4（数据未动）；如需"原封不动的旧生产目录"，
    用 §4 第二级的 tar 整树恢复。
 3. `xianyu-l4-test`（8095/8097，基线镜像 + L4 目录代码）已停保留，供后续门禁/回归复用。
+
+## 6. 容器化改进并入（2026-09-16 第二波）
+
+1. **门禁默认容器改生产**：`tools/l4_gate.ps1 -Container` 默认 `xianyu-auto-reply-l4`（运行时路由表 + 残留扫描在生产容器上跑）。
+2. **套件（用例）容器必须隔离**：生产容器的 `/app/data`、`/app/global_config.yml` 挂的是**活的生产状态**，
+   在其中跑用例会读到生产数据/配置（实测：`test_forbidden_markers_absent` 因运行配置里的旧
+   `YIFAN_API`/第三方 `api_url` 而失败）。因此用例在 `-SuiteContainer`（默认 `xianyu-l4-test`，
+   挂 L4 目录自有 data/config）里跑，DB 用 `/tmp/l4-test.db` 副本。
+3. **运行配置也要清**：`/mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/global_config.yml` 里的
+   `YIFAN_API`（116.196.116.76）与 `ITEM_DETAIL.auto_fetch.api_url`（selfapi.zhinianboke.com）
+   已删除；改动前备份 `_backups/global_config.yml.pre-remote-cleanup`。
+4. **镜像必须随代码重建**：本部署 `.:/app` 是 bind-mount，运行代码＝宿主目录；但镜像内也烤了一份代码，
+   不重建就会出现"运行的是新代码、镜像里是旧代码"。清理后已重建，
+   镜像 `xianyu-auto-reply-l4:latest = 7dfadd4abe77`（镜像内 `yifan=0`、`ipify=0`），容器已重建到该镜像。
+5. **DB 约束日志文案**：`cards表约束检查通过…` 改为明确说明"历史约束仍允许 yifan_api，仅为老库兼容；远端发卡代码已删除"。

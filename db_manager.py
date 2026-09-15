@@ -1336,7 +1336,7 @@ Cookie数量: {cookie_count}
             ''')
             # 如果插入成功，立即删除测试记录
             cursor.execute("DELETE FROM cards WHERE name = '__test_yifan_constraint__'")
-            logger.info("cards表约束检查通过，支持yifan_api类型")
+            logger.info("cards表约束检查通过（历史约束仍允许 yifan_api，仅为老库兼容；远端发卡代码已删除）")
         except Exception as e:
             if "CHECK constraint failed" in str(e) or "constraint" in str(e).lower():
                 logger.info("检测到旧的CHECK约束，开始更新cards表以支持yifan_api类型...")
