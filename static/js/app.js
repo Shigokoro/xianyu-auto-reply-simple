@@ -6209,6 +6209,16 @@ async function showCommentTemplates(accountId) {
             const editForm = existingModalEl.querySelector('#editTemplateForm');
             if (addForm) addForm.style.display = 'none';
             if (editForm) editForm.style.display = 'none';
+
+            // ★ 修复：这里必须把**已经存在**的模态框显示出来。
+            //   原实现只在"元素不存在、刚创建"的分支里调用 modal.show()，
+            //   而 Bootstrap 的 hide() 不会把元素从 DOM 里移除 ——
+            //   于是这个弹窗「第一次点得开、之后永远打不开」。
+            //   已用 CDP 实测复现：首次 shown=true，二次 shown=false。
+            const reuseInstance = bootstrap.Modal.getOrCreateInstance
+                ? bootstrap.Modal.getOrCreateInstance(existingModalEl)
+                : new bootstrap.Modal(existingModalEl);
+            reuseInstance.show();
         } else {
             // 模态框不存在，创建新的
             // 先清理可能残留的遮罩层
