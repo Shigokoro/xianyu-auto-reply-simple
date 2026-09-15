@@ -672,7 +672,10 @@ class OrderDetailFetcher:
             except asyncio.CancelledError:
                 pass
             except Exception as task_error:
-                logger.debug(f"订单详情响应解析任务异常: {task_error}")
+                # ★ C-13：这里原本是 logger.debug —— 生产日志级别是 INFO，
+                #   等于"异常被取了但看不见"。响应解析失败会直接影响订单状态识别，
+                #   提到 warning 才符合"异常不静默"的本意。
+                logger.warning(f"订单详情响应解析任务异常: {task_error}")
 
         def _response_handler(response) -> None:
             try:

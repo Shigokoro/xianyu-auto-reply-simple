@@ -542,7 +542,13 @@ async def main():
             logger.info(f"Cookie详细信息获取成功: {cid}, user_id: {user_id}")
 
             logger.info(f"正在创建异步任务: {cid}")
-            task = loop.create_task(manager._run_xianyu(cid, val, user_id))
+            # ★ C-13/C-15：不再自己 loop.create_task，改走 CookieManager 的 registry ——
+            #   与运行时新增/更新账号走同一条创建路径（同名幂等 + 异常进 on_error）。
+            task = manager._registry.ensure(
+                manager._task_name(cid),
+                lambda: manager._run_xianyu(cid, val, user_id),
+                restart=True,
+            )
             manager.tasks[cid] = task
             logger.info(f"启动数据库中的 Cookie 任务: {cid} (用户ID: {user_id})")
             logger.info(f"任务已添加到管理器，当前任务数: {len(manager.tasks)}")
