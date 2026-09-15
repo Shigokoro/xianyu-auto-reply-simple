@@ -13687,6 +13687,44 @@ class XianyuLive:
             pass
         await ws.send(json.dumps(msg))
 
+    async def _ensure_token_before_connect(self) -> None:
+        """建立 WebSocket **之前** 把 token 准备好（★ C-01 修复）。
+
+        为什么要前置：refresh_token() 在命中人工介入模式且 VNC 未接通时会进入
+        最长 XY_SLIDER_VNC_WAIT_SECONDS（默认 3600）秒的等待。旧流程把这一步放在
+        init() 里，而 init() 是在 WebSocket 已经建立之后才调用的，于是这 3600 秒里：
+
+            WebSocket 已"建立成功" -> 但未发 /reg -> 未启动心跳 -> 不消费消息
+
+        账号实际处于离线，而日志只显示"重连中"，运维看不出问题（审计 C-01）。
+
+        前置之后，等待期间**没有任何连接**：状态如实停留在 reconnecting/connecting。
+        未就绪就抛 InitAuthError，由 main() 的退避逻辑接管。
+
+        init() 里原有的同一段逻辑保持不动 —— 其它调用方（send_msg_once 等）仍需要它，
+        且 token 已新鲜时 need_token_refresh 为 False，会自动跳过，不会重复刷新。
+        """
+        need_token_refresh = (
+            not self.current_token
+            or (time.time() - self.last_token_refresh_time) >= self.token_refresh_interval
+        )
+        if not need_token_refresh:
+            return
+
+        if self._should_defer_auth_recovery_for_qr_grace():
+            raise InitAuthError(
+                self.last_token_refresh_error_message or "扫码登录稳定期中，暂缓初始化Token预检"
+            )
+
+        logger.info(f"【{self.cookie_id}】建立连接前先准备鉴权 token...")
+        await self.refresh_token()
+
+        if not self.current_token:
+            self.last_init_failure_type = 'init_auth_failed'
+            self.last_init_failure_reason = self.last_token_refresh_status or 'token_missing_after_refresh'
+            logger.error(f"【{self.cookie_id}】鉴权未就绪，暂不建立 WebSocket 连接")
+            raise InitAuthError(f"Token获取失败(status={self.last_init_failure_reason})")
+
     async def init(self, ws, prefer_existing_token: bool = False):
         # 如果没有token或者token过期，获取新token
         token_refresh_attempted = False
@@ -18146,6 +18184,13 @@ class XianyuLive:
                         )
                         await self._interruptible_sleep(remaining_seconds)
                         continue
+
+                    # ★ C-01 修复：先把鉴权准备好，**再**建连接。
+                    # 旧流程把 token 刷新（可能进入人工 VNC 等待，最长 XY_SLIDER_VNC_WAIT_SECONDS）
+                    # 放在 init() 里，也就是已经建好连接之后 —— 那段时间 WebSocket 处于
+                    # "已建立但未 /reg、无心跳、不消费消息"的半开状态，账号实际离线，
+                    # 日志却只显示"重连中"。前置之后，等待期间根本没有连接。
+                    await self._ensure_token_before_connect()
 
                     headers = self._build_websocket_headers()
 
