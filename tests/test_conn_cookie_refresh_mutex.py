@@ -115,8 +115,10 @@ class TestAutoRefreshMutexRuntime(unittest.TestCase):
 
     def setUp(self):
         self.cls.release_auto_refresh(self.COOKIE)
+        self.cls.end_manual_refresh(self.COOKIE, source="test-setup")
 
     def tearDown(self):
+        self.cls.end_manual_refresh(self.COOKIE, source="test-teardown")
         self.cls.release_auto_refresh(self.COOKIE)
 
     @staticmethod
@@ -179,6 +181,65 @@ class TestAutoRefreshMutexRuntime(unittest.TestCase):
         inst.cookie_refresh_exec_task = _Task()          # 另一个任务
         inst._on_cookie_refresh_exec_done(other)         # 不是当前引用 -> 不动它
         self.assertIsNotNone(inst.cookie_refresh_exec_task)
+
+    # ---------------- ★ S3：手动刷新 vs 自动刷新（反方向互斥） ----------------
+
+    def test_manual_refresh_rejected_while_auto_inflight(self):
+        """自动刷新的"名额"在飞时，手动刷新必须被拒 —— 否则两边同时换 Cookie。
+
+        旧实现只让自动侧看手动侧（`is_manual_refresh_active` 那条判定），
+        手动侧不看自动侧，于是这个窗口一直开着。
+        """
+        auto_token = self.cls.try_acquire_auto_refresh(self.COOKIE, owner="auto")
+        self.assertTrue(auto_token, "前置条件：自动刷新在飞")
+
+        state = self.cls.begin_manual_refresh(self.COOKIE, source="TEST-S3")
+        self.assertFalse(state.get("started"), "自动刷新在飞时必须拒绝手动刷新")
+        self.assertEqual(state.get("reason"), "auto_refresh_inflight")
+        self.assertIsNone(
+            self.cls.get_manual_refresh_state(self.COOKIE),
+            "被拒时不得留下保护期状态（否则自动刷新会被永久跳过）",
+        )
+
+        # 自动刷新结束后，手动刷新应当可以正常进入
+        self.cls.release_auto_refresh(self.COOKIE, auto_token)
+        state = self.cls.begin_manual_refresh(self.COOKIE, source="TEST-S3")
+        self.assertTrue(state.get("started"), "名额释放后应当允许手动刷新")
+        self.assertTrue(self.cls.is_manual_refresh_active(self.COOKIE))
+        self.assertTrue(self.cls.end_manual_refresh(self.COOKIE, source="TEST-S3"))
+
+    def test_manual_refresh_holds_and_releases_shared_slot(self):
+        """保护期占名额、结束时归还 —— 否则该账号的自动刷新会被锁到 TTL 到期。"""
+        self.assertTrue(
+            self.cls.begin_manual_refresh(self.COOKIE, source="TEST-S3").get("started")
+        )
+        self.assertIsNone(
+            self.cls.try_acquire_auto_refresh(self.COOKIE, owner="auto"),
+            "保护期内自动刷新必须抢不到名额",
+        )
+
+        self.assertTrue(self.cls.end_manual_refresh(self.COOKIE, source="TEST-S3"))
+        self.assertTrue(
+            self.cls.try_acquire_auto_refresh(self.COOKIE, owner="auto"),
+            "保护期结束后名额必须已归还",
+        )
+        self.cls.release_auto_refresh(self.COOKIE)
+
+    def test_repeat_manual_refresh_keeps_single_slot(self):
+        """重复进入保护期走 already_active 分支，不得重复占名额/覆盖既有 token。"""
+        self.assertTrue(
+            self.cls.begin_manual_refresh(self.COOKIE, source="TEST-S3").get("started")
+        )
+        first = self.cls.get_manual_refresh_state(self.COOKIE).get("refresh_slot_token")
+        again = self.cls.begin_manual_refresh(self.COOKIE, source="TEST-S3")
+        self.assertTrue(again.get("already_active"))
+        self.assertEqual(
+            self.cls.get_manual_refresh_state(self.COOKIE).get("refresh_slot_token"), first,
+            "重复进入不得换掉既有名额 token（否则原 token 归还时会变成 no-op 泄漏）",
+        )
+        self.cls.end_manual_refresh(self.COOKIE, source="TEST-S3")
+        self.assertTrue(self.cls.try_acquire_auto_refresh(self.COOKIE, owner="auto"))
+        self.cls.release_auto_refresh(self.COOKIE)
 
 
 def tearDownModule():

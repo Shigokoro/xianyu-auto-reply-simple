@@ -2519,6 +2519,33 @@ class XianyuLive:
                     "previous_cookie_refresh_enabled": existing.get("previous_cookie_refresh_enabled")
                 }
 
+        # ★ S3：手动/自动互斥的另一半 —— 自动刷新正在飞时必须拒绝手动刷新。
+        #   旧实现只让自动侧看手动侧（见"手动刷新进行中，跳过自动Cookie刷新"那条判定），
+        #   反方向没人管：自动刷新跑到一半时用户点「手动刷新」，两边会同时换 Cookie
+        #   （风控最忌并发换票，也正是 F-1 单连接原则要防的事）。
+        #   这里复用同一个"在飞"名额（_auto_refresh_inflight），拿不到就带原因返回。
+        refresh_slot_token = cls.try_acquire_auto_refresh(cookie_id, owner=f"manual:{source}")
+        if not refresh_slot_token:
+            logger.warning(
+                f"【{cookie_id}】检测到自动 Cookie 刷新正在进行，拒绝进入手动刷新保护期"
+            )
+            return {"started": False, "already_active": False, "reason": "auto_refresh_inflight"}
+
+        with cls._manual_refresh_lock:
+            # 双检：拿名额期间可能已有别的入口建立了保护期
+            existing = cls._manual_refresh_state.get(cookie_id)
+            if existing:
+                cls.release_auto_refresh(cookie_id, refresh_slot_token)
+                existing["source"] = source
+                existing["phase"] = 'manual_refresh'
+                existing["updated_at"] = time.time()
+                existing["expires_at"] = None
+                return {
+                    "started": False,
+                    "already_active": True,
+                    "previous_cookie_refresh_enabled": existing.get("previous_cookie_refresh_enabled")
+                }
+
             cls._manual_refresh_state[cookie_id] = {
                 "source": source,
                 "phase": 'manual_refresh',
@@ -2526,6 +2553,8 @@ class XianyuLive:
                 "updated_at": time.time(),
                 "expires_at": None,
                 "previous_cookie_refresh_enabled": previous_cookie_refresh_enabled,
+                # 手动刷新期间占用的共用名额；end_manual_refresh 负责归还
+                "refresh_slot_token": refresh_slot_token,
             }
 
         if live_instance is not None and previous_cookie_refresh_enabled is not None:
@@ -2552,6 +2581,12 @@ class XianyuLive:
 
         if state is None:
             return False
+
+        # ★ S3：归还手动刷新期间占用的"在飞"名额。
+        #   token 已被 TTL 回收或被后来者替换时，release 是 no-op（不会误清别人的条目）。
+        slot_token = state.get("refresh_slot_token")
+        if slot_token:
+            cls.release_auto_refresh(cookie_id, slot_token)
 
         live_instance = cls.get_instance(cookie_id)
         previous_cookie_refresh_enabled = state.get("previous_cookie_refresh_enabled")

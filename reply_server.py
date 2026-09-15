@@ -4943,6 +4943,16 @@ async def _execute_password_login(session_id: str, account_id: str, account: str
         if is_refresh_mode:
             manual_refresh_state = XianyuLive.begin_manual_refresh(account_id, source=manual_refresh_owner)
             manual_refresh_acquired = manual_refresh_state.get('started', False)
+            if manual_refresh_state.get('reason') == 'auto_refresh_inflight':
+                # ★ S3：自动刷新正在换 Cookie，此时再插一手就是两边同时换票
+                _set_password_login_session_status(
+                    session_id,
+                    'failed',
+                    error='该账号的自动 Cookie 刷新正在进行，请等本轮刷新结束后再试'
+                )
+                _update_session_risk_log(session_id, 'failed', error_message='自动Cookie刷新进行中，拒绝手动刷新')
+                log_with_user('warning', f"账号自动刷新进行中，拒绝手动刷新: {account_id}", current_user)
+                return
             if manual_refresh_state.get('already_active'):
                 _set_password_login_session_status(
                     session_id,

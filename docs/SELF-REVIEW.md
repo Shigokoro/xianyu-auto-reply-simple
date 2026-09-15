@@ -95,7 +95,7 @@ elif self.cookie_refresh_lock.locked():                            # 只挡得�
 |---|---|---|
 | F-3 残留窗口 | 持久化表里**升级前**写入的错误 cid 仍会被使用 | 平台推来的会话报文/买家入站消息都会覆盖并落库（自愈），实际窗口是"该买家还没有任何权威证据到达之前"；强行删除可能让 `create_chat` 另建会话（正是原病灶） |
 | C-03 另一半 | `_run_sync_method_on_fresh_thread` 仍是裸 daemon 线程（无 timeout/join） | 取消后线程与浏览器仍会存活；要动得先定"取消语义"（见下） |
-| 手动刷新 vs 自动刷新 | 仍可能并发（`is_manual_refresh_active` 只覆盖手动侧） | 自动侧现在会**拒绝**自己人，但不会拒绝手动侧；手动侧有 TTL 交接机制，改动面更大 |
+| 手动刷新 vs 自动刷新 | **已修（S3-①，2026-09-16）**：手动侧进入保护期前先抢"自动刷新在飞"那同一个名额（`try_acquire_auto_refresh`），抢不到就带 `reason=auto_refresh_inflight` 拒绝；保护期结束时归还名额。原判读「`is_manual_refresh_active` 只覆盖手动侧」只说对了一半 —— 自动侧其实早就在看手动侧，缺的是**反方向**。 | 已修，见 `tests/test_conn_cookie_refresh_mutex.py` 的 3 个新用例 |
 | 行数目标 | 生产代码 79,202（基线 83,467，−5.1%） | 安全可删部分已见底（死代码池 ~2,009 行、37 张表全有引用），详见 `S1-STATUS.md` |
 
 ## 五、当前验证状态（第 40 轮）
