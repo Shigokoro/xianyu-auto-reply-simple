@@ -553,3 +553,53 @@ GET /static/login.html -> 200
 
 新增 `tests/test_api_single_user_login.py`（9 个用例）。容器全量 **269 个用例全过**
 （0 失败 / 0 跳过）。
+
+---
+
+## 第 11 轮（2026-09-16）· S2：热更新残留清理 + 20 页全量巡检
+
+### 改了什么（净 −894 行，全部在静态层）
+
+| 区块 | 原位置 | 处置 |
+|---|---|---|
+| 仪表盘公告里 `action_type === 'update'` 动作 | `app.js:441` | 删 |
+| 系统设置页显示热更新按钮组 | `6522 / 16348·16368·16374·16386·16393` | 删（`index.html` 里早已没有该元素 → 纯死引用） |
+| `remoteVersionInfo` + **两个 localStorage 键**（`hot_update_auto_check_disabled` / `hot_update_ignored_version`）+ 全部「自动检查 / 忽略版本」偏好函数 | `21144–21247` | 删 |
+| `showUpdateInfo()`（更新提示弹窗，内含 `hotUpdateBtn`） | `21402–21566` | 删（**已无调用者**） |
+| `showBenefitsModal()` + `getBenefitsInfo()` | `21663–21797` | 删 —— 里面**硬编码了 `http://116.196.116.76/version.php`**（S0「切断远端」漏网的作者侧查询；`benefitsBadge` 在 `index.html` 早已被注释掉） |
+| 「热更新功能」整块：`checkHotUpdate` / `performHotUpdate` / 确认·进度·重启三个弹窗 / 注入的 `.spin` 样式 | `22272–22727` | 删 |
+| `index.html` 里被注释掉的权益徽章 | `244–249` | 删（休眠地雷 + 作者品牌残件） |
+
+**保留**（交接文档要求的）：`/api/update/restart`（本地重启，系统设置页用）、
+`/static/version.txt` + `/static/update_log.txt` 的本地版本与日志展示（版本徽章 → 更新日志弹窗）。
+被删的 `.spin` 注入样式是**重复定义** —— `static/css/components.css` 里本来就有同名 keyframes。
+
+### 做法（沿用本项目纪律）
+
+2.4 万行文件不手改：写**带锚点断言**的脚本（12 段删除逐段按「行号 + 内容」双重锚定，
+任一不符即整份放弃、不写盘；改完断言 30 个待删符号归零、8 个待保留符号仍在），
+再叠加 **`node --check`** 语法门禁。
+
+### 验证
+
+* `node --check static/js/app.js` 通过；
+* **20 个页面全量巡检**：逐页 `showSection()` 激活 → 容器存在 / 内容量 / **0 个 JS 错误**
+  （探针同时挂 `window.onerror` + `unhandledrejection` + `console.error` 三个钩子；
+  若某页 id 不存在，`showSection` 自己会 `console.error('找不到页面元素')` —— 本轮一次都没出现）；
+* 运行时断言：`typeof performHotUpdate / checkHotUpdate / showUpdateInfo / showBenefitsModal /
+  getBenefitsInfo / refreshHotUpdateButtonState` 全为 `undefined`；
+  `showChangelogModal / loadSystemVersion / showVersionInfo` 仍为 `function`；
+* 保留链路实测：点版本徽章 → 更新日志弹窗打开且可见；版本号读到本地 `v1.0.0`；`.spin` 动画仍在（computed `animationName === 'spin'`）；
+* 识图复核：商品发布 / 消息过滤 / 在线客服 逐张核对（在线客服与消息过滤是**合理空态**，不是白屏 ——
+  探针的 `内容量 < 80` 判据会把空态误报成"空页"，识图才是准的）；
+* 门禁：AST 契约一致 · 运行时路由表 **216/216** · 容器全量 **354 用例全过** · `scan_residue` 为空。
+
+### 教材 6：删「残留」前先分清三类
+
+| 类型 | 判据 | 本轮的实例 |
+|---|---|---|
+| **死引用** | 元素是否可能命中（`getElementById` + DOM 里是否存在） | `dashboardHotUpdateGroup`（元素早已不在 `index.html`） |
+| **死代码** | 调用图里还有没有调用者 | `showUpdateInfo()`（无调用者）、`showBenefitsModal()`（唯一入口在 HTML 注释里） |
+| **休眠地雷** | 被注释掉的 UI/文本是否指向已删符号 | 注释掉的 `benefitsBadge` → 已删的 `showBenefitsModal()` |
+
+三类都要清，但只有**第三类**必须靠「全仓 grep + 人判断」——它不会报错、也不会出现在调用图里。

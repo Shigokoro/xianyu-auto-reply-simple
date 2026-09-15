@@ -135,6 +135,12 @@ P0 3/3、P1 16/17。重点：`F-16` 卡券确认标记 · `F-2` 落地回执 · 
 * `P5b-3`：清理 `static/js/app.js` 里热更新残留（`/api/update/check`(≈22234) · `/api/update/apply`(≈22308) · `hotUpdateBtn` · 两个 localStorage 键）—— **保留** `/api/update/restart`（本地重启系统）与 `/static/version.txt`、`/static/update_log.txt` 的本地展示；
 * 剩余页面逐功能识图验证（商品发布 / 消息过滤 / 在线客服 等）。
 
+> **2026-09-16 状态更新（第 47 轮）**：S2 第一项已完成（净 −894 行）——除点名的四项残留外，
+> 还抓到 `getBenefitsInfo()` 里硬编码的 `http://116.196.116.76/version.php`（S0「切断远端」漏网）。
+> 同时做了 20 个页面全量巡检（0 个 JS 错误）与商品发布/消息过滤/在线客服的识图复核。
+> 门禁：AST 一致 · 运行时 216/216 · 容器全量 **354 用例**全过 · 残留为空。详见
+> `docs/WEBUI-VERIFICATION.md` 第 11 轮（含「教材 6：死引用 / 死代码 / 休眠地雷 三类残留」）。
+
 ### S3 修复 bug
 
 * `C-03` 另一半：`_run_sync_method_on_fresh_thread` 仍是裸 daemon 线程（无 timeout/join）→ 取消后线程与浏览器仍会存活；
