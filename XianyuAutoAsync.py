@@ -6727,6 +6727,10 @@ class XianyuLive:
                                 break
                         _landed = await self._await_delivery_landing(_probe)
                         if _landed:
+                            # ★ F-3：落会话被确认，这个 (买家 -> cid) 才算可信
+                            self._learn_conversation_cid(
+                                send_user_id, chat_id, source="auto_delivery_landed"
+                            )
                             logger.warning(
                                 f'【{self.cookie_id}】✅ 落会话回执已确认，允许打「卡券已发出」标记'
                             )
@@ -13661,6 +13665,37 @@ class XianyuLive:
         }
         await ws.send(json.dumps(msg))
 
+    def _learn_conversation_cid(self, peer_uid, cid_text, *, source: str) -> bool:
+        """把 (peer_uid -> cid) 认定为**可信**，写内存缓存并持久化。
+
+        ★ F-3：调用方必须先拿到"这确实是对的会话"的证据才能调本方法。
+        旧代码在 send_msg 里**无条件**写缓存+落库（甚至写在 ws.send 之前），
+        只校验"非空"。于是一旦 cid 是错的（例如 request_conversation_cid 第 ④ 步
+        create_chat 为已有会话新建了另一个会话），它会被永久记住 ——
+        后续所有发送都往那个错会话发，形成自锁死循环。
+
+        允许的证据（source）：
+          platform_conversation_frame  平台推送的 singleChatConversation（cid 与 pair 由平台给出）
+          inbound_chat_message         买家真实入站消息（chat_id 与 senderUserId 由平台给出）
+          delivery_landed              发送后收到"内容已进入会话"的回执（F-2 落地校验）
+        """
+        peer = str(peer_uid or '').split('@')[0].strip()
+        cid = str(cid_text or '').split('@')[0].strip()
+        if not peer or not cid:
+            return False
+        if self._conversation_cid_cache.get(peer) == cid:
+            return True
+        self._conversation_cid_cache[peer] = cid
+        try:
+            from db_manager import db_manager as _db_for_cid
+            _db_for_cid.save_conversation_cid(self.cookie_id, peer, cid)
+        except Exception as learn_error:
+            logger.debug(f"【{self.cookie_id}】持久化会话ID失败: {self._safe_str(learn_error)}")
+        logger.warning(
+            f"【{self.cookie_id}】学习到可信会话ID: peer={peer}, cid={cid}（证据: {source}）"
+        )
+        return True
+
     async def send_msg(self, ws, cid, toid, text):
         text = {
             "contentType": 1,
@@ -13710,16 +13745,10 @@ class XianyuLive:
             f"【{self.cookie_id}】发送消息: cid={cid}@goofish, "
             f"actualReceivers=[{toid}@goofish, {self.myid}@goofish], content_len={len(text_base64)}"
         )
-        # 学到会话ID后持久化，后续发送可直接复用（避免额外建连踢掉主会话）
-        try:
-            peer_uid = str(toid or '').split('@')[0].strip()
-            cid_text = str(cid or '').split('@')[0].strip()
-            if peer_uid and cid_text:
-                self._conversation_cid_cache[peer_uid] = cid_text
-                from db_manager import db_manager as _db_for_cid
-                _db_for_cid.save_conversation_cid(self.cookie_id, peer_uid, cid_text)
-        except Exception:
-            pass
+        # ★ F-3：这里**不再**无条件缓存会话ID。
+        #   旧代码在 ws.send 之前就把 (toid -> cid) 写进内存缓存并落库，
+        #   只校验"非空"；一旦 cid 是错的，它会被永久记住，后续所有发送都往
+        #   错会话发（自锁死循环）。现在只信三种证据，见 _learn_conversation_cid()。
         await ws.send(json.dumps(msg))
 
     async def _ensure_token_before_connect(self) -> None:
@@ -15847,6 +15876,8 @@ class XianyuLive:
                 break
         self.last_delivery_landed = await self._await_delivery_landing(probe)
         if self.last_delivery_landed:
+            # ★ F-3：落会话被确认，这个 (peer, cid) 才算可信
+            self._learn_conversation_cid(toid, cid, source="delivery_landed")
             logger.info(f"【{self.cookie_id}】单次发送发货步骤成功（已收到落会话回执）")
         else:
             logger.warning(
@@ -15944,9 +15975,7 @@ class XianyuLive:
         for key in ('pairFirst', 'pairSecond'):
             other = str(conv.get(key) or '').split('@')[0].strip()
             if other and other != my_id:
-                if self._conversation_cid_cache.get(other) != cid:
-                    self._conversation_cid_cache[other] = cid
-                    logger.info(f"【{self.cookie_id}】已缓存会话ID: peer={other}, cid={cid}")
+                self._learn_conversation_cid(other, cid, source="platform_conversation_frame")
 
     def get_cached_conversation_cid(self, peer_uid: str) -> Optional[str]:
         """取缓存里的会话ID（peer=买家uid）。"""
@@ -17436,7 +17465,9 @@ class XianyuLive:
                 # 缓存会话ID：发货等主动发送动作复用，避免额外建连踢掉主会话
                 try:
                     if chat_id and send_user_id and send_user_id != "unknown":
-                        self._conversation_cid_cache[str(send_user_id)] = str(chat_id)
+                        self._learn_conversation_cid(
+                            send_user_id, chat_id, source="inbound_chat_message"
+                        )
                 except Exception:
                     pass
 
