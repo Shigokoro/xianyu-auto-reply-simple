@@ -37,6 +37,7 @@ from enum import Enum
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 __all__ = [
+    "LandingWaiter",
     "ConnectionState",
     "LivenessVerdict",
     "LivenessPolicy",
@@ -525,3 +526,115 @@ async def liveness_watchdog_loop(
                     logger.error("看门狗重连失败: %r" % (exc,))
                 except Exception:
                     pass
+
+
+# --------------------------------------------------------------------------- #
+# 落地校验（F-2）—— 由主循环喂帧，而不是旁路 recv()
+# --------------------------------------------------------------------------- #
+class LandingWaiter:
+    """发送后确认「消息真正落进会话」。
+
+    ★ 为什么不能像旧实现那样直接 \`await websocket.recv()\`：
+      主连接的 \`async for message in websocket\` 循环正在消费**全部**入站帧。
+      任何旁路 recv() 都会把帧从主循环手里偷走 —— 心跳、订单同步包、买家消息
+      会随机丢失。这正是旧代码只在"额外建连"的 send_delivery_steps_once 里
+      做落地校验、而主力自动发货路径**完全没有**落地校验的原因。
+
+    ★ 正确做法：主循环每收到一帧就调用一次 feed()，由它去匹配等待中的探针。
+      发送方只管 send + wait，不碰 socket。
+
+    匹配规则与旧实现保持一致：报文中出现被发送内容的前 N 个字符即视为已落会话
+    （平台回执里会带会话最新消息内容）。
+    """
+
+    def __init__(self, *, probe_chars: int = 24, max_pending: int = 64, logger: Any = None) -> None:
+        self.probe_chars = max(4, int(probe_chars))
+        self.max_pending = max(1, int(max_pending))
+        self._logger = logger
+        self._waiters: Dict[str, Dict[str, Any]] = {}
+        self._seq = 0
+        self.created_count = 0
+        self.confirmed_count = 0
+        self.timeout_count = 0
+        self.dropped_count = 0
+
+    # ---------------- 发送方 ----------------
+    def create(self, probe_text: str) -> Dict[str, Any]:
+        """登记一次等待。返回 {token, future, probe}。
+
+        probe_text: 刚发送的文本内容（内部截取前 probe_chars 个字符做匹配）
+        """
+        self._seq += 1
+        token = "land-%d-%d" % (int(time.time() * 1000), self._seq)
+        probe = str(probe_text or "").strip()[: self.probe_chars]
+        loop = asyncio.get_event_loop()
+        future: asyncio.Future = loop.create_future()
+        if len(self._waiters) >= self.max_pending:
+            # 兜底：丢掉最老的一个，避免无界增长
+            oldest = next(iter(self._waiters))
+            self._fail(oldest, "overflow")
+            self.dropped_count += 1
+        self._waiters[token] = {"probe": probe, "future": future, "created_at": time.time()}
+        self.created_count += 1
+        return {"token": token, "future": future, "probe": probe}
+
+    async def wait(self, handle: Dict[str, Any], timeout: float) -> bool:
+        """等落地回执。超时返回 False（**不是**异常）。"""
+        token = handle.get("token")
+        future = handle.get("future")
+        if future is None:
+            return False
+        if future.done():
+            return bool(future.result())
+        try:
+            return bool(await asyncio.wait_for(future, timeout=max(0.1, float(timeout))))
+        except asyncio.TimeoutError:
+            self._waiters.pop(token, None)
+            self.timeout_count += 1
+            return False
+        except Exception:
+            self._waiters.pop(token, None)
+            self.timeout_count += 1
+            return False
+
+    def forget(self, handle: Dict[str, Any]) -> None:
+        token = (handle or {}).get("token")
+        if token:
+            self._waiters.pop(token, None)
+
+    # ---------------- 主循环 ----------------
+    def feed(self, frame_text: str) -> List[str]:
+        """主循环每收到一帧调一次。返回本次被确认的 token 列表。"""
+        if not self._waiters or not frame_text:
+            return []
+        confirmed: List[str] = []
+        for token, entry in list(self._waiters.items()):
+            probe = entry.get("probe") or ""
+            if not probe:
+                continue
+            if probe in frame_text:
+                future = entry.get("future")
+                if future is not None and not future.done():
+                    future.set_result(True)
+                self._waiters.pop(token, None)
+                self.confirmed_count += 1
+                confirmed.append(token)
+        return confirmed
+
+    def pending(self) -> int:
+        return len(self._waiters)
+
+    def fail_all(self, reason: str = "reset") -> int:
+        n = 0
+        for token in list(self._waiters):
+            self._fail(token, reason)
+            n += 1
+        return n
+
+    def _fail(self, token: str, reason: str) -> None:
+        entry = self._waiters.pop(token, None)
+        if not entry:
+            return
+        future = entry.get("future")
+        if future is not None and not future.done():
+            future.set_result(False)

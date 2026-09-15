@@ -17,6 +17,7 @@ from conn.queue import BoundedMessageQueue, Priority, classify
 from conn.router import RoutingDecision, decide
 from conn.router import inspect as inspect_inbound
 from conn.session import (
+    LandingWaiter,
     LivenessPolicy,
     LivenessProbe,
     LivenessVerdict,
@@ -2054,6 +2055,22 @@ class XianyuLive:
             grace_period=float(max(HEARTBEAT_INTERVAL * 4, 120)),
         )
         self._session_metrics = SessionMetrics()
+
+        # ★ F-2 落地校验。主连接的 async for 循环在消费**全部**入站帧，
+        #   任何旁路 websocket.recv() 都会把心跳/订单包/买家消息偷走 ——
+        #   这正是旧代码只在"额外建连"的 send_delivery_steps_once 里做落地校验、
+        #   而主力自动发货路径完全没有落地校验的原因。
+        #   现在改为"由主循环喂帧"：发送方只登记探针并等待。
+        self._landing_waiter = LandingWaiter(logger=logger)
+        # 没收到落会话回执时，是否拒绝打「卡券已发出」标记。
+        # 默认 false：先只记录 + 告警，观察真实数据后再打开 ——
+        # 不在真金白银的发货链路上引入未经现场验证的硬门控。
+        self._delivery_landing_required = str(
+            os.environ.get("XY_DELIVERY_LANDING_REQUIRED", "false")
+        ).strip().lower() in ("1", "true", "yes", "on")
+        self._delivery_landing_timeout = float(
+            os.environ.get("XY_DELIVERY_LANDING_TIMEOUT_SECONDS", "8") or 8
+        )
         self.last_heartbeat_time = 0
         self.last_heartbeat_response = 0
         self.last_sent_heartbeat_mid = None
@@ -6678,23 +6695,49 @@ class XianyuLive:
                                 logger.error(last_delivery_error)
                             continue
 
-                        # ★★ F-16 修复：上面这一组卡券**已经成功发出**，必须立刻给每个单元
-                        #   打上「卡券已确认发出」标记 —— 它是 _finalize_delivery_after_send
-                        #   调用平台「确认发货」的硬前置条件。
+                        # ★★ F-16 + F-2：这一组卡券刚刚经 _send_delivery_steps 发出。
                         #
-                        #   旧代码在这里漏了这一步，后果是双重的：
-                        #     1) 紧随其后的 _finalize_delivery_after_send 被门控拒绝，
-                        #        订单落 status='sent' 后永久卡死（平台侧显示待发货）；
-                        #     2) **补救路径也一并失效** —— 6706 持久化进 DB 的 meta 里没有该标记，
-                        #        补完成收尾路径（_get_pending_delivery_finalization_meta）读回来
-                        #        仍然是缺标记的，再次被拒。这正是审计里"三条恢复路径全部失效"的根因。
+                        #   F-16：打「卡券已确认发出」标记 —— 它是 _finalize_delivery_after_send
+                        #         调用平台「确认发货」的硬前置条件。旧代码在这里漏了这一步，
+                        #         后果是双重的：(1) finalize 被门控拒绝、订单永久卡死；
+                        #         (2) 持久化的 meta 里没有标记，"补完成收尾"读回来仍然被拒。
                         #
-                        #   标记放在**发送成功之后**、持久化之前：只有真正发出去了才打标，
-                        #   门控防「假成功」的原意保持不变。
-                        for prepared_unit in group_units:
-                            prepared_unit['rule_meta'] = self._mark_card_send_confirmed(
-                                prepared_unit.get('rule_meta') or {}
+                        #   F-2：打标记**之前**先做落地校验。旧代码把 _observe_delivery_landing
+                        #        的结论直接丢掉、无条件认定成功，于是"帧被平台接受"被当成
+                        #        "买家收到了卡券"，产生假成功。
+                        #        校验由主循环喂帧完成（见 _await_delivery_landing），这里不碰 socket。
+                        #
+                        #   XY_DELIVERY_LANDING_REQUIRED=false（默认）：只记录结论 + 告警，
+                        #        仍然打标记 —— 与现有行为一致，先把信号如实暴露出来；
+                        #   设为 true：拿不到落会话回执就**拒绝**打标记，
+                        #        订单停在 sent 等人工处理，而不是"假装已发货"。
+                        _probe = ''
+                        for _step in (send_group.get('delivery_steps') or []):
+                            if str(_step.get('type') or 'text') == 'text':
+                                _probe = str(_step.get('content') or '')
+                                break
+                        _landed = await self._await_delivery_landing(_probe)
+                        if _landed:
+                            logger.warning(
+                                f'【{self.cookie_id}】✅ 落会话回执已确认，允许打「卡券已发出」标记'
                             )
+                        elif self._delivery_landing_required:
+                            logger.error(
+                                f'【{self.cookie_id}】⛔ 未收到落会话回执，'
+                                f'XY_DELIVERY_LANDING_REQUIRED=true -> 拒绝打标记（订单将停在 sent）'
+                            )
+                        else:
+                            logger.warning(
+                                f'【{self.cookie_id}】⚠️ 未收到落会话回执；'
+                                f'XY_DELIVERY_LANDING_REQUIRED=false -> 仍打标记（行为不变），'
+                                f'结论已记入 last_delivery_landed'
+                            )
+
+                        if _landed or not self._delivery_landing_required:
+                            for prepared_unit in group_units:
+                                prepared_unit['rule_meta'] = self._mark_card_send_confirmed(
+                                    prepared_unit.get('rule_meta') or {}
+                                )
 
                         for prepared_unit in group_units:
                             unit_rule_meta = prepared_unit.get('rule_meta') or {}
@@ -15978,6 +16021,29 @@ class XianyuLive:
         logger.warning(f"【{self.cookie_id}】等待会话ID超时（toid={toid}），主连接未回填会话缓存")
         return None
 
+    async def _await_delivery_landing(self, probe_text: str, timeout: float = None) -> bool:
+        """发送后等待「内容已进入会话」的回执（★ F-2）。
+
+        与旧实现 _observe_delivery_landing 的关键差别：**不碰 socket**。
+        旧实现用 await websocket.recv() 读回执，这只有在"额外建连"的场景下才成立；
+        主力自动发货走的是主连接，主连接的 async for 循环正在消费全部帧，
+        旁路 recv() 会把心跳/订单包/买家消息偷走 —— 所以那条路径**完全没有**落地校验。
+
+        这里只登记一个探针并等待，实际匹配由主循环收到每帧时调用 feed() 完成。
+        """
+        probe = str(probe_text or "").strip()
+        if not probe:
+            return False
+        handle = self._landing_waiter.create(probe)
+        try:
+            landed = await self._landing_waiter.wait(
+                handle, timeout if timeout is not None else self._delivery_landing_timeout
+            )
+        finally:
+            self._landing_waiter.forget(handle)
+        self.last_delivery_landed = bool(landed)
+        return bool(landed)
+
     async def _observe_delivery_landing(self, websocket, sent_text: str, timeout: float = 8.0) -> bool:
         """发送后观察连接回执，判断消息是否真正落入会话。
 
@@ -16066,8 +16132,20 @@ class XianyuLive:
                         if str(_step.get('type') or 'text') == 'text':
                             _sent_text = str(_step.get('content') or '')
                             break
-                    await self._observe_delivery_landing(websocket, _sent_text, timeout=8.0)
-                    logger.info(f'【{self.cookie_id}】send delivery steps success')
+                    # ★ F-2：旧代码把返回值直接丢掉、然后无条件 log success + return True。
+                    #   同一个信号，手动路径据它判「未投递」，自动路径却判「成功」——
+                    #   这正是"平台显示已发货、买家说没收到"的假成功来源。
+                    #   这里接住结论：返回值语义不变（帧是否被平台接受），
+                    #   但落会话结论写进 last_delivery_landed，日志如实区分。
+                    _landed = await self._observe_delivery_landing(websocket, _sent_text, timeout=8.0)
+                    self.last_delivery_landed = bool(_landed)
+                    if _landed:
+                        logger.info(f'【{self.cookie_id}】send delivery steps success（已收到落会话回执）')
+                    else:
+                        logger.warning(
+                            f'【{self.cookie_id}】send delivery steps: 帧已被平台接受，'
+                            f'但未收到落会话回执 —— 买家可能收不到卡券'
+                        )
                     return True
                 except KeyError:
                     continue
@@ -18319,6 +18397,16 @@ class XianyuLive:
                                     # ★ S1-P3：报文的分类与分发交给 conn.router（纯函数、可单测），
                                     #   主循环只负责调用与副作用，判断顺序集中在一处。
                                     inbound = inspect_inbound(message_data, my_id=self.myid)
+
+                                    # ★ F-2：把这帧喂给落地校验 —— 发送方正在等
+                                    #   「刚发出的内容已进入会话」的回执。
+                                    try:
+                                        if message:
+                                            self._landing_waiter.feed(
+                                                message if isinstance(message, str) else str(message)
+                                            )
+                                    except Exception:
+                                        pass
 
                                     # 1) 会话报文：先更新 cid 缓存。
                                     #    发货等发送动作靠它直接用主连接发，避免额外建连
