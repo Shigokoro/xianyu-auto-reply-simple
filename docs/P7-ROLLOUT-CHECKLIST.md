@@ -72,6 +72,16 @@
 
 ## 3. 上线前门禁复核（在**测试容器**上跑，生产只负责部署）
 
+> **推荐一键跑**（把下面四道 + 部署源一致性 + 环境信息串起来，退出码 0 = 全绿，约 2 分钟）：
+>
+> ```powershell
+> & 'G:\AI\dsh_projectWorkArea\xianyu-l4\tools\l4_gate.ps1'            # 全量
+> & 'G:\AI\dsh_projectWorkArea\xianyu-l4\tools\l4_gate.ps1' -SkipSuite  # 快速（约 20 秒，不含 366 用例）
+> ```
+>
+> 脚本会打印：仓库 HEAD、工作树是否干净、容器状态、部署源一致性、四道门禁逐项 PASS/FAIL。
+> 任一 FAIL 时退出码为 1 且明确列出是哪一道 —— 不要把"有 FAIL 但继续上线"当作可选项。
+
 | # | 门禁 | 命令 | 期望 |
 |---|---|---|---|
 | 1 | AST 契约 | `python tools\api_contract.py check`（本机） | `契约一致 ✓`（216 基线 / 206 现存 + 10 工厂） |
