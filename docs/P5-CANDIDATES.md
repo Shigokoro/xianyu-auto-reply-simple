@@ -1,40 +1,27 @@
-# P5 真候选集（由 213 条活基线重算，取代过期盘点文档）
+# P5 候选复核 —— 本版**作废**（脚本 bug 产出无效数字），以"正确做法"为准
 
-生成：2026-09-16 · 只读脚本（基线键 = `METHOD /path`）
+生成：2026-09-16
 
-| 项 | 数 |
-|---|---|
-| 契约基线条目 | 216 |
-| **前端 0 命中 且 后端仅定义处 1 次** | **10** |
+## 已经确证的事实（可继续沿用）
+1. 活基线 = `docs/api-contract-baseline.json`，**键 = `"METHOD /path"`，共 216 条**（与运行时门禁 216 一致）。
+2. 盘点文档 `P5-ROUTE-INVENTORY.md` 的候选清单**不可信**：抽查 7 条（`/admin/security/*` 5 条 +
+   `/keywords-with-type/{cid}` + `/product-publish/batch/{batch_id}`）**既不在 216 基线里、也不在任何运行时代码里**
+   → 属"清单过期"，不是"可删路由"。
+3. 由 216 条基线初筛出的 10 条"前端 0 命中"是**误报高发**的：凡以 `/{cid}`、`/{key}` 结尾的路由，前端写的是
+   "前缀 + 变量"，初筛只查完整路径与末段（3 字符末段被跳过）→ **至少 `/api/chat/disconnect/{cid}` 连盘点文档
+   都标注为"在用"**。
 
-## 真候选清单（前端完全无引用、后端无内部调用者）
+## 本版作废原因（如实记录）
+本想用"前缀检索 + 生产/旧容器全量日志实证"给这 10 条逐条定论，但脚本里前缀提取出错
+（`$prefix` 变成空串），于是把"空串 split"的长度当成了命中数，产出 30 万级的**无效数字**。
+**本表中任何数字都不得采信**；作废以免误导后续执行。
 
-- `GET /api/chat/items/{cid}  (handler=get_account_items, line=13399, refs=1)`
-- `GET /items/{cid}  (handler=get_items_list, line=8420, refs=1)`
-- `GET /keywords-export/{cid}  (handler=export_keywords, line=8461, refs=1)`
-- `POST /api/chat/disconnect/{cid}  (handler=disconnect_chat_account, line=12856, refs=1)`
-- `POST /api/chat/keywords/{cid}/copy  (handler=copy_item_keywords, line=13370, refs=1)`
-- `POST /keywords-import/{cid}  (handler=import_keywords, line=8548, refs=1)`
-- `POST /keywords-with-item-id/{cid}  (handler=update_keywords_with_item_id, line=8335, refs=1)`
-- `PUT /default-replies/{cid}  (handler=update_default_reply, line=7112, refs=1)`
-- `PUT /system-settings/{key}  (handler=update_system_setting, line=7679, refs=1)`
-- `PUT /user-settings/{key}  (handler=update_user_setting, line=10817, refs=1)`
-
-> 判定：前端检索 = 完整路径字面量 或 末段片段（含动态拼接兜底）；后端 = handler 名在全仓 .py 出现次数 ≤ 1（仅定义处）。任一命中即视为"在用"，保留（宁少勿错）。
-
-## ⚠️ 本表是**初筛**，不是删除清单（必须逐条复核后再删）
-
-**已知漏检**：凡以参数结尾的路由（`/{cid}`、`/{key}` …），前端多写成 `前缀 + 变量`（如 `'/items/' + cid`），
-本次脚本只查了「完整路径」与「末段片段」，末段是 `cid`/`key` 这类 3 字符片段时被跳过 → **会把这些在用路由误判成无引用**。
-
-**因此以下几条高度可疑（很可能在用，删了会坏功能）**：
-- `POST /api/chat/disconnect/{cid}` —— 盘点文档已明确标注它为**在用**（`/api/chat/${endpoint}/${cid}`）
-- `POST /api/chat/keywords/{cid}/copy`、`POST /api/chat/items/{cid}`、`GET /api/chat/items/{cid}` —— 在线客服页
-- `GET /items/{cid}`、`PUT /default-replies/{cid}`、`GET /keywords-export/{cid}`、`POST /keywords-import/{cid}`、
-  `POST /keywords-with-item-id/{cid}` —— 商品/自动回复/关键词页
-- `PUT /system-settings/{key}`、`PUT /user-settings/{key}` —— 系统设置/用户设置页
-
-**下一步的正确做法**（每一条都要做，缺一不可）：
-1. 参数感知检索：把路径按「最后一个参数」切成**前缀**（如 `/items/`、`/system-settings/`），在前端检索该前缀 + 后端检索 handler 调用点；
-2. 逐个路由在**运行中的容器日志**里查是否有历史调用（`docker logs` + 访问日志有 `【admin#1】 API请求: <path>` 行，是**最强证据**）；
-3. 只有 1+2 都判定"无引用/无调用"的，才进入删除清单；否则保留。
+## 正确做法（下一步照此执行，每步都要断言"前缀非空"）
+1. 对 216 条基线的每条路径，取出**最后一个参数之前的前缀**（如 `/items/`、`/system-settings/`），
+   断言前缀长度 ≥ 3 且以 `/` 结尾（**空串/单字符一律判为脚本错误，直接中止**）。
+2. 前端证据：在 `static/`（含 `app.js`、`index.html`）检索该前缀（覆盖 `'/items/' + cid` 这类拼接）。
+3. 运行证据（最强）：在 `docker logs xianyu-auto-reply-l4` 与旧容器日志里 grep `API请求: <METHOD> <前缀>`，
+   命中即"在用"。
+4. 只有 2、3 均无命中的，才进入删除清单；删除时同一 commit 内更新
+   `docs/api-contract-baseline.json`（216 → N）与运行时基线，并跑四道门禁 + 推送 + 重启复核。
+5. 全程"宁少勿错"：任何一条拿不准 → 保留并在清单里写明原因。
