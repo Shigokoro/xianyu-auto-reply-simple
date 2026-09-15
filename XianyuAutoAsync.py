@@ -13,6 +13,11 @@ from enum import Enum
 from urllib.parse import parse_qs, urlparse
 from loguru import logger
 import websockets
+from conn.session import (
+    LivenessPolicy,
+    LivenessVerdict,
+    SessionMetrics,
+)
 from kernel.xianyu_utils import (
     decrypt, generate_mid, generate_uuid, trans_cookies,
     generate_device_id, generate_sign
@@ -1548,28 +1553,47 @@ class XianyuLive:
 
                     now = time.time()
                     connected_for = now - self.last_successful_connection
-                    if connected_for < self.stream_watchdog_grace_period:
-                        continue
 
-                    if not self.last_heartbeat_response:
-                        continue
-
-                    heartbeat_age = now - self.last_heartbeat_response
-                    if heartbeat_age > heartbeat_stale_timeout:
-                        continue
+                    # ★ C-02 修复：判据反转
+                    #   旧逻辑（XianyuAutoAsync.py 原 1554-1586）：
+                    #     if heartbeat_age > stale: continue        # 心跳失联反而跳过检测
+                    #     if business_idle < 1800: continue
+                    #     reconnect("业务消息流长时间只有心跳，疑似假在线")   # 业务空闲就掐连接
+                    #   实测后果：冷清账号每 30 分钟被自掐一次，全天 28 次。
+                    #   新逻辑：
+                    #     业务空闲 + 心跳健康 = HEALTHY      —— 账号冷清不是故障，什么都不做
+                    #     心跳应答缺失        = HEARTBEAT_STALE —— 这才是真正的假在线，必须重连
+                    verdict = self._liveness_policy.evaluate(
+                        now=now,
+                        connected_at=self.last_successful_connection,
+                        last_heartbeat_response=self.last_heartbeat_response,
+                    )
+                    self._session_metrics.watchdog_ticks += 1
 
                     last_business_at = self.last_non_heartbeat_message_time or self.last_successful_connection
                     business_idle = now - last_business_at
-                    if business_idle < self.message_stream_watchdog_timeout:
+
+                    if not self._liveness_policy.should_reconnect(verdict):
+                        if verdict is LivenessVerdict.HEALTHY:
+                            self._session_metrics.watchdog_idle_skips += 1
                         continue
 
-                    if (
-                        self.last_stream_watchdog_reconnect_time
-                        and now - self.last_stream_watchdog_reconnect_time < self.message_stream_watchdog_timeout / 2
-                    ):
-                        continue
+                    if verdict is LivenessVerdict.HEARTBEAT_STALE:
+                        heartbeat_age = now - (self.last_heartbeat_response or 0)
+                        reason = f"心跳失联{heartbeat_age:.0f}秒，连接已不可用"
+                    else:
+                        reason = "看门狗要求重连"
+                        # 非心跳类重连沿用原有的节流，避免抖动
+                        if (
+                            self.last_stream_watchdog_reconnect_time
+                            and now - self.last_stream_watchdog_reconnect_time < self.message_stream_watchdog_timeout / 2
+                        ):
+                            continue
 
                     self.last_stream_watchdog_reconnect_time = now
+                    self._session_metrics.note_reconnect(
+                        reason, heartbeat_stale=(verdict is LivenessVerdict.HEARTBEAT_STALE)
+                    )
                     if self.last_sync_package_time:
                         sync_status = f"最近同步包距今{(now - self.last_sync_package_time):.0f}秒"
                     else:
@@ -1580,10 +1604,11 @@ class XianyuLive:
                         user_chat_status = "，当前连接尚未收到真实买家消息"
 
                     logger.warning(
-                        f"【{self.cookie_id}】检测到业务流疑似假在线: "
-                        f"已连接{connected_for:.0f}秒，最近非心跳业务包距今{business_idle:.0f}秒，{sync_status}{user_chat_status}"
+                        f"【{self.cookie_id}】看门狗判定需要重连: {reason} "
+                        f"(已连接{connected_for:.0f}秒，最近非心跳业务包距今{business_idle:.0f}秒，"
+                        f"{sync_status}{user_chat_status})"
                     )
-                    await self._force_websocket_reconnect("业务消息流长时间只有心跳，疑似假在线")
+                    await self._force_websocket_reconnect(reason)
                     await self._maybe_notify_message_stream_stale(now, connected_for, business_idle)
                 except asyncio.CancelledError:
                     logger.info(f"【{self.cookie_id}】业务流看门狗收到取消信号，准备退出")
@@ -2046,6 +2071,15 @@ class XianyuLive:
         # 心跳相关配置
         self.heartbeat_interval = HEARTBEAT_INTERVAL
         self.heartbeat_timeout = HEARTBEAT_TIMEOUT
+
+        # ---- conn/ 连接层（S1-P3）----
+        # LivenessPolicy: 看门狗判据（C-02 修复 —— 业务空闲不再掐连接，心跳失联才重连）
+        self._liveness_policy = LivenessPolicy(
+            heartbeat_interval=float(HEARTBEAT_INTERVAL),
+            heartbeat_timeout=float(HEARTBEAT_TIMEOUT),
+            grace_period=float(max(HEARTBEAT_INTERVAL * 4, 120)),
+        )
+        self._session_metrics = SessionMetrics()
         self.last_heartbeat_time = 0
         self.last_heartbeat_response = 0
         self.last_sent_heartbeat_mid = None
