@@ -3,6 +3,7 @@
 专门处理订单状态更新逻辑，用于更新订单管理中的状态
 """
 
+import os
 import re
 import json
 import time
@@ -57,6 +58,17 @@ class OrderStatusHandler:
                     'refund_cancelled', 'cancelled'],
     }
     
+    # ★ F6：退款撤销时如果拿不到"退款前的状态"，回退到哪里。
+    #   VALID_TRANSITIONS['refunding'] 允许 completed/cancelled/refund_cancelled，
+    #   注释写明 completed 对应"退款中 -> 完成（取消退款）"，即撤销退款后交易继续完成。
+    #   之所以需要这个兜底：生产库 pre_refund_status 189 行全为 NULL，
+    #   而旧代码在拿不到上一次状态时**保持当前状态**（仍然是 refunding）——
+    #   订单就永久卡在"退款中"了。
+    #   可用环境变量 ORDER_REFUND_CANCEL_FALLBACK_STATUS 覆盖。
+    PRE_REFUND_FALLBACK_STATUS = os.environ.get(
+        'ORDER_REFUND_CANCEL_FALLBACK_STATUS', 'completed'
+    ) or 'completed'
+
     def __init__(self):
         """初始化订单状态处理器"""
         # 加载配置
@@ -869,14 +881,36 @@ class OrderStatusHandler:
                         logger.info(f"🔄 退款撤销，回退到上一次状态: {previous_status}")
                         new_status = previous_status
                     else:
-                        logger.warning(f"⚠️ 退款撤销但无法获取上一次状态，保持当前状态: {current_status}")
-                        new_status = current_status
+                        # ★ F6 修复：旧代码在这里**保持当前状态**（仍然是 refunding）——
+                        #   退款撤销这条消息处理完之后订单没有任何变化，永久卡在"退款中"。
+                        #   生产实证：pre_refund_status 189 行全为 NULL（见下），
+                        #   内存历史又在重启后归零，所以这条兜底是必然被走到的路径。
+                        #   改为回退到表结构允许的 completed（"退款中 -> 完成（取消退款）"）。
+                        logger.warning(
+                            f"⚠️ 退款撤销但无法获取上一次状态（内存历史为空且 pre_refund_status 未落库），"
+                            f"回退到 {self.PRE_REFUND_FALLBACK_STATUS}"
+                            f"（旧行为是保持 {current_status}，会让订单永久卡在退款中）"
+                        )
+                        new_status = self.PRE_REFUND_FALLBACK_STATUS
 
                 pre_refund_status_to_save = ...
                 clear_pre_refund_status = False
                 if new_status == 'refunding':
                     if current_status and current_status not in ['refunding', 'refund_cancelled', 'unknown']:
                         pre_refund_status_to_save = current_status
+                    else:
+                        # ★ F6 修复：旧代码在这个分支里**什么都不写**（pre_refund_status_to_save
+                        #   保持哨兵值 -> 落库为 NULL）。
+                        #   而进入"退款中"的订单里 current_status 大量是 unknown（本机 146 行）
+                        #   或 processing —— 前者被显式排除，于是这些订单的退款前状态永远不落库。
+                        #   加上内存历史不持久化，退款撤销时必然拿不到上一次状态。
+                        #   现在：即便当前状态不可用，也写一个可用的回退目标。
+                        pre_refund_status_to_save = self.PRE_REFUND_FALLBACK_STATUS
+                        logger.warning(
+                            f"⚠️ 订单 {order_id} 进入退款中，但当前状态不可用"
+                            f"（{current_status!r}），pre_refund_status 回退到 "
+                            f"{self.PRE_REFUND_FALLBACK_STATUS}（否则退款撤销时无从回退）"
+                        )
                 elif current_status == 'refunding' and new_status != 'refunding':
                     clear_pre_refund_status = True
                 
