@@ -1,0 +1,49 @@
+{
+ "replace_at": "get_cards",
+ "remove": [
+  {
+   "name": "get_cards",
+   "method": "GET",
+   "path": "/cards"
+  },
+  {
+   "name": "create_card",
+   "method": "POST",
+   "path": "/cards"
+  },
+  {
+   "name": "get_card",
+   "method": "GET",
+   "path": "/cards/{card_id}"
+  },
+  {
+   "name": "update_card",
+   "method": "PUT",
+   "path": "/cards/{card_id}"
+  },
+  {
+   "name": "delete_card",
+   "method": "DELETE",
+   "path": "/cards/{card_id}"
+  }
+ ],
+ "insert": [
+  "# 卡券 API（★ 方案 C2 第 3 个家族：CRUD 五条由 api/crud.py 工厂注册；",
+  "#   PUT /cards/{card_id}/image 是 multipart 上传、响应形状不同，仍写在下面）",
+  "try:",
+  "    from api import routes_cards as _routes_cards",
+  "    _CARD_ROUTES = _routes_cards.register(app, get_current_user, db_manager)",
+  "except Exception as _card_routes_error:      # 注册失败不能让服务起不来",
+  "    _CARD_ROUTES = []",
+  "    logger.error(f\"卡券路由注册失败: {_card_routes_error}\")",
+  "",
+  ""
+ ],
+ "generated": [
+  "GET /cards",
+  "POST /cards",
+  "GET /cards/{card_id}",
+  "PUT /cards/{card_id}",
+  "DELETE /cards/{card_id}"
+ ]
+}

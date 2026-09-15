@@ -8861,134 +8861,12 @@ def delete_keyword_by_index(cid: str, index: int, current_user: Dict[str, Any] =
         raise HTTPException(status_code=500, detail=f"删除关键词失败: {str(e)}")
 
 
-@app.get("/cards")
-def get_cards(current_user: Dict[str, Any] = Depends(get_current_user)):
-    """获取当前用户的卡券列表"""
-    from db_manager import db_manager
-    user_id = current_user['user_id']
-    cards = db_manager.get_all_cards(user_id)
-    return cards
 
 
-@app.post("/cards")
-def create_card(card_data: dict, current_user: Dict[str, Any] = Depends(get_current_user)):
-    """创建新卡券"""
-    try:
-        from db_manager import db_manager
-        user_id = current_user['user_id']
-        card_name = card_data.get('name', '未命名卡券')
-
-        log_with_user('info', f"创建卡券: {card_name}", current_user)
-
-        # 调试日志：记录接收到的多规格数据
-        is_multi_spec = card_data.get('is_multi_spec', False)
-        logger.info(f"[DEBUG] 创建卡券 - is_multi_spec: {is_multi_spec}")
-        logger.info(f"[DEBUG] 创建卡券 - spec_name: {card_data.get('spec_name')}")
-        logger.info(f"[DEBUG] 创建卡券 - spec_value: {card_data.get('spec_value')}")
-        logger.info(f"[DEBUG] 创建卡券 - spec_name_2: {card_data.get('spec_name_2')}")
-        logger.info(f"[DEBUG] 创建卡券 - spec_value_2: {card_data.get('spec_value_2')}")
-
-        # 验证多规格字段
-        if is_multi_spec:
-            if not card_data.get('spec_name') or not card_data.get('spec_value'):
-                raise HTTPException(status_code=400, detail="多规格卡券必须提供规格名称和规格值")
-
-        card_id = db_manager.create_card(
-            name=card_data.get('name'),
-            card_type=card_data.get('type'),
-            api_config=card_data.get('api_config'),
-            text_content=card_data.get('text_content'),
-            data_content=card_data.get('data_content'),
-            image_url=card_data.get('image_url'),
-            description=card_data.get('description'),
-            enabled=card_data.get('enabled', True),
-            delay_seconds=card_data.get('delay_seconds', 0),
-            is_multi_spec=is_multi_spec,
-            spec_name=card_data.get('spec_name') if is_multi_spec else None,
-            spec_value=card_data.get('spec_value') if is_multi_spec else None,
-            spec_name_2=card_data.get('spec_name_2') if is_multi_spec else None,
-            spec_value_2=card_data.get('spec_value_2') if is_multi_spec else None,
-            user_id=user_id
-        )
-
-        # 检查是否需要生成对应发货规则
-        generate_delivery_rule = card_data.get('generate_delivery_rule', False)
-        if generate_delivery_rule:
-            try:
-                # 生成发货规则
-                rule_id = db_manager.create_delivery_rule(
-                    keyword=card_data.get('name'),  # 商品关键字设置为卡券名称
-                    card_id=card_id,  # 匹配卡券设置为当前新添加的卡券ID
-                    delivery_count=1,  # 默认发货数量为1
-                    enabled=True,  # 默认启用
-                    description=f"自动生成的发货规则 - 对应卡券: {card_data.get('name')}",
-                    user_id=user_id
-                )
-                log_with_user('info', f"自动生成发货规则成功: 卡券ID={card_id}, 规则ID={rule_id}", current_user)
-            except Exception as e:
-                log_with_user('error', f"生成发货规则失败: {str(e)}", current_user)
-                # 不影响卡券创建，仅记录错误
-
-        log_with_user('info', f"卡券创建成功: {card_name} (ID: {card_id})", current_user)
-        return {"id": card_id, "message": "卡券创建成功"}
-    except Exception as e:
-        log_with_user('error', f"创建卡券失败: {card_data.get('name', '未知')} - {str(e)}", current_user)
-        raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/cards/{card_id}")
-def get_card(card_id: int, current_user: Dict[str, Any] = Depends(get_current_user)):
-    """获取单个卡券详情"""
-    from db_manager import db_manager
-    user_id = current_user['user_id']
-    card = db_manager.get_card_by_id(card_id, user_id)
-    if card:
-        return card
-    else:
-        raise HTTPException(status_code=404, detail="卡券不存在")
 
 
-@app.put("/cards/{card_id}")
-def update_card(card_id: int, card_data: dict, current_user: Dict[str, Any] = Depends(get_current_user)):
-    """更新卡券"""
-    from db_manager import db_manager
-    user_id = current_user['user_id']
-
-    # 调试日志：记录接收到的多规格数据
-    is_multi_spec = card_data.get('is_multi_spec')
-    logger.info(f"[DEBUG] 更新卡券 {card_id} - is_multi_spec: {is_multi_spec}")
-    logger.info(f"[DEBUG] 更新卡券 {card_id} - spec_name: {card_data.get('spec_name')}")
-    logger.info(f"[DEBUG] 更新卡券 {card_id} - spec_value: {card_data.get('spec_value')}")
-    logger.info(f"[DEBUG] 更新卡券 {card_id} - spec_name_2: {card_data.get('spec_name_2')}")
-    logger.info(f"[DEBUG] 更新卡券 {card_id} - spec_value_2: {card_data.get('spec_value_2')}")
-
-    # 验证多规格字段
-    if is_multi_spec:
-        if not card_data.get('spec_name') or not card_data.get('spec_value'):
-            raise HTTPException(status_code=400, detail="多规格卡券必须提供规格名称和规格值")
-
-    success = db_manager.update_card(
-        card_id=card_id,
-        name=card_data.get('name'),
-        card_type=card_data.get('type'),
-        api_config=card_data.get('api_config'),
-        text_content=card_data.get('text_content'),
-        data_content=card_data.get('data_content'),
-        image_url=card_data.get('image_url'),
-        description=card_data.get('description'),
-        enabled=card_data.get('enabled', True),
-        delay_seconds=card_data.get('delay_seconds'),
-        is_multi_spec=is_multi_spec,
-        spec_name=card_data.get('spec_name'),
-        spec_value=card_data.get('spec_value'),
-        spec_name_2=card_data.get('spec_name_2'),
-        spec_value_2=card_data.get('spec_value_2'),
-        user_id=user_id
-    )
-    if success:
-        return {"message": "卡券更新成功"}
-    else:
-        raise HTTPException(status_code=404, detail="卡券不存在")
 
 
 @app.put("/cards/{card_id}/image")
@@ -9130,16 +9008,16 @@ def get_recent_delivery_logs(limit: int = 20, current_user: Dict[str, Any] = Dep
 
 
 
-@app.delete("/cards/{card_id}")
-def delete_card(card_id: int, current_user: Dict[str, Any] = Depends(get_current_user)):
-    """删除卡券"""
-    from db_manager import db_manager
-    user_id = current_user['user_id']
-    success = db_manager.delete_card(card_id, user_id)
-    if success:
-        return {"message": "卡券删除成功"}
-    else:
-        raise HTTPException(status_code=404, detail="卡券不存在")
+# 卡券 API（★ 方案 C2 第 3 个家族：CRUD 五条由 api/crud.py 工厂注册；
+#   PUT /cards/{card_id}/image 是 multipart 上传、响应形状不同，仍写在下面）
+try:
+    from api import routes_cards as _routes_cards
+    _CARD_ROUTES = _routes_cards.register(app, get_current_user, db_manager)
+except Exception as _card_routes_error:      # 注册失败不能让服务起不来
+    _CARD_ROUTES = []
+    logger.error(f"卡券路由注册失败: {_card_routes_error}")
+
+
 
 
 # 自动发货规则 API（★ 方案 C2 第 2 个家族：CRUD 五条由 api/crud.py 工厂注册；

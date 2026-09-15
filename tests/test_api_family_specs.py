@@ -50,6 +50,24 @@ FAMILIES = [
             "delete": "DELETE /delivery-rules/{rule_id}",
         },
     },
+    {
+        "name": "cards",
+        "module": "api.routes_cards",
+        "call": lambda mod, db: mod.build(db),
+        "routes": {
+            "list": "GET /cards",
+            "create": "POST /cards",
+            "get": "GET /cards/{card_id}",
+            "update": "PUT /cards/{card_id}",
+            "delete": "DELETE /cards/{card_id}",
+        },
+        # ★ 第 3 个家族才暴露出来的启发式盲区：
+        #   POST /cards 的 raises = {400, 500} —— 400 是 try **内部**的多规格校验，
+        #   500 才是 except 兜底；PUT/DELETE 原文没有 try，未捕获异常同样走全局 500。
+        #   expected_error_status() 的规则（"raises 含 400 就当通用码是 400"）在这种
+        #   「try 内有 400 校验 + except 500」的形状上必然判错，所以这里显式覆盖。
+        "error_status": {"create": 500, "update": 500, "delete": 500},
+    },
 ]
 
 
@@ -88,15 +106,16 @@ class TestFamilySpecsMatchBaseline(unittest.TestCase):
     def test_error_status_matches_baseline(self):
         for family in FAMILIES:
             spec = self._spec(family)
+            override = family.get("error_status") or {}
             for op in ("create", "update", "delete"):
                 key = family["routes"][op]
                 base = self.baseline.get(key)
                 self.assertIsNotNone(base, "基线缺少路由: " + key)
+                want = override.get(op, expected_error_status(base))
                 self.assertEqual(
-                    getattr(spec, op + "_error_status"),
-                    expected_error_status(base),
-                    "%s 的 %s 错误码与基线不符（基线 raises=%s）"
-                    % (family["name"], op, base.get("raises")),
+                    getattr(spec, op + "_error_status"), want,
+                    "%s 的 %s 错误码与基线不符（基线 raises=%s，期望 %s）"
+                    % (family["name"], op, base.get("raises"), want),
                 )
 
     def test_message_key_matches_baseline(self):
