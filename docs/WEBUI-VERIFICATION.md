@@ -365,3 +365,66 @@ window.fetch = function(){ ...记录...; return of.apply(this, a); };
 
 前三条是「观测方法错」，第四条是「工具放置位置错」，本质相同：
 **在把发现写进缺陷清单之前，先验证「我看到的」是不是「真实发生的」。**
+## 第 8 轮（2026-09-15 续）· 剩余页面健全性巡检 + 数据表清单
+
+### 7 个剩余页面：交互健全性全部通过
+
+巡检判据（用已固化的脚手架）：每个 section 的**可见**按钮里，
+"既没有 onclick、也没有 id、也不是 submit"的 = 疑似绑定缺失。
+
+| section | 文本长度 | 可见按钮 | 禁用 | **未绑定** | 备注 |
+|---|---|---|---|---|---|
+| items | 245 | 8 | 5 | **0** | 无商品数据，批量类按钮正确禁用 |
+| item-publish | 481 | 7 | 0 | **0** | 素材库/发布记录均为空（测试容器正常） |
+| online-im | 79 | 3 | 0 | **0** | 「请先选择账号」引导正确 |
+| data-management | 540 | 2 | 1 | **0** | 列出全部数据表 |
+| message-filters | 254 | 8 | 2 | **0** | 空态 + 分页正确 |
+| items-reply | 118 | 3 | 1 | **0** | 账号筛选式布局 |
+| auto-reply | 81 | 1 | 0 | **0** | 需先选账号 |
+
+**7/7 未绑定按钮数为 0** —— 没有发现"按钮点了没反应"的情况。
+
+### 数据表清单（P6 输入）
+
+测试容器实测：**38 张表，31 张空、7 张非空**。
+
+但**空 ≠ 未用**（测试容器没有真实业务流量，生产库里这些表是有数据的）。
+真正有意义的信号是**代码引用**。逐表扫描全仓库 .py/.js/.html 的标识符引用：
+
+```
+引用最多的: keywords 215 / orders 179 / cards 119 / item_info 102 / users 91
+引用最少的: xy_platform_blacklist 5 / conversation_cid_cache 6 /
+            scheduled_task_logs 7 / scheduled_rate_logs 8
+```
+
+**结论：37 张表全部有代码引用，一张都删不掉。**
+
+这意味着计划里 P6 的「`store/` 只保留在用表」这一条 ——
+在当前代码结构下**减行收益为零**。（真正能减的是把这些表的 CRUD 方法重写精简，
+而那属于 P5 的重写工作量，不是"删表"。）
+
+### 顺带确认：平台黑名单是有意保留的休眠链路
+
+第 18 轮删掉了 `/api/blacklist/platform` 路由（前端零引用 ✓）。
+但表 `xy_platform_blacklist` 与其 db 方法仍在，链路为：
+
+```
+blacklist_service.list_platform_blacklist   (D5：保留不启用)
+  -> db_manager.list_platform_blacklist      (db_manager.py:10711)
+     -> xy_platform_blacklist 表
+```
+
+`blacklist_service` 属 D5「保留代码但不启用」，所以这是**有意休眠**而非死代码 ✓ 无需处理。
+
+### D4 的具体落点（继续积累证据）
+
+多用户登录入口涉及：
+
+| 项 | 位置 |
+|---|---|
+| `registrationEnabled` 开关 | 系统设置页（默认 `true`） |
+| 登录页「邮箱/密码」「邮箱/验证码」两个 tab + 「还没有账号？立即注册」 | `index.html` |
+| `users` / `email_verifications` / `captcha_codes` 三张表 | `db_manager.py` |
+| 对应路由（注册/验证码/邮件验证/找回密码） | `reply_server.py` |
+
+删除需要**前后端同步**（前端有引用，不能只删后端），属 P5b 前端改造。
