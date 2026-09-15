@@ -178,3 +178,99 @@ function lines(p){ const s=fs.readFileSync(p,'latin1'); let n=0;
 | `order_status_handler.py` | 1,759 | B 重写（P4→domain/orders.py） |
 | `auto_updater.py` | 1,056 | **C 删除**（P6） |
 | `utils/item_publisher.py` | 944 | **C 删除**（P6） |
+
+
+---
+
+## 九、S1-P3 状态与 C-01 实施计划
+
+### 已完成
+
+| 项 | 说明 |
+|---|---|
+| `conn/queue.py` | 有界优先级队列：base64 解码后再分类（C-10）、老化防饥饿（C-11）、溢出落库不静默丢（C-04）、clear 排空（C-05） |
+| `conn/session.py` | `LivenessPolicy`（C-02 判据反转）、`liveness_watchdog_loop`（执行体，依赖注入可测）、`TaskRegistry`（C-06/C-07/C-13/C-15）、`ConnectionGuard`（F-1 单连接）、`ManualVerificationGate`（C-01 的闸门，已就位但**尚未接线**）、`SessionMetrics`（验收门可断言） |
+| `conn/router.py` | 入站消息分类与分发（纯函数 inspect/decide） |
+| 应用接线 | `XianyuAutoAsync.message_stream_watchdog_loop` 改为薄适配器，只提供 `_liveness_probe` / `_watchdog_reconnect` / `_watchdog_should_stop` |
+
+测试：**82 个**，Python 3.9 与 3.11 双环境全绿。
+
+### 未完成 —— 下一轮按此执行
+
+#### 1) C-01 接线（人工 VNC 等待移出连接主循环）
+
+**现状**（`XianyuAutoAsync.py` 的 `_handle_captcha_verification` 内）：
+
+```python
+_vnc_wait_seconds = max(300, int(os.environ.get('XY_SLIDER_VNC_WAIT_SECONDS', '3600') or 3600))
+_wait_deadline = _fail_ts + _vnc_wait_seconds
+while time.time() < _wait_deadline:
+    if is_vnc_client_connected() and (time.time() - _fail_ts) >= _min_quiet:
+        _start_verification = True
+        break
+    await asyncio.sleep(5)
+```
+
+调用链：`main()` → `init()` → `refresh_token()`（**持 token_refresh_lock**）→ `_refresh_token_impl` → 本处。
+而 `/reg` 在 `init()` 里**本处之后**才发送 —— 所以这最长 3600 秒里：
+WS 已「建立成功」、但未注册、无心跳、不消费消息，账号实际离线，日志却只显示「重连中」。
+
+**约束**：D6 明确「人工滑块必须保留」，所以**不能取消等待**，只能不阻塞。
+
+**改法（三步，逐步可回退）**：
+
+1. **第一步 · 只加可观测性与上限**（零语义变化，最安全）
+   - 用 `self._manual_gate.open(reason, timeout=_vnc_wait_seconds)` 记录闸门状态
+   - 把 `while` 的每轮 `await asyncio.sleep(5)` 换成 `await asyncio.sleep(min(5, gate.remaining()))`
+   - 增加每 60 秒一次的 INFO 心跳日志（含剩余秒数与 VNC 是否接入），
+     让运维一眼看出「账号在等人，不是在重连」
+   - 验收：日志里能看到倒计时；行为与改前一致
+
+2. **第二步 · 把等待与「保持连接可用」解耦**
+   - `main()` 里给 `init()` 包一层 `asyncio.wait_for(self.init(ws), timeout=INIT_HARD_TIMEOUT)`
+     （默认 120 秒，可由 `XY_INIT_HARD_TIMEOUT_SECONDS` 覆盖）
+   - 超时后按既有 `InitAuthError` 路径走退避重试 —— 主循环回到可控节拍，
+     不再被单次人机等待按住一小时
+   - 人工等待本身移入独立任务（用 `self._manual_gate.wait()`），
+     人在 VNC 里完成操作后由该任务推进验证
+   - 验收：模拟「VNC 不接入」时，重连节拍应为 ~120 秒一轮而不是 3600 秒一轮
+
+3. **第三步 · 收敛 `_min_quiet` 与重复触发**
+   - 确认 `last_verification_feedback == 'manual_required_vnc_wait'` 期间不会重复发起验证请求
+
+**验证手段**：搭假 WebSocket 服务端（见下），把 `refresh_token` 打桩成
+「第一次返回 manual_required_vnc_wait」，观察重连节拍与日志。
+
+#### 2) 假 WebSocket 服务端（连接层端到端验证）
+
+目的：测试容器没有真实账号，`main()` / `init()` / `heartbeat_loop` 改完无法验证。
+
+已探明的协议最小集：
+- 客户端连上后发 `{"lwp": "/reg", "headers": {...}}`，`init()` **不等待响应**
+- 紧接着发 `{"lwp": "/r/SyncStatus/ackDiff", ...}`，同样不等响应
+- 之后客户端按 `HEARTBEAT_INTERVAL` 发心跳，服务端回 `{"code": 200}` 即可被
+  `handle_heartbeat_response` 认作应答
+- 业务消息用 `{"headers": {"mid": ...}, "body": {"syncPushPackage": {"data": [{"data": base64(JSON)}]}}}`
+
+`refresh_token()` 会去 `passport.goofish.com` 取 token —— 假服务端方案里
+需要把 `refresh_token` 打桩成直接给一个假 token，否则 `init()` 会走 `InitAuthError`。
+
+**可验证的场景**：
+- 正常连接 → 收到 `/reg` → 心跳应答 → 连接保持（`SessionMetrics.reconnects_self_inflicted == 0`）
+- 服务端转入「只保留 TCP、不回心跳」→ 看门狗应在 `heartbeat_stale_timeout`（45 秒）后重连
+- 服务端持续正常但无业务包 30 分钟 → **不应**发生任何重连（C-02 验收门）
+
+#### 3) 其余 P3 项
+
+- `main()` 主循环替换为 `conn/`（当前只换了看门狗）
+- `heartbeat_loop` 迁入 `conn/` 并把 `heartbeat_task` 裸引用换成 `TaskRegistry`
+- 消息路径接上 `conn/queue.py` 与 `conn/router.py`（替换内联的 `_enqueue_message`）
+- C-05：重连时调用 `queue.clear()`，并让 worker 校验 `item.websocket` 是否仍是当前连接
+
+### 当前关键数字
+
+| 项 | 值 |
+|---|---|
+| .py 行数 | 87,210（基线 85,212 + 新增基础设施） |
+| 测试 | 82 个，双环境全绿 |
+| 提交 | `1b04b8a` → `22f2006` |
