@@ -1536,9 +1536,12 @@ class XianyuLive:
     def _liveness_probe(self) -> LivenessProbe:
         """看门狗探针：只读快照，不做任何副作用。"""
         ws = self.ws
+        # 注意：_reset_stream_activity_state() 把 last_heartbeat_response 置为 0（不是 None），
+        # 而 LivenessPolicy 用 None 表示"从未收到过应答"。这里必须归一化，
+        # 否则刚连上时 now - 0 是个巨大值，会被误判成 HEARTBEAT_STALE。
         return LivenessProbe(
-            connected_at=self.last_successful_connection,
-            last_heartbeat_response=self.last_heartbeat_response,
+            connected_at=self.last_successful_connection or None,
+            last_heartbeat_response=self.last_heartbeat_response or None,
             is_connected=bool(ws) and not getattr(ws, "closed", False),
         )
 
