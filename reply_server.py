@@ -36,6 +36,7 @@ from services import sales_stats              # ★ C3 第五刀第 2 段：销�
 from services import notification_preview    # ★ C3 第五刀第 3 段：测试通知的取值与模板渲染（纯函数）
 from services import auth_session            # ★ C3 第五刀第 4 段：登录成功路径的会话载荷与文案（纯函数）
 from services import rate_batch               # ★ C3 第五刀第 5 段：历史补评价批处理的判定与文案（纯函数）
+from services import send_message_preflight   # ★ C3 第五刀第 6 段：对外发消息 API 的前置校验（纯函数）
 from config import RISK_CONTROL
 from file_log_collector import setup_file_logging, get_file_log_collector
 from ai_reply_engine import ai_reply_engine
@@ -2015,12 +2016,9 @@ def verify_api_key(api_key: str) -> bool:
 async def send_message_api(request: SendMessageRequest):
     """发送消息API接口（使用秘钥验证）"""
     try:
-        # 清理所有参数中的换行符
-        def clean_param(param_str):
-            """清理参数中的换行符"""
-            if isinstance(param_str, str):
-                return param_str.replace('\\n', '').replace('\n', '')
-            return param_str
+        # ★ C3 第五刀第 6 段：参数清洗与必填判定移到 services/send_message_preflight.py（纯函数）。
+        #   这里保留同名局部别名 —— 下面两处 except 里的 'clean_param' in locals() 守卫照旧可用。
+        clean_param = send_message_preflight.clean_param
 
         # 清理所有参数
         cleaned_api_key = clean_param(request.api_key)
@@ -2032,42 +2030,31 @@ async def send_message_api(request: SendMessageRequest):
         # 验证API秘钥不能为空
         if not cleaned_api_key:
             logger.warning("API秘钥为空")
-            return SendMessageResponse(
-                success=False,
-                message="API秘钥不能为空"
-            )
+            return SendMessageResponse(success=False, message=send_message_preflight.MSG_API_KEY_EMPTY)
 
         # 特殊测试秘钥处理
-        if cleaned_api_key == "zhinina_test_key":
+        if send_message_preflight.is_test_api_key(cleaned_api_key):
             logger.info("使用测试秘钥，直接返回成功")
-            return SendMessageResponse(
-                success=True,
-                message="接口验证成功"
-            )
+            return SendMessageResponse(success=True, message=send_message_preflight.MSG_API_KEY_OK)
 
         # 验证API秘钥
         if not verify_api_key(cleaned_api_key):
             logger.warning(f"API秘钥验证失败: {mask_sensitive_text(cleaned_api_key)}")
-            return SendMessageResponse(
-                success=False,
-                message="API秘钥验证失败"
-            )
+            return SendMessageResponse(success=False, message=send_message_preflight.MSG_API_KEY_INVALID)
 
-        # 验证必需参数不能为空
-        required_params = {
+        # 验证必需参数不能为空（★ 顺序即契约：第一个为空的决定返回哪条提示）
+        missing_param = send_message_preflight.first_missing_param({
             'cookie_id': cleaned_cookie_id,
             'chat_id': cleaned_chat_id,
             'to_user_id': cleaned_to_user_id,
-            'message': cleaned_message
-        }
-
-        for param_name, param_value in required_params.items():
-            if not param_value:
-                logger.warning(f"必需参数 {param_name} 为空")
-                return SendMessageResponse(
-                    success=False,
-                    message=f"参数 {param_name} 不能为空"
-                )
+            'message': cleaned_message,
+        })
+        if missing_param:
+            logger.warning(f"必需参数 {missing_param} 为空")
+            return SendMessageResponse(
+                success=False,
+                message=send_message_preflight.missing_param_message(missing_param),
+            )
 
         blacklist_hit = _get_blacklist_block_by_cookie(cleaned_cookie_id, cleaned_to_user_id)
         if blacklist_hit:
