@@ -96,5 +96,15 @@
   ],
   "provided_by": "services.rate_batch.new_stats / new_account_result（批次统计与单账号结果的键集与键序）",
   "pinned_by_test": "tests/test_services_rate_batch.py"
+ },
+ "POST /api/orders/{order_id}/refresh": {
+  "keys": [
+   "message",
+   "new_status",
+   "success",
+   "updated"
+  ],
+  "provided_by": "services.order_refresh.failure / refreshed（7 处响应信封收口；文案是用户可见契约）",
+  "pinned_by_test": "tests/test_services_order_refresh.py"
  }
 }

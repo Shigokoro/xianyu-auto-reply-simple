@@ -37,6 +37,7 @@ from services import notification_preview    # ★ C3 第五刀第 3 段：测�
 from services import auth_session            # ★ C3 第五刀第 4 段：登录成功路径的会话载荷与文案（纯函数）
 from services import rate_batch               # ★ C3 第五刀第 5 段：历史补评价批处理的判定与文案（纯函数）
 from services import send_message_preflight   # ★ C3 第五刀第 6 段：对外发消息 API 的前置校验（纯函数）
+from services import order_refresh           # ★ C3 第五刀第 7 段：刷新订单状态的判定与响应信封（纯函数）
 from config import RISK_CONTROL
 from file_log_collector import setup_file_logging, get_file_log_collector
 from ai_reply_engine import ai_reply_engine
@@ -13046,23 +13047,23 @@ async def refresh_order_status(order_id: str, current_user: Dict[str, Any] = Dep
         # 获取订单信息
         order = db_manager.get_order_by_id(order_id)
         if not order:
-            return {"success": False, "updated": False, "message": "订单不存在"}
+            return order_refresh.not_found()
 
         old_status = order.get('order_status', '')
 
         # 验证订单属于当前用户
         cookie_id = order.get('cookie_id')
         if not cookie_id:
-            return {"success": False, "updated": False, "message": "订单缺少账号信息"}
+            return order_refresh.no_cookie()
 
         cookie_info = db_manager.get_cookie_details(cookie_id)
         if not cookie_info or cookie_info.get('user_id') != user_id:
-            return {"success": False, "updated": False, "message": "无权操作此订单"}
+            return order_refresh.forbidden()
 
         # 获取 XianyuLive 实例
         xianyu_instance = cookie_manager.manager.get_xianyu_instance(cookie_id) if cookie_manager.manager else None
         if not xianyu_instance:
-            return {"success": False, "updated": False, "message": f"账号 {cookie_id} 未运行，请先启动账号"}
+            return order_refresh.account_not_running(cookie_id)
 
         # 获取订单详情（强制从闲鱼平台获取最新信息，跳过缓存）
         item_id = order.get('item_id')
@@ -13084,7 +13085,7 @@ async def refresh_order_status(order_id: str, current_user: Dict[str, Any] = Dep
 
             # 页面解析不出状态（unknown/空）时，用订单接口兜底取平台状态
             normalized_new_status = db_manager._normalize_order_status(new_status)
-            if normalized_new_status in {'', 'unknown'}:
+            if order_refresh.needs_platform_fallback(normalized_new_status):
                 try:
                     platform_status, _candidate = await xianyu_instance.fetch_platform_order_status(order_id, max_orders=30)
                 except Exception as fallback_error:
@@ -13109,14 +13110,11 @@ async def refresh_order_status(order_id: str, current_user: Dict[str, Any] = Dep
                             current_user,
                         )
 
-            status_changed = db_manager._normalize_order_status(old_status) != db_manager._normalize_order_status(new_status)
+            status_changed = order_refresh.status_changed(
+                old_status, new_status, db_manager._normalize_order_status
+            )
             log_with_user('info', f"刷新订单状态成功: 订单 {order_id}, 状态: {old_status} -> {new_status}", current_user)
-            return {
-                "success": True,
-                "updated": status_changed,
-                "new_status": new_status,
-                "message": f"状态已更新: {new_status}" if status_changed else "订单状态无变化"
-            }
+            return order_refresh.refreshed(new_status, status_changed)
         else:
             # 详情获取失败也要尝试接口兜底，避免刷新功能完全不可用
             platform_status = None
@@ -13134,20 +13132,15 @@ async def refresh_order_status(order_id: str, current_user: Dict[str, Any] = Dep
                     f"刷新订单状态: 详情获取失败，已用订单接口兜底获取平台状态 -> {platform_status}",
                     current_user,
                 )
-                return {
-                    "success": True,
-                    "updated": True,
-                    "new_status": platform_status,
-                    "message": f"状态已更新: {platform_status}",
-                }
+                return order_refresh.refreshed(platform_status, True)
             log_with_user('warning', f"刷新订单状态失败: 订单 {order_id}", current_user)
-            return {"success": False, "updated": False, "message": "获取订单详情失败，请稍后重试"}
+            return order_refresh.detail_failed()
 
     except Exception as e:
         log_with_user('error', f"刷新订单状态异常: 订单 {order_id} - {str(e)}", current_user)
         import traceback
         logger.error(f"刷新订单状态异常堆栈: {traceback.format_exc()}")
-        return {"success": False, "updated": False, "message": f"刷新失败: {str(e)}"}
+        return order_refresh.refresh_failed(e)
 
 
 # ==================== 系统操作接口 ====================
