@@ -22,7 +22,7 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
   ★ 门禁的「部署源一致」会检查**最近一次提交改过的全部非 docs/非 .ps1 文件**是否已在部署目录里，
   所以**新增的 tests/ 与 tools/ 文件也必须推**，否则下一次门禁必红。
 - 四道门禁：`& '.\tools\l4_gate.ps1'`（`-Container` 默认生产跑运行时路由表/残留；`-SuiteContainer` 默认 `xianyu-l4-test` 跑全量用例）
-- 当前基线：AST 契约一致（**基线 206 / 现存 196 + 10 工厂运行时注册**）· 运行时 **206/206** · 用例 **541 全过** · 残留 **{}**
+- 当前基线：AST 契约一致（**基线 206 / 现存 196 + 10 工厂运行时注册**）· 运行时 **206/206** · 用例 **566 全过** · 残留 **{}**
 
 ## 3. 已完成（都有 commit 与实测证据）
 | commit | 内容 |
@@ -69,6 +69,7 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
 | `60b85a0` | C3 第 7 段：刷新订单状态的判定与信封 -> services/order_refresh.py |
 | `bbeb755` | C3 第 8 段：扫码登录的记录映射与风控日志信封 -> services/qr_login_flow.py（顺手干掉两处逐字节重复的映射） |
 | `515976a` | C3 第 9 段：风控日志记账的公共形状 -> services/risk_log.py（qr 族 6 处 + 场景常量集中） |
+| `ff47ad2` | C3 第 10 段：账密登录族三路由的信封、会话终态与过期判据 -> services/password_login_flow.py |
 
 ★ **四次踩坑留档（都当场修掉了）**：
 1. `services/notification_test.py` 被 .gitignore 第 97 行的 `*_test.py` 规则**静默忽略** ——
@@ -95,15 +96,18 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
    - 账号当前 `cookie_status=0`（面板「在线客服」显示"已断开"）；启用前先确认风控冷却已过。
    - SC3 真机推送需要**用户提供真实的 sctp SendKey + uid + 能出外网的环境**；
      验收工具已就绪：`tools/sc3_push_check.py`（HTTP 层与业务层分开判定，原样回显响应）。
-2. **(C) C3 大路由拆分（进行中，已 9 段）**：`services/` 下现有
+2. **(C) C3 大路由拆分（进行中，已 10 段）**：`services/` 下现有
    `delivery_preflight / delivery_result / delivery_reason / delivery_unit / delivery_resend`
    `sales_stats / notification_preview / auth_session / rate_batch / send_message_preflight`
-   `order_refresh / qr_login_flow / risk_log`。
-   重扫（2026-09-16，第 8 轮）现存 >100 行的路由还有 **8 条**：
+   `order_refresh / qr_login_flow / risk_log / password_login_flow`。
+   重扫（2026-09-16，第 8 轮末）现存 >100 行的路由还有 **6 条**：
    `POST /api/orders/{order_id}/deliver`(589) · `POST /notification-templates/test`(208)
-   · `POST /login`(208) · `POST /api/auto-comment/batch-rate`(186) · `POST /password-login`(118)
-   · `POST /send-message`(114) · `POST /admin/backup/upload`(108) · `POST /api/orders/{order_id}/refresh`(106)。
+   · `POST /login`(208) · `POST /api/auto-comment/batch-rate`(186)
+   · `POST /send-message`(114) · `POST /admin/backup/upload`(108)。
    `GET /face-verification/screenshot/{account_id}`(129) 已排除：纯逻辑早已抽好且有专门用例。
+   ★ **发货主路由已实质见底**（589 行里 53 条顶层语句已由上面 5 个 delivery_* 模块覆盖，
+   剩下的是 237 行发送循环 + 43 行收尾循环等纯 IO 编排）—— 再切收益低、风险高，
+   优先做上面几条。
    ★ 每段都要：抽纯函数 → 双跑对拍测试 → 四道门禁 → 推送 → 单独 commit。
    ★ **契约记账**：若抽走的字面量里有**响应键**，基线一律**外科手术式删键**（别重新生成 ——
    那会一并洗白工厂路由与其它委派漂移），并在 `docs/api-delegated-keys.json` 逐键登记
