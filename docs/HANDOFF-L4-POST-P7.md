@@ -22,7 +22,7 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
   ★ 门禁的「部署源一致」会检查**最近一次提交改过的全部非 docs/非 .ps1 文件**是否已在部署目录里，
   所以**新增的 tests/ 与 tools/ 文件也必须推**，否则下一次门禁必红。
 - 四道门禁：`& '.\tools\l4_gate.ps1'`（`-Container` 默认生产跑运行时路由表/残留；`-SuiteContainer` 默认 `xianyu-l4-test` 跑全量用例）
-- 当前基线：AST 契约一致（**基线 206 / 现存 196 + 10 工厂运行时注册**）· 运行时 **206/206** · 用例 **566 全过** · 残留 **{}**
+- 当前基线：AST 契约一致（**基线 206 / 现存 196 + 10 工厂运行时注册**）· 运行时 **206/206** · 用例 **581 全过** · 残留 **{}**
 
 ## 3. 已完成（都有 commit 与实测证据）
 | commit | 内容 |
@@ -54,7 +54,7 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
 运行时路由表 **206**、启动日志「常驻任务异常 = 0」、**ERROR+Traceback = 0**、
 **全站 16 页逐页实测 0 个坏请求 / 0 个 console error**。
 
-## 3b. 本轮追加（第 4–8 轮，全部已上线并复核）
+## 3b. 本轮追加（第 4–9 轮，全部已上线并复核）
 
 | commit | 内容 |
 |---|---|
@@ -70,6 +70,8 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
 | `bbeb755` | C3 第 8 段：扫码登录的记录映射与风控日志信封 -> services/qr_login_flow.py（顺手干掉两处逐字节重复的映射） |
 | `515976a` | C3 第 9 段：风控日志记账的公共形状 -> services/risk_log.py（qr 族 6 处 + 场景常量集中） |
 | `ff47ad2` | C3 第 10 段：账密登录族三路由的信封、会话终态与过期判据 -> services/password_login_flow.py |
+| `6d65487` | 交接更新：C3 第 10 段落地；基线 566 用例；重扫剩余 6 条大路由 + 发货主路由见底说明 |
+| `462972c` | C3 第 11 段：数据库备份上传的三条校验规则 -> services/backup_upload.py |
 
 ★ **四次踩坑留档（都当场修掉了）**：
 1. `services/notification_test.py` 被 .gitignore 第 97 行的 `*_test.py` 规则**静默忽略** ——
@@ -87,6 +89,13 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
    ★ 另：`write` 工具对**曾经存在过**的路径会报 "file no longer exists — re-read then retry"，
    换个新文件名即可绕过（临时文件建议放仓库外，别落进 git status）。
 
+★ **发现上报（第 11 段，未擅自修改）**：`POST /admin/backup/upload` 在「缺表」分支会
+   **泄漏临时文件** —— 临时文件只在 `except sqlite3.Error` 里删，而缺表走的是
+   `HTTPException(400)`，会绕过清理，在容器工作目录（= 绑定的部署目录）留下
+   `temp_backup_*.db`。触发条件：上传一个能打开但缺 users/cookies 表的 .db（含空文件）。
+   权限是 admin-only，危害是磁盘垃圾 + 目录污染，不是提权。修法（一行）：把删除挪到
+   `finally`/兜底 `except Exception` 里再 re-raise。**等你拍板再动。**
+
 ★ **仍未处理（等用户拍板）**：account_paused 不在 SUPPORTED_NOTIFICATION_TEMPLATE_TYPES 里，
 但 DB 有该模板且真实发送路径在用 → 面板列得出、打不开/存不了/测不了；C2 剩余 3 族是否扩工厂；
 面板菜单可见性；品牌图标是否换用备选方案（cand_b_xy / cand_c_l4 / cand_d_reply_check）。
@@ -100,10 +109,13 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
    `delivery_preflight / delivery_result / delivery_reason / delivery_unit / delivery_resend`
    `sales_stats / notification_preview / auth_session / rate_batch / send_message_preflight`
    `order_refresh / qr_login_flow / risk_log / password_login_flow`。
-   重扫（2026-09-16，第 8 轮末）现存 >100 行的路由还有 **6 条**：
+   重扫（2026-09-16，第 9 轮末）现存 >100 行的路由还有 **5 条**：
    `POST /api/orders/{order_id}/deliver`(589) · `POST /notification-templates/test`(208)
-   · `POST /login`(208) · `POST /api/auto-comment/batch-rate`(186)
-   · `POST /send-message`(114) · `POST /admin/backup/upload`(108)。
+   · `POST /login`(208) · `POST /api/auto-comment/batch-rate`(186) · `POST /send-message`(114)。
+   ★ **抽取的硬约束（第 11 段发现）**：门禁的 `error_details` 只认路由内**内联**的
+   `HTTPException(detail=<字面量>)`，**没有委派机制** —— 文案搬进 services 会被判
+   「错误文案丢失」。所以正确切法是**规则搬走、文案留原地**（规则靠用例钉、文案靠门禁钉），
+   并在测试里加阳性对照钉住那几条 `detail=` 不许动。
    `GET /face-verification/screenshot/{account_id}`(129) 已排除：纯逻辑早已抽好且有专门用例。
    ★ **发货主路由已实质见底**（589 行里 53 条顶层语句已由上面 5 个 delivery_* 模块覆盖，
    剩下的是 237 行发送循环 + 43 行收尾循环等纯 IO 编排）—— 再切收益低、风险高，
