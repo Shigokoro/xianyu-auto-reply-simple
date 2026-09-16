@@ -38,6 +38,7 @@ from services import auth_session            # ★ C3 第五刀第 4 段：登�
 from services import rate_batch               # ★ C3 第五刀第 5 段：历史补评价批处理的判定与文案（纯函数）
 from services import send_message_preflight   # ★ C3 第五刀第 6 段：对外发消息 API 的前置校验（纯函数）
 from services import order_refresh           # ★ C3 第五刀第 7 段：刷新订单状态的判定与响应信封（纯函数）
+from services import qr_login_flow           # ★ C3 第五刀第 8 段：扫码登录的记录映射与风控日志信封（纯函数）
 from config import RISK_CONTROL
 from file_log_collector import setup_file_logging, get_file_log_collector
 from ai_reply_engine import ai_reply_engine
@@ -6247,22 +6248,12 @@ async def check_qr_code_status(session_id: str, current_user: Dict[str, Any] = D
 
         # 检查是否已经处理过
         if session_id in qr_check_processed:
-            record = qr_check_processed[session_id]
-            if record['processed']:
+            # ★ C3 第五刀第 8 段：映射收口到 services/qr_login_flow.py
+            #   （本处与下面「拿到锁后的双重检查」原为逐字节重复，共用同一函数）
+            already = qr_login_flow.processed_response(qr_check_processed[session_id])
+            if already is not None:
                 log_with_user('debug', f"扫码登录session {session_id} 已处理过，直接返回", current_user)
-                if record.get('error'):
-                    return {'status': 'error', 'message': record['error']}
-
-                account_info = record.get('account_info')
-                if account_info:
-                    return {
-                        'status': 'success',
-                        'message': '扫码登录已完成',
-                        'account_info': account_info,
-                        'already_processed': True,
-                    }
-
-                return {'status': 'already_processed', 'message': '该会话已处理完成'}
+                return already
 
         # 获取该session的锁
         session_lock = qr_check_locks[session_id]
@@ -6274,22 +6265,12 @@ async def check_qr_code_status(session_id: str, current_user: Dict[str, Any] = D
 
         async with session_lock:
             # 再次检查是否已处理（双重检查）
-            if session_id in qr_check_processed and qr_check_processed[session_id]['processed']:
+            # ★ C3 第五刀第 8 段：与进锁前那一处同一映射
+            #   （原判据 session_id in dict and dict[sid]['processed'] 与函数内的 None 判据等价）
+            already = qr_login_flow.processed_response(qr_check_processed.get(session_id))
+            if already is not None:
                 log_with_user('debug', f"扫码登录session {session_id} 在获取锁后发现已处理，直接返回", current_user)
-                record = qr_check_processed[session_id]
-                if record.get('error'):
-                    return {'status': 'error', 'message': record['error']}
-
-                account_info = record.get('account_info')
-                if account_info:
-                    return {
-                        'status': 'success',
-                        'message': '扫码登录已完成',
-                        'account_info': account_info,
-                        'already_processed': True,
-                    }
-
-                return {'status': 'already_processed', 'message': '该会话已处理完成'}
+                return already
 
             # 清理过期会话
             qr_login_manager.cleanup_expired_sessions()
@@ -6302,7 +6283,7 @@ async def check_qr_code_status(session_id: str, current_user: Dict[str, Any] = D
 
                 # 检查是否已经在后台处理中
                 if session_id in qr_check_processed and qr_check_processed[session_id].get('processing'):
-                    return {'status': 'confirmed', 'message': '已确认，正在获取Cookie...'}
+                    return {'status': 'confirmed', 'message': qr_login_flow.MSG_QR_CONFIRMED}
 
                 # 标记为处理中，立即返回"已确认"状态（不阻塞前端）
                 qr_check_processed[session_id] = {
@@ -6344,19 +6325,14 @@ async def check_qr_code_status(session_id: str, current_user: Dict[str, Any] = D
                     _reply_tasks.ensure("process_cookies_background", _process_cookies_background)
 
                 # 立即返回"已确认"状态
-                return {'status': 'confirmed', 'message': '已确认，正在获取Cookie...'}
+                return {'status': 'confirmed', 'message': qr_login_flow.MSG_QR_CONFIRMED}
 
             # 检查后台处理是否已完成
-            if session_id in qr_check_processed:
-                record = qr_check_processed[session_id]
-                if record.get('processed') and not record.get('processing'):
-                    if record.get('error'):
-                        return {'status': 'error', 'message': record['error']}
-                    status_info['status'] = 'success'
-                    status_info['account_info'] = record.get('account_info', {})
-                    return status_info
-                elif record.get('processing'):
-                    return {'status': 'confirmed', 'message': '已确认，正在获取Cookie...'}
+            # ★ C3 第五刀第 8 段：本处形状与上面两处**不同**（以 status_info 为基底、
+            #   不带 already_processed、account_info 缺省 {}），故另立一个函数，不可合并
+            pending = qr_login_flow.pending_response(qr_check_processed.get(session_id), status_info)
+            if pending is not None:
+                return pending
 
             return status_info
 
@@ -6827,10 +6803,10 @@ async def refresh_cookies_from_qr_login(
         cookie_id = request.get('cookie_id')
 
         if not qr_cookies:
-            return {'success': False, 'message': '缺少扫码登录cookie'}
+            return qr_login_flow.missing_qr_cookies()
 
         if not cookie_id:
-            return {'success': False, 'message': '缺少cookie_id'}
+            return qr_login_flow.missing_cookie_id()
 
         log_with_user('info', f"开始使用扫码cookie刷新真实cookie: {cookie_id}", current_user)
 
@@ -6842,12 +6818,11 @@ async def refresh_cookies_from_qr_login(
             risk_log_id = db_manager.add_risk_control_log(
                 cookie_id=cookie_id,
                 event_type='cookie_refresh',
-                session_id=risk_session_id,
-                trigger_scene='manual_qr_refresh',
-                result_code='manual_qr_refresh_started',
+                result_code=qr_login_flow.RESULT_CODE_REFRESH_STARTED,
                 event_description='手动触发扫码Cookie刷新',
                 processing_status='processing',
-                event_meta=_build_risk_event_meta({'account_id': cookie_id})
+                **qr_login_flow.risk_log_common_kwargs(
+                    risk_session_id, _build_risk_event_meta({'account_id': cookie_id}))
             )
         except Exception as log_e:
             logger.error(f"记录风控日志失败: {log_e}")
@@ -6880,11 +6855,10 @@ async def refresh_cookies_from_qr_login(
                         log_id=risk_log_id,
                         processing_status='success',
                         processing_result='扫码Cookie刷新成功',
-                        session_id=risk_session_id,
-                        trigger_scene='manual_qr_refresh',
-                        result_code='manual_qr_refresh_success',
-                        duration_ms=max(0, int((time.time() - risk_log_started_at) * 1000)),
-                        event_meta=_build_risk_event_meta({'account_id': cookie_id})
+                        result_code=qr_login_flow.RESULT_CODE_REFRESH_SUCCESS,
+                        duration_ms=qr_login_flow.risk_log_duration_ms(risk_log_started_at, time.time()),
+                        **qr_login_flow.risk_log_common_kwargs(
+                            risk_session_id, _build_risk_event_meta({'account_id': cookie_id}))
                     )
                 except Exception:
                     pass
@@ -6898,11 +6872,7 @@ async def refresh_cookies_from_qr_login(
                     cookie_manager.manager.update_cookie(cookie_id, updated_cookie_info['cookies_str'], save_to_db=False)
                     log_with_user('info', f"已更新cookie_manager中的cookie: {cookie_id}", current_user)
 
-            return {
-                'success': True,
-                'message': '真实cookie获取并保存成功',
-                'cookie_id': cookie_id
-            }
+            return qr_login_flow.refresh_ok(cookie_id)
         else:
             log_with_user('error', f"扫码cookie刷新失败: {cookie_id}", current_user)
             # 更新风控日志状态
@@ -6911,16 +6881,15 @@ async def refresh_cookies_from_qr_login(
                     db_manager.update_risk_control_log(
                         log_id=risk_log_id,
                         processing_status='failed',
-                        error_message='获取真实cookie失败',
-                        session_id=risk_session_id,
-                        trigger_scene='manual_qr_refresh',
-                        result_code='manual_qr_refresh_failed',
-                        duration_ms=max(0, int((time.time() - risk_log_started_at) * 1000)),
-                        event_meta=_build_risk_event_meta({'account_id': cookie_id})
+                        error_message=qr_login_flow.MSG_REFRESH_FAILED,
+                        result_code=qr_login_flow.RESULT_CODE_REFRESH_FAILED,
+                        duration_ms=qr_login_flow.risk_log_duration_ms(risk_log_started_at, time.time()),
+                        **qr_login_flow.risk_log_common_kwargs(
+                            risk_session_id, _build_risk_event_meta({'account_id': cookie_id}))
                     )
                 except Exception:
                     pass
-            return {'success': False, 'message': '获取真实cookie失败'}
+            return qr_login_flow.refresh_failed()
 
     except Exception as e:
         log_with_user('error', f"扫码cookie刷新异常: {str(e)}", current_user)
@@ -6930,16 +6899,15 @@ async def refresh_cookies_from_qr_login(
                 db_manager.update_risk_control_log(
                     log_id=risk_log_id,
                     processing_status='failed',
-                    error_message=str(e)[:200],
-                    session_id=risk_session_id,
-                    trigger_scene='manual_qr_refresh',
-                    result_code='manual_qr_refresh_exception',
-                    duration_ms=max(0, int((time.time() - risk_log_started_at) * 1000)),
-                    event_meta=_build_risk_event_meta({'account_id': cookie_id})
+                    error_message=qr_login_flow.truncate_error_message(e),
+                    result_code=qr_login_flow.RESULT_CODE_REFRESH_EXCEPTION,
+                    duration_ms=qr_login_flow.risk_log_duration_ms(risk_log_started_at, time.time()),
+                    **qr_login_flow.risk_log_common_kwargs(
+                        risk_session_id, _build_risk_event_meta({'account_id': cookie_id}))
                 )
             except Exception:
                 pass
-        return {'success': False, 'message': f'刷新cookie失败: {str(e)}'}
+        return qr_login_flow.refresh_exception(e)
 
 
 @app.post("/qr-login/reset-cooldown/{cookie_id}")

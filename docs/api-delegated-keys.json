@@ -106,5 +106,21 @@
   ],
   "provided_by": "services.order_refresh.failure / refreshed（7 处响应信封收口；文案是用户可见契约）",
   "pinned_by_test": "tests/test_services_order_refresh.py"
+ },
+ "GET /qr-login/check/{session_id}": {
+  "keys": [
+   "already_processed"
+  ],
+  "provided_by": "services.qr_login_flow.processed_response（已处理记录的成功信封；进锁前与双重检查两个重复站点共用）",
+  "pinned_by_test": "tests/test_services_qr_login_flow.py"
+ },
+ "POST /qr-login/refresh-cookies": {
+  "keys": [
+   "cookie_id",
+   "message",
+   "success"
+  ],
+  "provided_by": "services.qr_login_flow.missing_qr_cookies / missing_cookie_id / refresh_ok / refresh_failed / refresh_exception（六个响应信封收口；文案是用户可见契约）",
+  "pinned_by_test": "tests/test_services_qr_login_flow.py"
  }
 }

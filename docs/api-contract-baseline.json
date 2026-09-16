@@ -2007,7 +2007,6 @@
   "request_model": "",
   "response_keys": [
    "account_info",
-   "already_processed",
    "error",
    "message",
    "processed",
@@ -3446,10 +3445,7 @@
   "raises": [],
   "request_model": "",
   "response_keys": [
-   "account_id",
-   "cookie_id",
-   "message",
-   "success"
+   "account_id"
   ],
   "response_model": ""
  },
