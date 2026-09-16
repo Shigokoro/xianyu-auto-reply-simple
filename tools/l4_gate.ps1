@@ -86,7 +86,10 @@ Write-Head '1. AST 契约门禁（本机）'
 $contract = (python tools\api_contract.py check 2>&1 | Out-String)
 $contractLine = ($contract -split "`n" | Where-Object { $_ -match '契约' } | Select-Object -Last 1)
 Write-Host "  $($contractLine.Trim())"
-Add-Result 'AST 契约' ($contract -match '契约一致') '基线 206 / 现存 196 + 10 工厂运行时注册'
+# ★ 这里只写"人类可读的说明"；真正的数字以上面那行 api_contract 的输出为准。
+#   第 12 轮订正：原写「现存 196 + 10」，实测是「现存 191 + 15」（191+15=206）。
+#   通过判据是 $contract -match '契约一致'，与本说明无关 —— 但过期说明会误导读者。
+Add-Result 'AST 契约' ($contract -match '契约一致') '基线 206 / 现存 191 + 15 工厂运行时注册'
 
 # ---------------------------------------------------------------- 2. 运行时路由表门禁
 Write-Head '2. 运行时路由表门禁（容器）'
