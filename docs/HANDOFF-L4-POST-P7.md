@@ -12,7 +12,7 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
 | 容器 | `xianyu-auto-reply-l4`（host 网络 8090/8092；`Init=true`；`restart: unless-stopped`；`stop_grace_period: 20s`） |
 | 编排 | `/mnt/sda1/_NAS/_config/xianyu-l4/docker-compose-l4-prod.yml`（仓库同名文件为真源） |
 | 代码目录 | `/mnt/sda1/_NAS/_config/xianyu-l4`（bind 到容器 `/app`） |
-| 镜像 | `xianyu-auto-reply-l4:latest = 3871bb1046d1`（2026-09-16 09:07 重建到 C3 第 11 段那笔；**容器已用 `compose up -d --no-build` 重建到该镜像**，之前的两代 `a1dc6c8e5001` / `cbd015054cdd` 仍在本地可回滚） |
+| 镜像 | `xianyu-auto-reply-l4:latest = 5ffef9baf745`（2026-09-16 09:5x 重建到 C3 第 13 段那笔；**容器已用 `compose up -d --no-build` 重建到该镜像**，之前几代 `3871bb1046d1` / `a1dc6c8e5001` / `cbd015054cdd` 仍在本地可回滚） |
 | 数据 | 挂**旧生产目录** `xianyu-auto-reply-fix/{data,logs,browser_data,trajectory_history,static/uploads,backups}` + `global_config.yml`(ro) |
 | 旧容器 | `xianyu-auto-reply-fix` 已停保留 → **回滚 = `docker stop xianyu-auto-reply-l4 && docker start xianyu-auto-reply-fix`** |
 | 隔离用例容器 | `xianyu-l4-test`（挂 L4 目录自有 data/config，DB 走 `/tmp` 副本）—— 跑用例用它，别用生产容器 |
@@ -28,7 +28,7 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
   豁免清单（`.gitignore` / `docker-compose-cn.yml` + 7 个开发期工具）写在脚本里、逐条带理由；
   ★ 它还会反过来报「豁免清单里但实际已一致」的**过期豁免**（第 9 轮就靠这条抓出：
   3 个中文名文件被 git 的 core.quotepath 八进制转义成假「缺失」，实际一直在部署目录里）。
-- 当前基线：AST 契约一致（**基线 206 / 现存 196 + 10 工厂运行时注册**）· 运行时 **206/206** · 用例 **581 全过** · 残留 **{}**
+- 当前基线：AST 契约一致（**基线 206 / 现存 196 + 10 工厂运行时注册**）· 运行时 **206/206** · 用例 **623 全过** · 残留 **{}**
 
 ## 3. 已完成（都有 commit 与实测证据）
 | commit | 内容 |
@@ -60,7 +60,7 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
 运行时路由表 **206**、启动日志「常驻任务异常 = 0」、**ERROR+Traceback = 0**、
 **全站 16 页逐页实测 0 个坏请求 / 0 个 console error**。
 
-## 3b. 本轮追加（第 4–9 轮，全部已上线并复核）
+## 3b. 本轮追加（第 4–10 轮，全部已上线并复核）
 
 | commit | 内容 |
 |---|---|
@@ -78,6 +78,9 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
 | `ff47ad2` | C3 第 10 段：账密登录族三路由的信封、会话终态与过期判据 -> services/password_login_flow.py |
 | `6d65487` | 交接更新：C3 第 10 段落地；基线 566 用例；重扫剩余 6 条大路由 + 发货主路由见底说明 |
 | `462972c` | C3 第 11 段：数据库备份上传的三条校验规则 -> services/backup_upload.py |
+| `6edd673` | 新增 tools/deploy_reconcile.py（部署源全量对账，补住门禁只查最近一次提交的盲区） |
+| `8ce7bb3` | C3 第 12 段：对外发消息 API 的结果文案 -> services/send_message_result.py |
+| `5d1e654` | C3 第 13 段：测试通知的请求构造与失败文案 -> services/notification_send.py（含飞书签名已知答案向量） |
 
 ★ **四次踩坑留档（都当场修掉了）**：
 1. `services/notification_test.py` 被 .gitignore 第 97 行的 `*_test.py` 规则**静默忽略** ——
@@ -102,6 +105,12 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
    权限是 admin-only，危害是磁盘垃圾 + 目录污染，不是提权。修法（一行）：把删除挪到
    `finally`/兜底 `except Exception` 里再 re-raise。**等你拍板再动。**
 
+★ **发现上报（第 13 段，未擅自修改）**：测试通知的 Bark 那一支用
+   `urllib.parse.quote(template)`，而 quote 的默认 `safe='/'` —— 正文里的 **/** 不会被编码，
+   路径会多出一级（`测试通知/a/b` 而不是 `测试通知/a%2Fb`），Bark 侧大概率 404 或把多余那级
+   当参数。修法一行（`quote(tpl, safe='')`），但会改变线上行为，故只在测试里把**现状**钉住
+   （将来有人改 safe='' 时那条用例会红，提醒来看这条上报）。
+
 ★ **仍未处理（等用户拍板）**：account_paused 不在 SUPPORTED_NOTIFICATION_TEMPLATE_TYPES 里，
 但 DB 有该模板且真实发送路径在用 → 面板列得出、打不开/存不了/测不了；C2 剩余 3 族是否扩工厂；
 面板菜单可见性；品牌图标是否换用备选方案（cand_b_xy / cand_c_l4 / cand_d_reply_check）。
@@ -115,9 +124,12 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
    `delivery_preflight / delivery_result / delivery_reason / delivery_unit / delivery_resend`
    `sales_stats / notification_preview / auth_session / rate_batch / send_message_preflight`
    `order_refresh / qr_login_flow / risk_log / password_login_flow`。
-   重扫（2026-09-16，第 9 轮末）现存 >100 行的路由还有 **5 条**：
-   `POST /api/orders/{order_id}/deliver`(589) · `POST /notification-templates/test`(208)
-   · `POST /login`(208) · `POST /api/auto-comment/batch-rate`(186) · `POST /send-message`(114)。
+   重扫（2026-09-16，第 10 轮末）现存 >100 行的路由还有 **3 条**：
+   `POST /api/orders/{order_id}/deliver`(589，纯 IO 余量) · `POST /login`(208)
+   · `POST /api/auto-comment/batch-rate`(186)。
+   ★ 原 13 条 >100 行路由**每一条都已切过至少一段**（deliver/sales/notification/login/
+   batch-rate/send-message/refresh/qr-check/qr-refresh/password-login/backup-upload），
+   剩余的都是「已被服务模块覆盖、只剩 IO 编排」的余量。
    ★ **抽取的硬约束（第 11 段发现）**：门禁的 `error_details` 只认路由内**内联**的
    `HTTPException(detail=<字面量>)`，**没有委派机制** —— 文案搬进 services 会被判
    「错误文案丢失」。所以正确切法是**规则搬走、文案留原地**（规则靠用例钉、文案靠门禁钉），
