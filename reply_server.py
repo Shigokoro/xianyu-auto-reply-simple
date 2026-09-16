@@ -40,6 +40,7 @@ from services import send_message_preflight   # ★ C3 第五刀第 6 段：对�
 from services import order_refresh           # ★ C3 第五刀第 7 段：刷新订单状态的判定与响应信封（纯函数）
 from services import qr_login_flow           # ★ C3 第五刀第 8 段：扫码登录的记录映射与风控日志信封（纯函数）
 from services import password_login_flow     # ★ C3 第五刀第 10 段：账密登录族的信封、会话终态与过期判据（纯函数）
+from services import backup_upload           # ★ C3 第五刀第 11 段：数据库备份上传的三条校验规则（纯函数）
 from config import RISK_CONTROL
 from file_log_collector import setup_file_logging, get_file_log_collector
 from ai_reply_engine import ai_reply_engine
@@ -10223,14 +10224,15 @@ async def upload_database_backup(admin_user: Dict[str, Any] = Depends(require_ad
     try:
         log_with_user('info', f"开始上传数据库备份: {backup_file.filename}", admin_user)
 
-        # 验证文件类型
-        if not backup_file.filename.endswith('.db'):
+        # 验证文件类型（★ C3 第 11 段：规则搬去 services/backup_upload.py，
+        #   文案留在这里 —— 门禁的 error_details 只认内联 detail= 字面量）
+        if not backup_upload.is_supported_backup_name(backup_file.filename):
             log_with_user('warning', f"无效的备份文件类型: {backup_file.filename}", admin_user)
             raise HTTPException(status_code=400, detail="只支持.db格式的数据库文件")
 
         # 验证文件大小（限制100MB）
         content = await backup_file.read()
-        if len(content) > 100 * 1024 * 1024:  # 100MB
+        if backup_upload.is_backup_too_large(len(content)):  # 100MB
             log_with_user('warning', f"备份文件过大: {len(content)} bytes", admin_user)
             raise HTTPException(status_code=400, detail="备份文件大小不能超过100MB")
 
@@ -10249,11 +10251,10 @@ async def upload_database_backup(admin_user: Dict[str, Any] = Depends(require_ad
             tables = cursor.fetchall()
             conn.close()
 
-            # 检查是否包含必要的表
+            # 检查是否包含必要的表（★ C3 第 11 段：必要表清单在 services/backup_upload.py）
             table_names = [table[0] for table in tables]
-            required_tables = ['users', 'cookies']  # 最基本的表
 
-            missing_tables = [table for table in required_tables if table not in table_names]
+            missing_tables = backup_upload.missing_required_tables(table_names)
             if missing_tables:
                 log_with_user('warning', f"备份文件缺少必要的表: {missing_tables}", admin_user)
                 raise HTTPException(status_code=400, detail=f"备份文件不完整，缺少表: {', '.join(missing_tables)}")
@@ -10305,12 +10306,7 @@ async def upload_database_backup(admin_user: Dict[str, Any] = Depends(require_ad
                 log_with_user('info', "已恢复原数据库", admin_user)
             raise HTTPException(status_code=500, detail="数据库恢复失败，已回滚到原数据库")
 
-        return {
-            "success": True,
-            "message": "数据库恢复成功",
-            "backup_file": backup_current_path,
-            "user_count": len(test_users)
-        }
+        return backup_upload.upload_ok(backup_current_path, len(test_users))
 
     except HTTPException:
         raise

@@ -2206,12 +2206,7 @@
    "500"
   ],
   "request_model": "",
-  "response_keys": [
-   "backup_file",
-   "message",
-   "success",
-   "user_count"
-  ],
+  "response_keys": [],
   "response_model": ""
  },
  "POST /ai-config-presets": {

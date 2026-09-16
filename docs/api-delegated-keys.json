@@ -156,5 +156,15 @@
   ],
   "provided_by": "services.password_login_flow.cancel_not_found / cancel_forbidden / cancel_already_finished / cancel_ok / cancel_error（五个信封收口）",
   "pinned_by_test": "tests/test_services_password_login_flow.py"
+ },
+ "POST /admin/backup/upload": {
+  "keys": [
+   "backup_file",
+   "message",
+   "success",
+   "user_count"
+  ],
+  "provided_by": "services.backup_upload.upload_ok（恢复成功的信封；三条校验规则见同模块，四条 HTTPException 文案刻意留在路由里给 error_details 门禁钉）",
+  "pinned_by_test": "tests/test_services_backup_upload.py"
  }
 }
