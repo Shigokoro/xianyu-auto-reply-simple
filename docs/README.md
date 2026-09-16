@@ -19,6 +19,7 @@
 
 | 文件 | 内容 |
 |---|---|
+| [handoff/HANDOFF-PROMPT.md](handoff/HANDOFF-PROMPT.md) | **交接提示词** —— 整段复制粘贴给新会话即可（含环境坐标、两条命令、8 条铁律、当前状态、待办、陷阱） |
 | [handoff/HANDOFF-L4-POST-P7.md](handoff/HANDOFF-L4-POST-P7.md) | **唯一入口**：生产拓扑 / 命令 / 已完成 / 待办 / 铁律 / 结案验证 |
 | [handoff/HANDOFF-NEXT-SESSION.md](handoff/HANDOFF-NEXT-SESSION.md) · [handoff/HANDOFF.md](handoff/HANDOFF.md) | 更早的交接（历史） |
 | [handoff/PLAN-C-PROGRESS.md](handoff/PLAN-C-PROGRESS.md) | 方案 C 进度 |
