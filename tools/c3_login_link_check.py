@@ -82,6 +82,27 @@ def main():
     check("登出后同一 token 失效", st2 == 200 and after.get("authenticated") is False,
           "证明删掉的就是刚建的那条会话")
 
+    # ---- 第 16 段：两个验证码入口共用同一条 IP 取值链 ----
+    st, body = call("GET", "/captcha/check-required")
+    try:
+        cr = json.loads(body)
+    except Exception:
+        cr = {}
+    print("GET /captcha/check-required -> %s %s" % (st, body[:90]))
+    check("验证码入口可用（IP 取值链未抛异常）",
+          st == 200 and isinstance(cr.get("failure_count"), int) and isinstance(cr.get("threshold"), int),
+          "三个入口共用 login_flow.client_ip —— 取值链一坏这里就 500")
+
+    st, body = call("GET", "/api/login-captcha-enabled")
+    try:
+        ce = json.loads(body)
+    except Exception:
+        ce = {}
+    print("GET /api/login-captcha-enabled -> %s %s" % (st, body[:90]))
+    check("验证码开关接口可用且是布尔",
+          st == 200 and isinstance(ce.get("enabled"), bool),
+          "同一规则的另一处站点：没配过时必须是 True（安全默认）")
+
     print("SKIPPED 邮箱+密码 / 邮箱+验证码 两条成功路径（需要真实邮箱与验证码）")
     print("SKIPPED 全部失败分支（record_login_failure 按 IP 累计，会把自己送进封禁名单）")
     print("VERDICT=%s FAILS=%s" % ("PASS" if not fails else "FAIL", fails))

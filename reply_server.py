@@ -41,6 +41,7 @@ from services import order_refresh           # ★ C3 第五刀第 7 段：刷�
 from services import qr_login_flow           # ★ C3 第五刀第 8 段：扫码登录的记录映射与风控日志信封（纯函数）
 from services import password_login_flow     # ★ C3 第五刀第 10 段：账密登录族的信封、会话终态与过期判据（纯函数）
 from services import backup_upload           # ★ C3 第五刀第 11 段：数据库备份上传的三条校验规则（纯函数）
+from services import login_flow              # ★ C3 第五刀第 16 段：登录/验证码入口的前置规则（纯函数）
 from services import send_message_result     # ★ C3 第五刀第 12 段：对外发消息 API 的结果文案（纯函数）
 from services import notification_send       # ★ C3 第五刀第 13 段：测试通知的请求构造与失败文案（纯函数）
 from config import RISK_CONTROL
@@ -1339,9 +1340,13 @@ async def root():
 async def generate_captcha(request: Request):
     """生成验证码图片"""
     # 获取客户端IP
-    client_ip = request.headers.get('X-Forwarded-For', '').split(',')[0].strip() or \
-                request.headers.get('X-Real-IP', '') or \
-                request.client.host if request.client else 'unknown'
+    # ★ C3 第五刀第 16 段：取值链搬到 services/login_flow.py（三个入口共用同一规则）
+    client_ip = login_flow.client_ip(
+        request.headers.get('X-Forwarded-For', ''),
+        request.headers.get('X-Real-IP', ''),
+        request.client.host if request.client else None,
+        bool(request.client),
+    )
     
     # 清理过期验证码
     cleanup_expired_captchas()
@@ -1376,9 +1381,13 @@ async def generate_captcha(request: Request):
 @app.get('/captcha/check-required')
 async def check_captcha_required(request: Request):
     """检查是否需要验证码"""
-    client_ip = request.headers.get('X-Forwarded-For', '').split(',')[0].strip() or \
-                request.headers.get('X-Real-IP', '') or \
-                request.client.host if request.client else 'unknown'
+    # ★ C3 第五刀第 16 段：取值链搬到 services/login_flow.py（三个入口共用同一规则）
+    client_ip = login_flow.client_ip(
+        request.headers.get('X-Forwarded-For', ''),
+        request.headers.get('X-Real-IP', ''),
+        request.client.host if request.client else None,
+        bool(request.client),
+    )
     
     required = is_captcha_required(client_ip)
     failure_count = get_ip_failure_count(client_ip)
@@ -1470,9 +1479,13 @@ async def login(login_request: LoginRequest, request: Request):
     from db_manager import db_manager
     
     # 获取客户端IP（考虑代理）
-    client_ip = request.headers.get('X-Forwarded-For', '').split(',')[0].strip() or \
-                request.headers.get('X-Real-IP', '') or \
-                request.client.host if request.client else 'unknown'
+    # ★ C3 第五刀第 16 段：取值链搬到 services/login_flow.py（三个入口共用同一规则）
+    client_ip = login_flow.client_ip(
+        request.headers.get('X-Forwarded-For', ''),
+        request.headers.get('X-Real-IP', ''),
+        request.client.host if request.client else None,
+        bool(request.client),
+    )
     
     # 定期清理过期记录
     cleanup_login_trackers()
@@ -1503,8 +1516,9 @@ async def login(login_request: LoginRequest, request: Request):
             )
     
     # 检查是否需要验证码
-    captcha_enabled_str = db_manager.get_system_setting('login_captcha_enabled')
-    captcha_enabled = captcha_enabled_str == 'true' if captcha_enabled_str is not None else True
+    # ★ C3 第 16 段：默认开启的规则搬到 services/login_flow.py（三个站点共用）
+    captcha_enabled = login_flow.captcha_enabled(
+        db_manager.get_system_setting('login_captcha_enabled'))
 
     if captcha_enabled:
         # 验证码已开启，需要验证
@@ -1566,7 +1580,7 @@ async def login(login_request: LoginRequest, request: Request):
         next_captcha_required = is_captcha_required(client_ip)
         return LoginResponse(
             success=False,
-            message="用户名或密码错误",
+            message=login_flow.MSG_BAD_CREDENTIALS,
             captcha_required=next_captcha_required
         )
 
@@ -1607,7 +1621,7 @@ async def login(login_request: LoginRequest, request: Request):
         next_captcha_required = is_captcha_required(client_ip)
         return LoginResponse(
             success=False,
-            message="邮箱或密码错误",
+            message=login_flow.MSG_BAD_EMAIL_CREDENTIALS,
             captcha_required=next_captcha_required
         )
 
@@ -1627,7 +1641,7 @@ async def login(login_request: LoginRequest, request: Request):
             next_captcha_required = is_captcha_required(client_ip)
             return LoginResponse(
                 success=False,
-                message="验证码错误或已过期",
+                message=login_flow.MSG_BAD_VERIFICATION_CODE,
                 captcha_required=next_captcha_required
             )
 
@@ -1637,7 +1651,7 @@ async def login(login_request: LoginRequest, request: Request):
             logger.warning(f"【{login_request.email}】验证码登录失败：用户不存在 (IP: {client_ip})")
             return LoginResponse(
                 success=False,
-                message="用户不存在"
+                message=login_flow.MSG_USER_NOT_FOUND
             )
 
         # 登录成功，重置计数
@@ -1664,7 +1678,7 @@ async def login(login_request: LoginRequest, request: Request):
     else:
         return LoginResponse(
             success=False,
-            message="请提供有效的登录信息"
+            message=login_flow.MSG_INVALID_LOGIN_INFO
         )
 
 
@@ -7521,13 +7535,8 @@ def get_login_captcha_settings(admin_user: Dict[str, Any] = Depends(require_admi
         enabled_str = db_manager.get_system_setting('login_captcha_enabled')
         logger.debug(f"从数据库获取的登录验证码设置值: '{enabled_str}'")
 
-        # 如果设置不存在，默认为开启
-        if enabled_str is None:
-            enabled_bool = True
-        else:
-            enabled_bool = enabled_str == 'true'
-
-        return {"enabled": enabled_bool}
+        # ★ C3 第 16 段：默认开启的规则在 services/login_flow.py（本处原是 if-else 写法）
+        return {"enabled": login_flow.captcha_enabled(enabled_str)}
     except Exception as e:
         logger.error(f"获取登录验证码设置失败: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -7566,9 +7575,9 @@ def get_login_captcha_enabled():
     """获取登录验证码是否启用（公开接口，供登录页面判断）"""
     from db_manager import db_manager
     try:
-        enabled_str = db_manager.get_system_setting('login_captcha_enabled')
-        enabled_bool = enabled_str == 'true' if enabled_str is not None else True
-        return {"enabled": enabled_bool}
+        # ★ C3 第 16 段：默认开启的规则在 services/login_flow.py
+        return {"enabled": login_flow.captcha_enabled(
+            db_manager.get_system_setting('login_captcha_enabled'))}
     except Exception as e:
         logger.error(f"获取登录验证码设置失败: {e}")
         return {"enabled": True}  # 出错时默认开启验证码
