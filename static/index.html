@@ -39,8 +39,13 @@
         document.documentElement.style.setProperty('--primary-light', adjustBrightness(cachedThemeColor, 40));
       }
 
-      var savedMode = localStorage.getItem('darkMode');
-      if (savedMode === 'dark') {
+      // ★ 修复：原来只认 'dark' —— 'auto' 且系统为深色时，首屏先按浅色渲染，
+      //   等 app.js 的 initDarkMode() 跑完才跳到深色（肉眼可见地闪一下）。
+      //   这里把 auto + prefers-color-scheme 也纳入判断，与 app.js 的 applyDarkMode 同判据。
+      var savedMode = localStorage.getItem('darkMode') || 'light';
+      var systemPrefersDark = window.matchMedia
+        && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      if (savedMode === 'dark' || (savedMode === 'auto' && systemPrefersDark)) {
         document.documentElement.setAttribute('data-theme', 'dark');
       }
       // 主题设置完成，显示页面

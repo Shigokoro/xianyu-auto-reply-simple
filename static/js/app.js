@@ -260,6 +260,17 @@ function isSystemDarkMode() {
 }
 
 // 更新主题图标
+//
+// ★ 修复：图标此前用的是「下一个动作」语义（dark 显示太阳、light 显示月亮），
+//   于是在深色模式下按钮画着太阳 —— 用户读到的是「现在是浅色」，与当前状态对不上。
+//   现在改为**图标 = 当前状态**（浅色→太阳 / 深色→月亮 / 跟随系统→半圆），
+//   并把 title 写成「当前：X（点击切换到 Y）」，两种信息都给全。
+var DARK_MODE_META = {
+    'light': { cls: 'bi-sun-fill', label: '浅色模式', next: '深色模式' },
+    'dark': { cls: 'bi-moon-fill', label: '深色模式', next: '跟随系统' },
+    'auto': { cls: 'bi-circle-half', label: '跟随系统', next: '浅色模式' }
+};
+
 function updateDarkModeIcon(mode) {
     const icon = document.getElementById('darkModeIcon');
     if (!icon) return;
@@ -267,12 +278,13 @@ function updateDarkModeIcon(mode) {
     // 清除所有可能的图标类
     icon.classList.remove('bi-moon-fill', 'bi-sun-fill', 'bi-circle-half');
 
-    if (mode === 'auto') {
-        icon.classList.add('bi-circle-half');
-    } else if (mode === 'dark') {
-        icon.classList.add('bi-sun-fill');
-    } else {
-        icon.classList.add('bi-moon-fill');
+    const meta = DARK_MODE_META[mode] || DARK_MODE_META['light'];
+    icon.classList.add(meta.cls);
+
+    const button = icon.closest('.dark-mode-toggle');
+    if (button) {
+        button.title = '当前：' + meta.label + '（点击切换到' + meta.next + '）';
+        button.setAttribute('aria-label', button.title);
     }
 }
 
