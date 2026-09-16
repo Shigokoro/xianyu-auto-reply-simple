@@ -187,3 +187,30 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
 `/mnt/sda1/_NAS/_backups/`：`xianyu-prod-preL4-20260916.tar`(524MB，P7 前整树) · `prod-local-changes.patch` ·
 `global_config.yml.pre-remote-cleanup` · `prod-git-head.txt` / `prod-git-status.txt`；
 另有 §1 的旧容器可秒级接管。逐笔代码回滚：`git revert 3e8cc33 e6f7dea 66b1e72 1f38bb6`（各自独立、互不依赖）。
+## 3c. 结案验证（第 14 轮：逐项拿证据，不靠自述）
+
+目标里的每一项都做了**端到端取证**，能对线上取的就对线上取，而不是只看源码：
+
+| 目标项 | 证据 |
+|---|---|
+| (B) C-13/C-15 | `tests/test_no_untracked_tasks.py` 是全仓对账：4 条豁免（cookie_manager 3 / XianyuAutoAsync 3 / utils\order_detail_fetcher 1 / conn\session.py 1 = **8 处**）每条都带**理由 + 关键字锚点**（关键字消失即红）；另有「registry 真的接上了」断言五个文件都在用 TaskRegistry。27 处里 19 处已接线。 |
+| (C) C3 | `services/` 共 **18 个模块**；13 条 >100 行路由每一条都切过至少一段；契约侧 `docs/api-delegated-keys.json` **13 条委派条目**逐键登记 `provided_by` / `pinned_by_test`。 |
+| (B-2) 品牌图标 | **线上实测**：`curl /static/favicon.png` → md5 `a9309bb7…` 且 200/1975 字节，与本地逐字节一致，**不是**上游那张 `4f48a564…`。 |
+| (B-3) 主题图标 | **线上实测**：`/static/js/app.js` 的 md5 `37322119691956d415d6c1f9c30f12a8` 与本地**逐字节一致**（806,476 字节）；三态表（light→太阳 / dark→月亮 / auto→半圆）与「深色下画太阳」旧语义消失的断言都在跑；另有真浏览器决定性实验 `tools/vis_check_theme.py`。 |
+| (B-4) 规则显商品名 | **线上实测**：同一份 app.js 里 `item_title` 映射在；测试断言「**没有**为显示商品名新增任何响应键」（逐路由查 response_keys）。 |
+| P5 | `1f38bb6`（删 2 条死路由，基线 216→214）+ `docs/P5-EVIDENCE-REPORT.md` / `p5-route-evidence.json`（216 条逐条判定）。 |
+| 商品发布下线 | `f0bbc6c`（删 3,757 行）、`utils/item_publisher.py` 已不存在；**线上运行时路由表实测 publish 路由 = 0 条**（TOTAL 206）。 |
+
+收口时的整体状态（第 14 轮实测）：
+- 四道门禁全绿：AST 契约一致 · 运行时 **206/206** · 用例 **669 全过** · 残留 **{}**
+- **九条链路核查全 PASS** · `healthy` · `/health` 200 · 部署源对账 PASS
+- 镜像 `5c51ad2150c8`（含到 C3 第 16 段那笔），容器已 `compose up -d --no-build` 重建到该镜像
+
+★ **仍等你拍板的三项**（都不在目标清单里，属「发现的问题」，按『生产变更须用户确认』未擅自修）：
+1. `POST /admin/backup/upload` 的「缺表」分支会泄漏 `temp_backup_*.db`（修法一行）。
+2. Bark 那支用 `quote(template)` 的默认 `safe='/'`，正文含 `/` 时不转义、路径多一级（修法一行）。
+3. `account_paused` 不在 `SUPPORTED_NOTIFICATION_TEMPLATE_TYPES` 里 —— 库里有该模板、真实发送路径在用，
+   面板却列得出、打不开/存不了/测不了。
+
+★ **唯一未完成项**：⑤ 账号「言情诗心」恢复启用 + SC3 真机推送，**阻塞在用户凭据**
+（需要 `sctp` SendKey + uid + 能出外网的环境）。工具已就绪：`tools/sc3_push_check.py`。
