@@ -56,8 +56,13 @@ def runtime_files():
     """
     out = subprocess.check_output(["git", "ls-files", "-z"], cwd=REPO)
     names = [n.decode("utf-8") for n in out.split(b"\0") if n]
+    # ★ docs/ 里**只有 contract/ 是测试夹具**（容器用例会读那四份 JSON）—— 必须同步；
+    #   其余文档不进部署目录。这条区分是被一次「假绿」逼出来的：把契约 JSON 挪进
+    #   docs/contract/ 后忘了同步，容器用例报 FileNotFoundError，而门禁在此之前
+    #   一直显示绿色（因为它跑的是部署目录里的**旧**测试代码）。
     return [f for f in names
-            if not f.startswith("docs/") and not f.endswith(".ps1")]
+            if not (f.startswith("docs/") and not f.startswith("docs/contract/"))
+            and not f.endswith(".ps1")]
 
 
 def main():

@@ -62,10 +62,17 @@ Add-Result '容器可用' ($status -match 'Up') $status
 # 部署源一致性（只查最近一次提交改过的**运行时会读到的**文件；Z: 掉盘时跳过而不是误判失败）
 #   排除两类不参与容器运行的文件：
 #     · docs/          文档，P7 的整树 rsync 会带上，但不影响运行
+#       ★ 例外：docs/contract/ 是**测试夹具**（容器用例读那四份 JSON），必须同步
 #     · *.ps1          Windows 侧操作工具（容器里不会执行）
 if ($DeployRoot -and (Test-Path $DeployRoot)) {
-    $changed = (git show --name-only --pretty=format: HEAD |
-                Where-Object { $_ -and (Test-Path $_) -and ($_ -notmatch '^docs/') -and ($_ -notmatch '\.ps1$') })
+    # ★ core.quotepath=false：git 默认会把非 ASCII 路径**八进制转义**成
+    #   "\345\220\257..." 这样的串，Test-Path 会直接报 "Illegal characters in path"。
+    #   同一坑在 tools/deploy_reconcile.py 里也踩过（那边用 -z 解决）；这里用配置项关掉转义。
+    #   再兜一层：路径里若仍出现引号/转义残留，跳过而不是让整道门禁崩掉。
+    $changed = (git -c core.quotepath=false show --name-only --pretty=format: HEAD |
+                Where-Object { $_ -and ($_ -notmatch '^"') -and ($_ -notmatch '\\[0-7]{3}') -and
+                               (Test-Path -LiteralPath $_) -and
+                               ($_ -notmatch '^docs/(?!contract/)') -and ($_ -notmatch '\.ps1$') })
     $mismatch = @()
     foreach ($f in $changed) {
         $deployFile = Join-Path $DeployRoot $f
