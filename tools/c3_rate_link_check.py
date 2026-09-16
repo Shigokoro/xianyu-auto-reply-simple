@@ -46,14 +46,22 @@ def main():
     ]
     for name, payload in cases:
         st, body = call("POST", "/api/auto-comment/batch-rate", token=tok, body=payload)
-        ok = st == 400 and "请选择账号" in body
-        print("%s%-18s -> %s %s" % ("OK " if ok else "!! ", name, st, body[:60]))
+        try:
+            detail = (json.loads(body) or {}).get("detail")
+        except Exception:
+            detail = None
+        # ★ 第 15 段补强：逐字面比对 —— 这句 detail 是内联字面量（受 error_details 门禁约束），
+        #   而本次抽取只动了**循环内部**的记账，这条前置判据必须一字不变。
+        ok = st == 400 and detail == "请选择账号"
+        print("%s%-18s -> %s detail=%r" % ("OK " if ok else "!! ", name, st, detail))
         if not ok:
-            fails.append("%s -> %s" % (name, st))
+            fails.append("%s -> %s / %r" % (name, st, detail))
 
     st, body = call("GET", "/api/task-logs?task_type=rate", token=tok)
     print("旁证 GET /api/task-logs -> %s（不该因为这次失败调用产生记录）" % st)
 
+    print("SKIPPED 账号级记账路径（auto_comment_off / no_template / no_cookie / no_pending /")
+    print("        list_failure / account_done 六条）—— 需要真实账号且会访问闲鱼，由单测双跑覆盖。")
     print("SKIPPED 成功路径（会真的到闲鱼写评价，需真实账号且需用户许可）")
     print("VERDICT=%s FAILS=%s" % ("PASS" if not fails else "FAIL", fails))
     return 0 if not fails else 1

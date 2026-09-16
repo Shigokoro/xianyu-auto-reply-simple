@@ -99,9 +99,13 @@
   "keys": [
    "account_id",
    "batch_id",
+   "data",
+   "details",
    "failed_count",
+   "message",
    "rated_count",
    "skipped_count",
+   "success",
    "success_accounts",
    "total_accounts",
    "total_failed",
@@ -109,8 +113,11 @@
    "total_rated",
    "total_skipped"
   ],
-  "provided_by": "services.rate_batch.new_stats / new_account_result（批次统计与单账号结果的键集与键序）",
-  "pinned_by_test": "tests/test_services_rate_batch.py"
+  "provided_by": "services.rate_batch.new_stats / new_account_result（批次统计与单账号结果的键集与键序） ／ services.rate_batch.apply_outcome / mark_account_failed / apply_item_result / account_done / batch_response（第 15 段：10 处账号级记账收口，含成功信封）",
+  "pinned_by_test": [
+   "tests/test_services_rate_batch.py",
+   "tests/test_services_rate_batch_accounting.py"
+  ]
  },
  "POST /api/orders/{order_id}/refresh": {
   "keys": [

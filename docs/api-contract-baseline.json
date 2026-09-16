@@ -2272,13 +2272,9 @@
   "response_keys": [
    "account_id",
    "batch_id",
-   "data",
-   "details",
    "failed_count",
-   "message",
    "rated_count",
    "skipped_count",
-   "success",
    "success_accounts",
    "total_accounts",
    "total_failed",

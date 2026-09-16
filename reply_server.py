@@ -11353,11 +11353,10 @@ async def batch_rate_historical_orders(
                 account_result['account_id'] = cookie_id
 
                 if not db_manager.get_auto_comment(cookie_id):
-                    account_result['message'] = '未开启自动好评'
-                    account_result['skipped_count'] += 1
-                    stats['total_skipped'] += 1
+                    spec = rate_batch.apply_outcome(
+                        account_result, stats, rate_batch.OUTCOME_AUTO_COMMENT_OFF)
                     db_manager.add_scheduled_rate_log(
-                        batch_id, cookie_id, status='skipped', message='历史补评价跳过：未开启自动好评'
+                        batch_id, cookie_id, status=spec.log_status, message=spec.log_message
                     )
                     details.append(account_result)
                     continue
@@ -11365,22 +11364,20 @@ async def batch_rate_historical_orders(
                 template = db_manager.get_active_comment_template(cookie_id)
                 feedback = str((template or {}).get('content') or '').strip()
                 if not feedback:
-                    account_result['message'] = '未设置激活的好评模板'
-                    account_result['skipped_count'] += 1
-                    stats['total_skipped'] += 1
+                    spec = rate_batch.apply_outcome(
+                        account_result, stats, rate_batch.OUTCOME_NO_TEMPLATE)
                     db_manager.add_scheduled_rate_log(
-                        batch_id, cookie_id, status='missing_template', message='历史补评价跳过：未设置激活的好评模板'
+                        batch_id, cookie_id, status=spec.log_status, message=spec.log_message
                     )
                     details.append(account_result)
                     continue
 
                 cookie_string = db_manager.get_cookie(cookie_id)
                 if not cookie_string:
-                    account_result['message'] = '账号 Cookie 为空或不存在'
-                    account_result['failed_count'] += 1
-                    stats['total_failed'] += 1
+                    spec = rate_batch.apply_outcome(
+                        account_result, stats, rate_batch.OUTCOME_NO_COOKIE)
                     db_manager.add_scheduled_rate_log(
-                        batch_id, cookie_id, status='cookie_expired', message='历史补评价失败：账号 Cookie 为空或不存在'
+                        batch_id, cookie_id, status=spec.log_status, message=spec.log_message
                     )
                     details.append(account_result)
                     continue
@@ -11394,10 +11391,8 @@ async def batch_rate_historical_orders(
                 )
                 if not list_result.get('success'):
                     status = rate_batch.list_failure_status(list_result)
-                    message = rate_batch.list_failure_message(list_result)
-                    account_result['message'] = message
-                    account_result['failed_count'] += 1
-                    stats['total_failed'] += 1
+                    message = rate_batch.mark_account_failed(
+                        account_result, stats, rate_batch.list_failure_message(list_result))
                     db_manager.add_scheduled_rate_log(
                         batch_id=batch_id,
                         cookie_id=cookie_id,
@@ -11415,11 +11410,10 @@ async def batch_rate_historical_orders(
                 stats['total_pending'] += len(pending_items)
 
                 if not pending_items:
-                    account_result['success'] = True
-                    account_result['message'] = '没有待评价订单'
-                    stats['success_accounts'] += 1
+                    spec = rate_batch.apply_outcome(
+                        account_result, stats, rate_batch.OUTCOME_NO_PENDING)
                     db_manager.add_scheduled_rate_log(
-                        batch_id, cookie_id, status='skipped', message='历史补评价：没有待评价订单'
+                        batch_id, cookie_id, status=spec.log_status, message=spec.log_message
                     )
                     details.append(account_result)
                     continue
@@ -11429,8 +11423,7 @@ async def batch_rate_historical_orders(
                     meta = _extract_merchant_rate_item_meta(item if isinstance(item, dict) else {})
                     order_id = _extract_merchant_rate_order_id(item if isinstance(item, dict) else {})
                     if not order_id:
-                        account_result['failed_count'] += 1
-                        stats['total_failed'] += 1
+                        rate_batch.apply_item_result(account_result, stats, False)
                         db_manager.add_scheduled_rate_log(
                             batch_id=batch_id,
                             cookie_id=cookie_id,
@@ -11465,32 +11458,24 @@ async def batch_rate_historical_orders(
                     )
 
                     if rate_result.get('success'):
-                        account_result['rated_count'] += 1
-                        stats['total_rated'] += 1
+                        rate_batch.apply_item_result(account_result, stats, True)
                         db_manager.mark_order_rated(order_id, True)
                     else:
-                        account_result['failed_count'] += 1
-                        stats['total_failed'] += 1
+                        rate_batch.apply_item_result(account_result, stats, False)
                         db_manager.mark_order_rated(order_id, False, message)
 
                     await asyncio.sleep(1)
 
-                account_result['success'] = True
-                account_result['message'] = rate_batch.account_done_message(
-                    account_result['rated_count'], account_result['failed_count']
-                )
-                stats['success_accounts'] += 1
+                rate_batch.account_done(account_result, stats)
                 details.append(account_result)
             except HTTPException as exc:
-                account_result['message'] = str(exc.detail or '账号无权限或不存在')
-                account_result['failed_count'] += 1
-                stats['total_failed'] += 1
+                rate_batch.mark_account_failed(
+                    account_result, stats, str(exc.detail or '账号无权限或不存在'))
                 details.append(account_result)
             except Exception as exc:
                 logger.error(f"[历史补评价] 账号 {raw_cookie_id} 处理异常: {exc}")
-                account_result['message'] = f"处理异常: {str(exc)}"
-                account_result['failed_count'] += 1
-                stats['total_failed'] += 1
+                rate_batch.mark_account_failed(
+                    account_result, stats, f"处理异常: {str(exc)}")
                 try:
                     db_manager.add_scheduled_rate_log(
                         batch_id, raw_cookie_id, status='failed', message=account_result['message']
@@ -11501,14 +11486,7 @@ async def batch_rate_historical_orders(
 
         message = rate_batch.batch_summary_message(stats)
         log_with_user('info', message, current_user)
-        return {
-            'success': True,
-            'message': message,
-            'data': {
-                **stats,
-                'details': details,
-            },
-        }
+        return rate_batch.batch_response(message, stats, details)
     except HTTPException:
         raise
     except Exception as e:
