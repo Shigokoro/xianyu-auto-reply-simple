@@ -12,7 +12,7 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
 | 容器 | `xianyu-auto-reply-l4`（host 网络 8090/8092；`Init=true`；`restart: unless-stopped`；`stop_grace_period: 20s`） |
 | 编排 | `/mnt/sda1/_NAS/_config/xianyu-l4/docker-compose-l4-prod.yml`（仓库同名文件为真源） |
 | 代码目录 | `/mnt/sda1/_NAS/_config/xianyu-l4`（bind 到容器 `/app`） |
-| 镜像 | `xianyu-auto-reply-l4:latest = cf6d0f6e91f8`（2026-09-16 06:0x 随 P5+C3+C-13/C-15 三笔改动重建；容器已重建到该镜像） |
+| 镜像 | `xianyu-auto-reply-l4:latest = 3871bb1046d1`（2026-09-16 09:07 重建到 C3 第 11 段那笔；**容器已用 `compose up -d --no-build` 重建到该镜像**，之前的两代 `a1dc6c8e5001` / `cbd015054cdd` 仍在本地可回滚） |
 | 数据 | 挂**旧生产目录** `xianyu-auto-reply-fix/{data,logs,browser_data,trajectory_history,static/uploads,backups}` + `global_config.yml`(ro) |
 | 旧容器 | `xianyu-auto-reply-fix` 已停保留 → **回滚 = `docker stop xianyu-auto-reply-l4 && docker start xianyu-auto-reply-fix`** |
 | 隔离用例容器 | `xianyu-l4-test`（挂 L4 目录自有 data/config，DB 走 `/tmp` 副本）—— 跑用例用它，别用生产容器 |
