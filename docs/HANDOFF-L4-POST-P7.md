@@ -12,7 +12,7 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
 | 容器 | `xianyu-auto-reply-l4`（host 网络 8090/8092；`Init=true`；`restart: unless-stopped`；`stop_grace_period: 20s`） |
 | 编排 | `/mnt/sda1/_NAS/_config/xianyu-l4/docker-compose-l4-prod.yml`（仓库同名文件为真源） |
 | 代码目录 | `/mnt/sda1/_NAS/_config/xianyu-l4`（bind 到容器 `/app`） |
-| 镜像 | `xianyu-auto-reply-l4:latest = 5ffef9baf745`（2026-09-16 09:5x 重建到 C3 第 13 段那笔；**容器已用 `compose up -d --no-build` 重建到该镜像**，之前几代 `3871bb1046d1` / `a1dc6c8e5001` / `cbd015054cdd` 仍在本地可回滚） |
+| 镜像 | `xianyu-auto-reply-l4:latest = b0aa0f202fe8`（2026-09-16 10:xx 重建到 C3 前提复核那笔；**容器已用 `compose up -d --no-build` 重建到该镜像**，之前几代 `5ffef9baf745` / `3871bb1046d1` / `a1dc6c8e5001` / `cbd015054cdd` 仍在本地可回滚） |
 | 数据 | 挂**旧生产目录** `xianyu-auto-reply-fix/{data,logs,browser_data,trajectory_history,static/uploads,backups}` + `global_config.yml`(ro) |
 | 旧容器 | `xianyu-auto-reply-fix` 已停保留 → **回滚 = `docker stop xianyu-auto-reply-l4 && docker start xianyu-auto-reply-fix`** |
 | 隔离用例容器 | `xianyu-l4-test`（挂 L4 目录自有 data/config，DB 走 `/tmp` 副本）—— 跑用例用它，别用生产容器 |
@@ -28,7 +28,7 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
   豁免清单（`.gitignore` / `docker-compose-cn.yml` + 7 个开发期工具）写在脚本里、逐条带理由；
   ★ 它还会反过来报「豁免清单里但实际已一致」的**过期豁免**（第 9 轮就靠这条抓出：
   3 个中文名文件被 git 的 core.quotepath 八进制转义成假「缺失」，实际一直在部署目录里）。
-- 当前基线：AST 契约一致（**基线 206 / 现存 196 + 10 工厂运行时注册**）· 运行时 **206/206** · 用例 **623 全过** · 残留 **{}**
+- 当前基线：AST 契约一致（**基线 206 / 现存 196 + 10 工厂运行时注册**）· 运行时 **206/206** · 用例 **639 全过** · 残留 **{}**
 
 ## 3. 已完成（都有 commit 与实测证据）
 | commit | 内容 |
@@ -60,7 +60,19 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
 运行时路由表 **206**、启动日志「常驻任务异常 = 0」、**ERROR+Traceback = 0**、
 **全站 16 页逐页实测 0 个坏请求 / 0 个 console error**。
 
-## 3b. 本轮追加（第 4–10 轮，全部已上线并复核）
+★ **第 11 轮的两条方法论留档（都值得继承）**：
+1. **别信「有几处重复」这种自述**。第 4 段说 /login 里有两处成功块，实际有三处
+   （第三处「邮箱+验证码」在手搓 SESSION_TOKENS 与字面量「登录成功」）。第 14 段补齐后，
+   顺势把 services/ 里**所有**「N 处…」断言对着改动前的 git 版本重数了一遍 ——
+   四条里三条写错（notification_send 四处→3、order_refresh 七处→8、
+   delivery_reason 九处→8）、一条不精确（delivery_unit 十一处/两台 → 十处/三类）。
+   ★ **订正数字没用，换成可执行的守卫才有用**：见 `tests/test_c3_claim_counts.py` ——
+   「改动前有 N 处」永远无法自动验证，「今天这几处必须全部走服务」可以。
+2. **真实链路核查的断言也要当场校准**。第 14 段的链路核查抓出我写错的预期：
+   /login 成功响应实为 **7 个键**（多一个 `captcha_required`，来自 LoginResponse 模型
+   自带的默认字段）—— 不是调用点传的 6 个。别照抄调用点的参数个数当响应键集。
+
+## 3b. 本轮追加（第 4–11 轮，全部已上线并复核）
 
 | commit | 内容 |
 |---|---|
@@ -81,6 +93,9 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
 | `6edd673` | 新增 tools/deploy_reconcile.py（部署源全量对账，补住门禁只查最近一次提交的盲区） |
 | `8ce7bb3` | C3 第 12 段：对外发消息 API 的结果文案 -> services/send_message_result.py |
 | `5d1e654` | C3 第 13 段：测试通知的请求构造与失败文案 -> services/notification_send.py（含飞书签名已知答案向量） |
+| `8fd3f17` | 交接更新（第 10 轮）：C3 第 12/13 段落地；Bark quote safe 字符集问题上报 |
+| `7154a6e` | C3 第 14 段：**补齐**登录成功路径的第三处（第 4 段说两处、实际三处）+ 结构守卫 |
+| `dffd3e3` | **C3 前提复核**：订正四条写错的「N 处」断言 + 换成可执行的计数守卫 |
 
 ★ **四次踩坑留档（都当场修掉了）**：
 1. `services/notification_test.py` 被 .gitignore 第 97 行的 `*_test.py` 规则**静默忽略** ——
