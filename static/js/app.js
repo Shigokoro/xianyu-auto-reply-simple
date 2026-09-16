@@ -7498,7 +7498,11 @@ const channelTypeConfigs = {
     },
     serverchan3: {
     title: 'Server酱³',
-    description: '微信推送（Server酱³）：三段式 —— 标题 / tag / 内容',
+    // ★ 这个渠道只需要一个 SendKey。uid 由后端从 SendKey 推导（sctp<uid>T...，
+    //   见 utils/notification_dispatcher.resolve_serverchan3_uid）；
+    //   标题 / 正文 / 摘要都来自**要发出去的那条消息**，不是渠道配置 ——
+    //   所以编辑渠道时不该让人填这些框（填了反而会覆盖掉消息自带的标题）。
+    description: '微信推送（Server酱³）：只需填 SendKey —— uid 自动推导，标题/内容/摘要来自消息本身',
     icon: 'bi-send-fill',
     color: 'primary',
     fields: [
@@ -7508,15 +7512,7 @@ const channelTypeConfigs = {
         type: 'text',
         placeholder: 'sctp 开头的 SendKey',
         required: true,
-        help: '在 sc3.ft07.com 的 SendKey 页面获取；必须以 sctp 开头（旧版 Turbo 的 SCT 不兼容）'
-        },
-        {
-        id: 'uid',
-        label: 'uid（可选）',
-        type: 'text',
-        placeholder: '留空则从 SendKey 推导',
-        required: false,
-        help: '推送地址里的 uid；SendKey 形如 sctp<uid>T... 时可留空'
+        help: '在 sc3.ft07.com 的 SendKey 页面获取；必须以 sctp 开头（旧版 Turbo 的 SCT 不兼容）。uid 会从它自动推导，无需另填'
         },
         {
         id: 'tags',
@@ -7525,22 +7521,6 @@ const channelTypeConfigs = {
         placeholder: '订单|告警',
         required: false,
         help: '标签列表，多个标签用竖线 | 分隔'
-        },
-        {
-        id: 'title',
-        label: '标题（可选）',
-        type: 'text',
-        placeholder: '闲鱼管理系统通知',
-        required: false,
-        help: '推送标题；留空则使用系统默认标题'
-        },
-        {
-        id: 'short',
-        label: '卡片摘要（可选）',
-        type: 'text',
-        placeholder: '简短描述',
-        required: false,
-        help: '消息卡片显示的内容，适合正文为 markdown 时使用'
         }
     ]
     },
