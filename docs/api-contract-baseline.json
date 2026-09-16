@@ -1966,18 +1966,7 @@
   "line": 5939,
   "raises": [],
   "request_model": "",
-  "response_keys": [
-   "account_id",
-   "cookie_count",
-   "error",
-   "is_new_account",
-   "message",
-   "qr_code_url",
-   "screenshot_path",
-   "status",
-   "verification_type",
-   "verification_url"
-  ],
+  "response_keys": [],
   "response_model": ""
  },
  "GET /qr-login-lite/check/{session_id}": {
@@ -3361,17 +3350,14 @@
    "account",
    "account_id",
    "completed_at",
-   "message",
    "qr_code_url",
    "refresh_mode",
    "risk_control_log_id",
    "risk_session_id",
    "screenshot_path",
-   "session_id",
    "show_browser",
    "slider_instance",
    "status",
-   "success",
    "task",
    "timestamp",
    "user_id",
@@ -3389,11 +3375,7 @@
   "line": 6027,
   "raises": [],
   "request_model": "",
-  "response_keys": [
-   "message",
-   "status",
-   "success"
-  ],
+  "response_keys": [],
   "response_model": ""
  },
  "POST /qr-login-lite/generate": {

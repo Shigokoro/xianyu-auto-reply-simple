@@ -122,5 +122,39 @@
   ],
   "provided_by": "services.qr_login_flow.missing_qr_cookies / missing_cookie_id / refresh_ok / refresh_failed / refresh_exception（六个响应信封收口；文案是用户可见契约）",
   "pinned_by_test": "tests/test_services_qr_login_flow.py"
+ },
+ "GET /password-login/check/{session_id}": {
+  "keys": [
+   "account_id",
+   "cookie_count",
+   "error",
+   "is_new_account",
+   "message",
+   "qr_code_url",
+   "screenshot_path",
+   "status",
+   "verification_type",
+   "verification_url"
+  ],
+  "provided_by": "services.password_login_flow.check_not_found / check_forbidden / check_error / status_response（五分支状态映射；failed 分支的日志留在调用方）",
+  "pinned_by_test": "tests/test_services_password_login_flow.py"
+ },
+ "POST /password-login": {
+  "keys": [
+   "message",
+   "session_id",
+   "success"
+  ],
+  "provided_by": "services.password_login_flow.login_not_found / login_no_permission / login_no_credentials / login_manual_refresh_busy / login_missing_fields / login_started / login_exception（七个信封收口；文案是用户可见契约）",
+  "pinned_by_test": "tests/test_services_password_login_flow.py"
+ },
+ "POST /password-login/cancel/{session_id}": {
+  "keys": [
+   "message",
+   "status",
+   "success"
+  ],
+  "provided_by": "services.password_login_flow.cancel_not_found / cancel_forbidden / cancel_already_finished / cancel_ok / cancel_error（五个信封收口）",
+  "pinned_by_test": "tests/test_services_password_login_flow.py"
  }
 }
