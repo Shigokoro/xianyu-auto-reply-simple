@@ -2,8 +2,10 @@
 
 /api/orders/{order_id}/refresh（114 行）主体是与 db / XianyuLive 的编排，但里面有：
 
-  ① **7 处响应信封**，形状统一为 {"success": bool, "updated": bool, "message": str}
-     （成功且状态有变时额外带 new_status）—— 文案是用户可见契约，散在 7 个 return 里；
+  ① **8 处响应信封**，形状统一为 {"success": bool, "updated": bool, "message": str}
+     （成功且状态有变时额外带 new_status）—— 文案是用户可见契约，散在 8 个 return 里。
+     ★ 第 11 轮前提复核修正：原文写「7 处 / 7 个 return」，重新数是 8 ——
+       漏掉的是**第二个成功信封**（走平台接口兜底那条分支，updated 硬编码 True）。
   ② 「页面解析不出状态」的判据：归一化后落在 {"", "unknown"} 才去走平台接口兜底；
   ③ 「状态是否真的变了」的判据：**两侧都要归一化**再比（不能只归一化一边，
      否则 paid/已付款 这类同义写法会被当成变化，前端就会做无意义刷新）；
@@ -29,7 +31,7 @@ FALLBACK_UNKNOWN_STATUSES = frozenset({"", "unknown"})
 
 
 def failure(message: str) -> Dict[str, Any]:
-    """失败信封（7 处里除成功以外的统一形状）。"""
+    """失败信封（8 处里除两个成功信封以外的统一形状）。"""
     return {"success": False, "updated": False, "message": message}
 
 

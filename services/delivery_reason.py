@@ -2,7 +2,8 @@
 
 为什么单独抽：发货日志的 reason 字段是**一对读写契约** ——
 
-    写入方  format_reason()            手动发货路由（9 处调用）
+    写入方  format_reason()            手动发货路由（8 处调用）
+                                       ★ 第 11 轮前提复核修正：原文写 9 处，重新数是 8
     读取方  extract_spec_mode_context() /delivery-logs/recent 展示时把模式信息摘出来
 
 格式是「原因文本 [order_spec_mode=x, rule_spec_mode=y]」。

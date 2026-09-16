@@ -32,7 +32,12 @@ REASON_UNSUPPORTED_TYPE = "不支持的渠道类型"
 
 
 def test_text(template: Any) -> str:
-    """所有渠道共用的正文前缀（原实现是散在四处的 f"【测试通知】\\n\\n{template}"）。"""
+    """所有渠道共用的正文前缀。
+
+    ★ 第 11 轮前提复核修正：原文写「散在四处」，重新数改动前的版本是 **三处**
+      （飞书 / 钉钉 / Telegram 各一次）。Bark 用的是**裸的**「测试通知」做路径段、
+      通用 webhook 的 title 也是裸的 —— 它们不带【】前缀，当时被算进去了。
+    """
     return TEST_NOTICE_PREFIX + str(template)
 
 
