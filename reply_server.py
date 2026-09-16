@@ -41,6 +41,7 @@ from services import order_refresh           # ★ C3 第五刀第 7 段：刷�
 from services import qr_login_flow           # ★ C3 第五刀第 8 段：扫码登录的记录映射与风控日志信封（纯函数）
 from services import password_login_flow     # ★ C3 第五刀第 10 段：账密登录族的信封、会话终态与过期判据（纯函数）
 from services import backup_upload           # ★ C3 第五刀第 11 段：数据库备份上传的三条校验规则（纯函数）
+from services import send_message_result     # ★ C3 第五刀第 12 段：对外发消息 API 的结果文案（纯函数）
 from config import RISK_CONTROL
 from file_log_collector import setup_file_logging, get_file_log_collector
 from ai_reply_engine import ai_reply_engine
@@ -2075,7 +2076,7 @@ async def send_message_api(request: SendMessageRequest):
             logger.warning(f"账号实例不存在或未连接: {cleaned_cookie_id}")
             return SendMessageResponse(
                 success=False,
-                message="账号实例不存在或未连接，请检查账号状态"
+                message=send_message_result.no_instance()
             )
 
         # 检查WebSocket连接状态（使用connection_state作为主要判断依据）
@@ -2084,7 +2085,7 @@ async def send_message_api(request: SendMessageRequest):
             logger.warning(f"账号WebSocket连接状态异常: {cleaned_cookie_id}, 状态: {live_instance.connection_state}")
             return SendMessageResponse(
                 success=False,
-                message=f"账号WebSocket连接状态异常({live_instance.connection_state.value})，请等待重连"
+                message=send_message_result.ws_state_abnormal(live_instance.connection_state.value)
             )
         
         # 额外检查ws对象是否存在
@@ -2092,7 +2093,7 @@ async def send_message_api(request: SendMessageRequest):
             logger.warning(f"账号WebSocket对象不存在: {cleaned_cookie_id}")
             return SendMessageResponse(
                 success=False,
-                message="账号WebSocket连接未就绪，请等待重连"
+                message=send_message_result.ws_not_ready()
             )
 
         # 发送消息时需要回到账号实例所属事件循环，避免跨 loop 直接操作 ws
@@ -2111,7 +2112,7 @@ async def send_message_api(request: SendMessageRequest):
 
         return SendMessageResponse(
             success=True,
-            message="消息发送成功"
+            message=send_message_result.send_ok()
         )
 
     except HTTPException as e:
@@ -2121,7 +2122,7 @@ async def send_message_api(request: SendMessageRequest):
         logger.warning(f"API发送消息被拒绝: {cookie_id_for_log} -> {to_user_id_for_log}, 原因: {mask_sensitive_text(e.detail)}")
         return SendMessageResponse(
             success=False,
-            message=str(e.detail or "发送消息失败，请稍后重试")
+            message=send_message_result.rejected_detail(e.detail)
         )
     except Exception as e:
         # 使用清理后的参数记录日志
@@ -2130,7 +2131,7 @@ async def send_message_api(request: SendMessageRequest):
         logger.error(f"API发送消息异常: {cookie_id_for_log} -> {to_user_id_for_log}, 错误: {mask_sensitive_text(e)}")
         return SendMessageResponse(
             success=False,
-            message="发送消息失败，请稍后重试"
+            message=send_message_result.send_failed()
         )
 
 
