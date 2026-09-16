@@ -21,7 +21,7 @@
   ★ 门禁的「部署源一致」会检查**最近一次提交改过的全部非 docs/非 .ps1 文件**是否已在部署目录里，
   所以**新增的 tests/ 与 tools/ 文件也必须推**，否则下一次门禁必红。
 - 四道门禁：`& '.\tools\l4_gate.ps1'`（`-Container` 默认生产跑运行时路由表/残留；`-SuiteContainer` 默认 `xianyu-l4-test` 跑全量用例）
-- 当前基线：AST 契约一致（**基线 206 / 现存 196 + 15 工厂运行时注册**）· 运行时 **206/206** · 用例 **445 全过** · 残留 **{}**
+- 当前基线：AST 契约一致（**基线 206 / 现存 191 + 15 工厂运行时注册**）· 运行时 **206/206** · 用例 **506 全过** · 残留 **{}**
 
 ## 3. 已完成（都有 commit 与实测证据）
 | commit | 内容 |
@@ -52,6 +52,32 @@
 上线动作已做完并复核：镜像重建 `d912db7f94f6` → 容器重建 → `Up (healthy)`、`/health` 200、
 运行时路由表 **206**、启动日志「常驻任务异常 = 0」、**ERROR+Traceback = 0**、
 **全站 16 页逐页实测 0 个坏请求 / 0 个 console error**。
+
+## 3b. 本轮追加（第 4–7 轮，全部已上线并复核）
+
+| commit | 内容 |
+|---|---|
+| `764be73` | **B-2** 换掉上游原作者品牌图标（盘点：全仓只有 1 个品牌资源、被 4 处引用；新图纯绘制生成，不复制闲鱼商标） |
+| `0e6de8b` | **B-3** 深浅色按钮图标改为反映**当前状态**（原来深色下画太阳）+ 修掉 auto 模式首屏闪浅色 |
+| `609e15b` | **B-4** 自动发货规则关键字列显示商品名（纯前端映射，后端契约零改动） |
+| `cb6c943` | C3 第 2 段：销售额过滤与聚合 -> services/sales_stats.py |
+| `cc57d72` | C3 第 3 段：测试通知的取值与渲染 -> services/notification_preview.py |
+| `b4dc287` | C3 第 4 段：登录成功路径的会话载荷与文案 -> services/auth_session.py |
+| `cc761db` | C3 第 5 段：历史补评价批处理 -> services/rate_batch.py |
+| `8f66019` | C3 第 6 段：对外发消息 API 的前置校验 -> services/send_message_preflight.py |
+| `60b85a0` | C3 第 7 段：刷新订单状态的判定与信封 -> services/order_refresh.py |
+
+★ **两次踩坑留档（都当场修掉了）**：
+1. `services/notification_test.py` 被 .gitignore 第 97 行的 `*_test.py` 规则**静默忽略** ——
+   git add 不报错、commit 里没有它，而 reply_server 照常 import，仓库会带着**缺失的模块**提交上去。
+   改名 notification_preview.py 解决；已对当时新增的全部 25 个文件做过一次 check-ignore 排查。
+   **新增 services/ 模块时务必确认名字不以 _test.py 结尾。**
+2. 全仓 escapeHtml 被定义了**三次**（最后一次没有空值保护，传 undefined 会渲染成字符串 undefined）。
+   新代码已自行做空值归一绕过；**是否合并这三处待用户决定**。
+
+★ **仍未处理（等用户拍板）**：account_paused 不在 SUPPORTED_NOTIFICATION_TEMPLATE_TYPES 里，
+但 DB 有该模板且真实发送路径在用 → 面板列得出、打不开/存不了/测不了；C2 剩余 3 族是否扩工厂；
+面板菜单可见性；品牌图标是否换用备选方案（cand_b_xy / cand_c_l4 / cand_d_reply_check）。
 
 ## 4. 待办
 1. **⑤ 账号「言情诗心」恢复启用 + SC3 真机推送**（需要用户）。
