@@ -1,4 +1,9 @@
-# 🐟 闲鱼管理系统
+# 🐟 闲鱼管理系统（xianyu-auto-reply-simple）
+
+> **正式项目名称：`xianyu-auto-reply-simple`**
+> 本项目是 [GuDong2003/xianyu-auto-reply-fix](https://github.com/GuDong2003/xianyu-auto-reply-fix)
+> 的下游自维护分支（上游又源自 [zhinianboke/xianyu-auto-reply](https://github.com/zhinianboke/xianyu-auto-reply)）。
+> 依据 AGPL-3.0，上游归属与许可声明**原样保留**，仅在下方补充本分支的差异说明。
 
 [![GitHub](https://img.shields.io/badge/GitHub-GuDong2003%2Fxianyu--auto--reply--fix-blue?logo=github)](https://github.com/GuDong2003/xianyu-auto-reply-fix)
 [![Docker Compose](https://img.shields.io/badge/Docker%20Compose-源码构建-blue?logo=docker)](#-快速开始)

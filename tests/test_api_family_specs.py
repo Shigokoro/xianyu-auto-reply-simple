@@ -22,8 +22,9 @@ sys.path.insert(0, ROOT)
 HAS_DEPS = (importlib.util.find_spec("fastapi") is not None
             and importlib.util.find_spec("loguru") is not None)
 
-BASELINE = os.path.join(ROOT, "docs", "api-contract-baseline.json")
-GENERATED = os.path.join(ROOT, "docs", "api-generated-routes.json")
+# ★ 契约快照统一住在 docs/contract/（目录分层）
+BASELINE = os.path.join(ROOT, "docs", "contract", "api-contract-baseline.json")
+GENERATED = os.path.join(ROOT, "docs", "contract", "api-generated-routes.json")
 
 FAMILIES = [
     {

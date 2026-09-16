@@ -27,7 +27,7 @@ import sys
 import zipfile
 
 APP = os.environ.get("APP_ROOT", "/app")
-BASE_JSON = os.path.join(APP, "docs", "api-contract-baseline.json")
+BASE_JSON = os.path.join(APP, "docs", "contract", "api-contract-baseline.json")
 LOG_DIR = os.path.join(APP, "logs")
 EXTRA_LOG_DIR = os.path.join(APP, "_p5")
 STATIC_DIR = os.path.join(APP, "static")

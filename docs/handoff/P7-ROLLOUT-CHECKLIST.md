@@ -118,7 +118,7 @@ M: docker-compose-cn.yml / docker-compose.yml / entrypoint.sh / Dockerfile / Doc
           userscripts/goofish-dark-mode.user.js} / utils/{item_publisher,refresh_util,
           slider_orchestrator,xianyu_slider_stealth}.py
 ?: manual_taobao_login_window.py / utils/item_pagination.py / utils/product_sku.py /
-   启用恢复模式.bat / 退出恢复模式.bat
+   scripts/启用恢复模式.bat / scripts/退出恢复模式.bat
 ```
 
 ⇒ 这些**不在任何 git 提交里**。整树 tar 备份能保住它们；为了让"代码级回滚"也可用，

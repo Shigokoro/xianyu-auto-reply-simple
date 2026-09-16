@@ -22,7 +22,7 @@
 ```bash
 git clone https://github.com/GuDong2003/xianyu-auto-reply-fix.git
 cd xianyu-auto-reply-fix
-chmod +x docker-deploy.sh
+chmod +x scripts/docker-deploy.sh
 ./docker-deploy.sh
 ```
 
@@ -38,7 +38,7 @@ chmod +x docker-deploy.sh
 ```cmd
 git clone https://github.com/GuDong2003/xianyu-auto-reply-fix.git
 cd xianyu-auto-reply-fix
-docker-deploy.bat
+scripts/docker-deploy.bat
 ```
 
 默认访问地址：
@@ -99,7 +99,7 @@ python Start.py
 
 构建方式：
 
-- 提供 `build-multi-arch.sh` 多架构构建脚本
+- 提供 `scripts/build-multi-arch.sh` 多架构构建脚本
 - 支持使用 Docker Buildx 构建 amd64 / arm64 镜像
 - Docker 部署和本地运行可在对应架构环境中使用
 

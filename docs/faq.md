@@ -31,15 +31,15 @@ playwright install chromium
 如果遇到 `bad interpreter` 错误，说明脚本行结束符格式不正确：
 
 ```bash
-sed -i 's/\r$//' docker-deploy.sh
-chmod +x docker-deploy.sh
+sed -i 's/\r$//' scripts/docker-deploy.sh
+chmod +x scripts/docker-deploy.sh
 ./docker-deploy.sh
 ```
 
 或直接使用：
 
 ```bash
-bash docker-deploy.sh
+bash scripts/docker-deploy.sh
 ```
 
 ## Docker 容器启动失败
@@ -57,5 +57,5 @@ docker compose up -d
 Windows 用户建议直接使用批处理脚本：
 
 ```cmd
-docker-deploy.bat
+scripts/docker-deploy.bat
 ```

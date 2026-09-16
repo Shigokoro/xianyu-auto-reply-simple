@@ -19,7 +19,8 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SERVER = os.path.join(ROOT, "reply_server.py")
-BASELINE = os.path.join(ROOT, "docs", "api-contract-baseline.json")
+# ★ 契约快照统一住在 docs/contract/（目录分层后；原先散在 docs/ 顶层）
+BASELINE = os.path.join(ROOT, "docs", "contract", "api-contract-baseline.json")
 
 METHODS = ("get", "post", "put", "patch", "delete")
 
@@ -218,14 +219,14 @@ def diff(cur, base, generated=None, delegated=None):
     return problems
 
 
-RUNTIME_BASELINE = os.path.join(ROOT, "docs", "api-contract-runtime.json")
+RUNTIME_BASELINE = os.path.join(ROOT, "docs", "contract", "api-contract-runtime.json")
 # ★ 由工厂在**运行时**注册的路由清单：源码里没有 @app. 装饰器，AST 看不到它们。
 #   它们的存在性由运行时门禁（runtime-check）负责证明 —— 见 docs/PLAN-C-PROGRESS.md。
-GENERATED_LIST = os.path.join(ROOT, "docs", "api-generated-routes.json")
+GENERATED_LIST = os.path.join(ROOT, "docs", "contract", "api-generated-routes.json")
 # ★ 委派键清单：C3 把某些响应体的构造搬进 services/ 纯函数后，路由源码里不再有
 #   那些键的字面量，静态扫描会误报「响应键丢失」。这份清单显式声明"这些键由谁提供、
 #   由哪个测试钉死"，门禁据此放行 —— 可审计，且放行的范围是逐键的。
-DELEGATED_KEYS = os.path.join(ROOT, "docs", "api-delegated-keys.json")
+DELEGATED_KEYS = os.path.join(ROOT, "docs", "contract", "api-delegated-keys.json")
 _SKIP_PREFIX = ("/docs", "/redoc", "/openapi.json")
 
 

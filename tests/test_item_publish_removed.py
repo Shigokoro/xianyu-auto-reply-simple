@@ -44,12 +44,12 @@ def read(rel):
 class TestRoutesGone(unittest.TestCase):
 
     def test_ast_baseline_has_no_routes(self):
-        base = json.loads(read(os.path.join("docs", "api-contract-baseline.json")))
+        base = json.loads(read(os.path.join("docs", "contract", "api-contract-baseline.json")))
         for k in ROUTES:
             self.assertNotIn(k, base, "AST 基线里商品发布路由又回来了: " + k)
 
     def test_runtime_baseline_has_no_routes(self):
-        base = json.loads(read(os.path.join("docs", "api-contract-runtime.json")))
+        base = json.loads(read(os.path.join("docs", "contract", "api-contract-runtime.json")))
         for k in ROUTES:
             self.assertNotIn(k, base, "运行时基线里商品发布路由又回来了: " + k)
 

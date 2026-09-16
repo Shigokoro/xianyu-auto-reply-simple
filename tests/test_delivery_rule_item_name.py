@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 APP_JS = os.path.join(ROOT, "static", "js", "app.js")
-BASELINE = os.path.join(ROOT, "docs", "api-contract-baseline.json")
+BASELINE = os.path.join(ROOT, "docs", "contract", "api-contract-baseline.json")
 
 
 def read(path):

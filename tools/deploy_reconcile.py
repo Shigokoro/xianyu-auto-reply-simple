@@ -24,7 +24,8 @@ DEFAULT_DEPLOY = r"Z:\_NAS\_config\xianyu-l4"
 
 # 不参与容器运行、且**刻意不同步**的文件（键 = 仓库相对路径，值 = 理由）
 EXEMPT_DIFF = {
-    ".gitignore": "只影响本机 git，容器不读",
+    # ★ 归置后 .gitignore 也一并同步到部署目录了（少一个特例）；它的过期豁免
+    #   是被本工具的「过期豁免」自检抓出来的 —— 那条自检就是干这个用的。
     "docker-compose-cn.yml": "CN 版编排；生产用的是 docker-compose-l4-prod.yml（在同步内）",
 }
 EXEMPT_MISSING = {

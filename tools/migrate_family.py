@@ -26,7 +26,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SERVER = os.path.join(ROOT, "reply_server.py")
-GENERATED = os.path.join(ROOT, "docs", "api-generated-routes.json")
+GENERATED = os.path.join(ROOT, "docs", "contract", "api-generated-routes.json")
 METHODS = ("get", "post", "put", "patch", "delete")
 
 

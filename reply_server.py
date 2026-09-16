@@ -1156,7 +1156,7 @@ class PersonalBlacklistToggleRequest(BaseModel):
 
 
 app = FastAPI(
-    title="Xianyu Management API",
+    title="xianyu-auto-reply-simple",
     version="1.0.0",
     description="闲鱼管理系统API",
     docs_url="/docs",
