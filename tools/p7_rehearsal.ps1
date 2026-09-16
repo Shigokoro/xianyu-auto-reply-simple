@@ -9,7 +9,7 @@
 #   （行还在、表形状不变，但登不上去）。要保真可用 -KeepCookies（自担风控风险）。
 #
 # ★ 隔离设计：
-#   独立目录 /mnt/sda1/_NAS/_config/xianyu-l4-rehearsal
+#   独立目录 /mnt/sda1/_NAS/_config/xianyu-auto-reply-simple-rehearsal
 #   独立 compose 项目名/容器名 xianyu-l4-rehearsal
 #   独立端口 8096(Web) / 8098(VNC)（线上 8090/8092、测试 8095/8097）
 #   业务开关全部 false（AUTO_REPLY / AUTO_DELIVERY / AI_REPLY）
@@ -21,9 +21,9 @@
 [CmdletBinding()]
 param(
     [string]$RshPath   = 'C:\Users\Shigokoro\dsh-work\rsh.ps1',
-    [string]$ProdDir   = '/mnt/sda1/_NAS/_config/xianyu-auto-reply-fix',
-    [string]$L4Dir     = '/mnt/sda1/_NAS/_config/xianyu-l4',
-    [string]$RehDir    = '/mnt/sda1/_NAS/_config/xianyu-l4-rehearsal',
+    [string]$ProdDir   = '/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple-data',
+    [string]$L4Dir     = '/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple',
+    [string]$RehDir    = '/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple-rehearsal',
     [int]$WebPort      = 8090,
     [int]$VncPort      = 8092,
     [switch]$Execute,
@@ -68,7 +68,7 @@ if ($pre -match 'xianyu-l4-rehearsal') { Warn '已存在同名容器' ; if ((-no
 #   ★ 教训：上一版只看 `docker ps` 的映射判据 —— 它看不见非 docker 监听者：
 #     上次演练时 8096 其实被别的东西占着（健康检查居然返回 200），而判据报"空闲"。
 #   现在：① 硬断言生产容器不在跑（它是唯一用 8090/8092 的）；② 如实说明非 docker 监听者检测不到。
-$prodStatus = Invoke-Rsh "docker ps --filter name=xianyu-auto-reply-fix --format '{{.Status}}'" 120
+$prodStatus = Invoke-Rsh "docker ps --filter name=xianyu-auto-reply-simple-data --format '{{.Status}}'" 120
 if ($prodStatus -match 'Up') {
     Warn "生产容器正在运行（$($prodStatus.Trim())）—— host 网络下会与演练抢 $WebPort/$VncPort"
     if (-not $Force) { exit 2 }

@@ -4,12 +4,12 @@
 # 引号、路径、超时都很容易出错（踩坑清单 §7-2 / §7-4）。P7 上线时不该把时间花在拼命令上。
 #
 # 用法（在仓库根目录或任意位置）：
-#     pwsh -File tools\l4_gate.ps1                 # 全量（含 669 用例，约 2 分钟）
-#     pwsh -File tools\l4_gate.ps1 -SkipSuite      # 快速模式（只跑契约 + 残留，约 20 秒）
+#     pwsh -File tools\gate.ps1                 # 全量（含 669 用例，约 2 分钟）
+#     pwsh -File tools\gate.ps1 -SkipSuite      # 快速模式（只跑契约 + 残留，约 20 秒）
 #
 # ★ 用例直接在**生产容器**里跑（不再维护独立测试容器）：库先拷到容器内 /tmp 副本，
 #   再用 DB_PATH 指过去 —— 用例永远不碰生产库，第 4 道残留扫描负责证明这一点。
-#     pwsh -File tools\l4_gate.ps1 -DeployRoot ''  # 跳过部署源一致性检查（Z: 掉盘时）
+#     pwsh -File tools\gate.ps1 -DeployRoot ''  # 跳过部署源一致性检查（Z: 掉盘时）
 #
 # 退出码：0 = 四道门禁全绿；1 = 有门禁不过（脚本会明确打印是哪一道）。
 [CmdletBinding()]
@@ -23,7 +23,7 @@ param(
     #   跑完第 4 道「残留扫描」会验证生产库仍然为空。
     #   留空即等于 $Container；万一将来又要独立容器，传 -SuiteContainer 覆盖即可。
     [string]$SuiteContainer = '',
-    [string]$DeployRoot = 'Z:\_NAS\_config\xianyu-l4',
+    [string]$DeployRoot = 'Z:\_NAS\_config\xianyu-auto-reply-simple',
     [switch]$SkipSuite,
     [int]$TimeoutSec    = 1800
 )

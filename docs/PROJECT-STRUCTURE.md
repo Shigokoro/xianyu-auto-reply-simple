@@ -11,7 +11,7 @@
 |---|---|---|
 | 仓库根 | **只有入口与编排**：`entrypoint.sh`、`Dockerfile*`、`docker-compose*.yml`、`Start.py`、`reply_server.py` 与各顶层业务模块、`README.md`/`LICENSE`/`SECURITY.md` | 脚本、文档、一次性工具 |
 | `services/` | C3 抽出的**纯函数**模块（19 个）。约定：不反向依赖 `reply_server` / `db_manager`，不碰 IO；形状与文案是契约 | 编排、网络、DB 访问 |
-| `tools/` | `l4_gate.ps1`（四道门禁）、`api_contract.py`（契约快照/校验）、`deploy_reconcile.py`（部署源全量对账）、`c3_*_link_check.py`（真实链路核查）、`sc3_push_check.py` | 运行时被 import 的代码 |
+| `tools/` | `gate.ps1`（四道门禁）、`api_contract.py`（契约快照/校验）、`deploy_reconcile.py`（部署源全量对账）、`c3_*_link_check.py`（真实链路核查）、`sc3_push_check.py` | 运行时被 import 的代码 |
 | `tests/` | 回归用例（68 个文件）。**每个缺陷都要有回归测试**，新测试一律 `test_*.py` | 手工脚本 |
 | `scripts/` | 部署与运维脚本：`docker-deploy.{sh,bat}`、`start.sh`/`stop.sh`、`build-multi-arch.sh`、`启用/退出恢复模式.bat` | 被 Dockerfile COPY 的入口脚本 |
 | `docs/` | 见下 | 运行时代码 |
@@ -71,3 +71,22 @@
 - 新的运维脚本 → `scripts/`；新的门禁/核查工具 → `tools/`
 - 新的报告/交接 → `docs/handoff/`；结案归档 → `docs/archive/<专案>/`
 - 临时实验 → `_vis/`（已忽略，随时可删）
+## 六、部署路径（2026-09-16 迁移后）
+
+NAS 上现在是**两个平级目录**，名字自解释：
+
+| 目录 | 内容 |
+|---|---|
+| `/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple/` | **代码**（bind 到容器 `/app`）。含唯一一份 `Dockerfile` + `docker-compose.yml` |
+| `/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple-data/` | **数据**：`data`(库) / `logs` / `browser_data` / `trajectory_history` / `uploads`(→ `/app/static/uploads`) / `backups` / `global_config.yml` |
+
+本地仓库：`G:\AI\dsh_projectWorkArea\xianyu-auto-reply-simple`（纯本地仓库，**无 git remote**）。
+Windows 侧 `Z:\_NAS\_config\xianyu-auto-reply-simple` 映射到上面的代码目录，供 `tools/gate.ps1` 做部署源对账。
+
+**迁移前做了什么**（别省这一步）：
+先用 `tools/path_recon.py` 扫「数据里有没有写死的绝对路径」——
+全库文本列 + 15,852 个文件，**0 命中**，所以 `mv` 目录是安全的。
+若当初扫出命中，就必须么在库里改路径、要么留符号链接兜底。
+
+**旧目录 `xianyu-auto-reply-fix/`**：它当年是「旧版代码 + 数据混在一起」的一整个部署目录，
+不是纯数据目录。本次只把**在用的 7 项数据**迁走，剩下的旧代码/旧日志（含 6 个 `realtime.*.log`、`update_backup/`、旧的 `reply_server.py` 等）已按用户指示清理。

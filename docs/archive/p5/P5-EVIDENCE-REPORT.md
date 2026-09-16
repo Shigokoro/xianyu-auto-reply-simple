@@ -158,7 +158,7 @@ async function toggleChatAccountConnection(cookieId, disconnect = false) {
 | `utils/item_search.py` | 删孤儿 `search_xianyu_items`（-60 行；`/items/search_multiple` 用的是 `search_multiple_pages_xianyu`，未动） |
 | `docs/api-contract-baseline.json` | 216 → **214**（外科手术式删键，见 §6.1） |
 | `docs/api-contract-runtime.json` | 216 → **214**（同上） |
-| `tools/l4_gate.ps1` | 两道门禁的硬编码断言 216 → 214 |
+| `tools/gate.ps1` | 两道门禁的硬编码断言 216 → 214 |
 | `tools/p5_log_evidence.py` | 新增：可复现的取证脚本 |
 | `docs/p5-route-evidence.json` | 新增：216 条逐条证据 |
 | `docs/P5-EVIDENCE-REPORT.md` | 新增：本文件 |

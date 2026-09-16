@@ -302,8 +302,8 @@ Copy-Item tools\deps_candidates.json Z:\_NAS\_config\xianyu-l4\tools\ -Force
 > **推荐一键跑**（把下面四道 + 部署源一致性 + 环境信息串起来，退出码 0 = 全绿，约 2 分钟）：
 >
 > ```powershell
-> & 'G:\AI\dsh_projectWorkArea\xianyu-l4\tools\l4_gate.ps1'            # 全量
-> & 'G:\AI\dsh_projectWorkArea\xianyu-l4\tools\l4_gate.ps1' -SkipSuite  # 快速（约 20 秒，不含 366 用例）
+> & 'G:\AI\dsh_projectWorkArea\xianyu-l4\tools\gate.ps1'            # 全量
+> & 'G:\AI\dsh_projectWorkArea\xianyu-l4\tools\gate.ps1' -SkipSuite  # 快速（约 20 秒，不含 366 用例）
 > ```
 >
 > 脚本会打印：仓库 HEAD、工作树是否干净、容器状态、部署源一致性、四道门禁逐项 PASS/FAIL。

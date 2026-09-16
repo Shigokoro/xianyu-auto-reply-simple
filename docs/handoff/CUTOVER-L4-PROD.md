@@ -84,7 +84,7 @@ docker exec xianyu-auto-reply-l4 python3 /app/tools/l4_cutover_check.py
 
 ## 6. 容器化改进并入（2026-09-16 第二波）
 
-1. **门禁默认容器改生产**：`tools/l4_gate.ps1 -Container` 默认 `xianyu-auto-reply-l4`（运行时路由表 + 残留扫描在生产容器上跑）。
+1. **门禁默认容器改生产**：`tools/gate.ps1 -Container` 默认 `xianyu-auto-reply-l4`（运行时路由表 + 残留扫描在生产容器上跑）。
 2. **套件（用例）容器必须隔离**：生产容器的 `/app/data`、`/app/global_config.yml` 挂的是**活的生产状态**，
    在其中跑用例会读到生产数据/配置（实测：`test_forbidden_markers_absent` 因运行配置里的旧
    `YIFAN_API`/第三方 `api_url` 而失败）。因此用例在 `-SuiteContainer`（默认 `xianyu-l4-test`，

@@ -147,7 +147,7 @@ function lines(p){ const s=fs.readFileSync(p,'latin1'); let n=0;
 | **S2 完善功能与 UI** | ✅ | `8d64c98` | 消息过滤页**真实 CRUD 全链路**（新增/编辑/删除）；商品发布/在线客服为渲染级验证（需真实账号与会话） |
 | **S3 修复 bug** | 🟡 2/3 | `1fb1e3f` `7efb117` | ①手动 vs 自动刷新互斥（补反方向）②F-3 残留窗口收口；**③C-03 另一半待用户定处置**（落点在 kernel/） |
 | **B-1 Server酱³ 通知渠道** | ✅（真机推送待验） | `13a455c` | 渠道前后端 + db_version **1.8** 迁移（幂等守卫）+ 测试链路委派；真机推送需真实 `sctp` SendKey + 外网 |
-| **P7 上线** | ⏸ 等用户确认 | `69213ae` `02026c1` | 清单 + 一键门禁脚本就绪：`docs/P7-ROLLOUT-CHECKLIST.md`｜`tools/l4_gate.ps1`；生产全程未触碰 |
+| **P7 上线** | ⏸ 等用户确认 | `69213ae` `02026c1` | 清单 + 一键门禁脚本就绪：`docs/P7-ROLLOUT-CHECKLIST.md`｜`tools/gate.ps1`；生产全程未触碰 |
 
 ### 行数追踪（口径：`\n` 计数，排除 static/lib）
 

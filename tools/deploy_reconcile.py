@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-r"""部署源全量对账：git 跟踪的**运行时**文件 vs 部署目录（默认 Z:\_NAS\_config\xianyu-l4）。
+r"""部署源全量对账：git 跟踪的**运行时**文件 vs 部署目录（默认 Z:\_NAS\_config\xianyu-auto-reply-simple）。
 
 为什么需要它：四道门禁里的「部署源一致」只检查**最近一次提交**改过的文件，
 所以「很久以前推漏了一个文件」它永远看不见。本工具是全量对账，补齐这个盲区。
@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_DEPLOY = r"Z:\_NAS\_config\xianyu-l4"
+DEFAULT_DEPLOY = r"Z:\_NAS\_config\xianyu-auto-reply-simple"
 
 # 不参与容器运行、且**刻意不同步**的文件（键 = 仓库相对路径，值 = 理由）
 # ★ 归置（2026-09-16）后**已经没有差异项**：docker-compose-cn.yml 等历史编排已删除，

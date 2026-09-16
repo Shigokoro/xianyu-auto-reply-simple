@@ -52,6 +52,6 @@
 
 ## 4. 门禁与证据
 
-见 `docs/CUTOVER-L4-PROD.md` §门禁与 `tools/l4_gate.ps1` 输出：AST 契约 → 运行时路由表 → 容器全量用例
+见 `docs/CUTOVER-L4-PROD.md` §门禁与 `tools/gate.ps1` 输出：AST 契约 → 运行时路由表 → 容器全量用例
 （含本守卫 4 例）→ 残留扫描；另有 `node --check static/js/app.js` 与部署源 md5 逐文件比对
-（`tools/l4_push.ps1`）。
+（`tools/push.ps1`）。

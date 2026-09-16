@@ -4,13 +4,13 @@
 # 属受保护路径，绝不能被覆盖。这里只推"点名的文件"，逐个 push + md5 对比。
 #
 # 用法：
-#   pwsh -File tools\l4_push.ps1                      # 推默认清单
-#   pwsh -File tools\l4_push.ps1 -Files 'XianyuAutoAsync.py','config.py'
-#   pwsh -File tools\l4_push.ps1 -DeployRoot '\\10.0.0.1\...'   # 反斜杠 UNC（可选，仅用于校验）
+#   pwsh -File tools\push.ps1                      # 推默认清单
+#   pwsh -File tools\push.ps1 -Files 'XianyuAutoAsync.py','config.py'
+#   pwsh -File tools\push.ps1 -DeployRoot '\\10.0.0.1\...'   # 反斜杠 UNC（可选，仅用于校验）
 [CmdletBinding()]
 param(
     [string]$RepoRoot  = (Split-Path -Parent $PSScriptRoot),
-    [string]$DeployRoot = '/mnt/sda1/_NAS/_config/xianyu-l4',
+    [string]$DeployRoot = '/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple',
     [string]$RshPath   = 'C:\Users\Shigokoro\dsh-work\rsh.ps1',
     [string]$PutPath   = 'C:\Users\Shigokoro\dsh-work\ssh_put.py',
     [string[]]$Files = @(

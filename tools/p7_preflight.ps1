@@ -12,8 +12,8 @@
 param(
     [string]$RshPath   = 'C:\Users\Shigokoro\dsh-work\rsh.ps1',
     [string]$L4Repo    = 'G:\AI\dsh_projectWorkArea\xianyu-l4',
-    [string]$L4Dir     = '/mnt/sda1/_NAS/_config/xianyu-l4',
-    [string]$ProdDir   = '/mnt/sda1/_NAS/_config/xianyu-auto-reply-fix',
+    [string]$L4Dir     = '/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple',
+    [string]$ProdDir   = '/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple-data',
     [string]$ProdEnvDump = 'C:\Users\Shigokoro\dsh-work\_prod_env.txt',
     [int]$TimeoutSec = 900,
     [switch]$SkipGate
@@ -52,7 +52,7 @@ Row '已知缺失工具（预期：都缺）' $true ($absent -replace "`r?`n", '
 
 # ---------------------------------------------------------------- 2. 生产侧状态
 Head '2. 生产侧状态（只读）'
-$ps = Invoke-Rsh "docker ps -a --filter name=xianyu-auto-reply-fix --format '{{.Status}}'" 120
+$ps = Invoke-Rsh "docker ps -a --filter name=xianyu-auto-reply-simple-data --format '{{.Status}}'" 120
 $running = $ps -match 'Up'
 Row '生产容器状态' $true $ps.Trim() -Warn:$running
 $cnt = Num (Invoke-Rsh "git -C $ProdDir status --porcelain | wc -l" 120)
@@ -64,7 +64,7 @@ Row 'browser_data 存在且规模正常（≈348MB）' ([int]$bd -gt 300) "$bd M
 
 # ---------------------------------------------------------------- 3. compose 与磁盘
 Head '3. compose 渲染与磁盘'
-$cc = Invoke-Rsh "cd $ProdDir && docker compose -f docker-compose-cn.yml -p xianyu-auto-reply-fix config > /dev/null 2>/tmp/_cc.txt; echo CC_EXIT=`$?" 300
+$cc = Invoke-Rsh "cd $ProdDir && docker compose -f docker-compose-cn.yml -p xianyu-auto-reply-simple-data config > /dev/null 2>/tmp/_cc.txt; echo CC_EXIT=`$?" 300
 $ccExit = Num (($cc -split "`n" | Where-Object { $_ -match 'CC_EXIT=' } | Select-Object -Last 1))
 Row 'compose config 可渲染' ($ccExit -eq '0') "exit=$ccExit"
 $df = Num (Invoke-Rsh "df -m /mnt/sda1 | tail -1 | awk '{print `$4}'" 120)
@@ -75,7 +75,7 @@ Row '备份目录（执行 §1 时会创建）' $true $bkdir -Warn:($bkdir -matc
 # ---------------------------------------------------------------- 4. env / 依赖审计
 Head '4. env 与依赖审计（只读）'
 # 4.1 导出生产 env（只读）再分层核对
-Invoke-Rsh "docker inspect xianyu-auto-reply-fix --format '{{range .Config.Env}}{{println .}}{{end}}'" 120 | Out-File -FilePath $ProdEnvDump -Encoding ascii
+Invoke-Rsh "docker inspect xianyu-auto-reply-simple-data --format '{{range .Config.Env}}{{println .}}{{end}}'" 120 | Out-File -FilePath $ProdEnvDump -Encoding ascii
 $envOut = (python tools\p7_env_audit.py --prod-env $ProdEnvDump 2>&1 | Out-String)
 $envRisk = if ($envOut -match '\[RISK\]') { ($envOut -split "`n" | Where-Object { $_ -match '\[RISK\]' }) -join '; ' } else { '' }
 Row 'env 审计：无 A 类风险' (-not $envRisk) $(if ($envRisk) { $envRisk } else { 'A 类=0（B 类 8 个已逐个确认）' })

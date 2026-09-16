@@ -10,20 +10,20 @@ B-2/B-3/B-4 三个 UI 改进完成、C3 已走 16 段、三页逐功能识图已
 | 项 | 值 |
 |---|---|
 | 容器 | `xianyu-auto-reply-simple`（host 网络 8090/8092；`Init=true`；`restart: unless-stopped`；`stop_grace_period: 20s`） |
-| 编排 | `/mnt/sda1/_NAS/_config/xianyu-l4/docker-compose.yml`（**唯一一份**；仓库同名文件为真源） |
-| 构建 | `/mnt/sda1/_NAS/_config/xianyu-l4/Dockerfile`（**唯一一份**；中科大源 + 完整 xvfb/x11vnc/fluxbox + Playwright chrome 软链） |
-| 代码目录 | `/mnt/sda1/_NAS/_config/xianyu-l4`（bind 到容器 `/app`） |
 | 镜像 | `xianyu-auto-reply-simple:latest` |
-| 数据 | 挂**旧生产目录** `xianyu-auto-reply-fix/{data,logs,browser_data,trajectory_history,static/uploads,backups}` + `global_config.yml`(ro)。★ **路径刻意不改名**：那是真实存在的数据，改名只有风险没有收益 |
-| 旧容器 | `xianyu-auto-reply-fix` 已停保留 → **回滚 = `docker stop xianyu-auto-reply-simple && docker start xianyu-auto-reply-fix`** |
+| **代码目录** | `/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple`（bind 到容器 `/app`） |
+| **数据目录** | `/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple-data/` —— 与代码目录**平级同名**，内含 `data` / `logs` / `browser_data` / `trajectory_history` / `uploads` / `backups` / `global_config.yml` |
+| 编排 / 构建 | 各自两份都在**代码目录**里、各只有一份：`docker-compose.yml` / `Dockerfile`（中科大源 + 完整 xvfb/x11vnc/fluxbox + Playwright chrome 软链） |
+| 挂载映射 | `…-data/data → /app/data` · `…-data/logs → /app/logs` · `…-data/browser_data → /app/browser_data` · `…-data/trajectory_history → /app/trajectory_history` · `…-data/uploads → /app/static/uploads` · `…-data/backups → /app/backups` · `…-data/global_config.yml → /app/global_config.yml`(ro) |
 | 用例怎么跑 | **直接在生产的 `xianyu-auto-reply-simple` 容器里跑**（用户 2026-09-16 指示取消独立测试容器）：库先拷到容器内 `/tmp` 副本、用 `DB_PATH` 指过去，用例永远不碰生产库 |
-| 历史名称 | 更早的文档/提交里出现 `xianyu-auto-reply-l4`、`xianyu-l4-test`、`Dockerfile-cn`、`docker-compose-l4-prod.yml` —— 都是**本次归置前**的旧名，已全部废弃 |
+| 迁移依据 | 迁移前实测：**数据里没有任何写死的绝对路径**（全库文本列 + 15,852 个文件扫描，0 命中）——所以搬目录是安全的。见 `tools/path_recon.py` |
+| 历史名称 | 更早的文档/提交里出现 `xianyu-l4`、`xianyu-auto-reply-l4`、`xianyu-l4-test`、`xianyu-auto-reply-fix`、`Dockerfile-cn`、`docker-compose-l4-prod.yml`、`tools/l4_*.ps1` —— 都是**归置前**的旧名，已全部废弃 |
 
 ## 2. 推送与门禁（只有这两条命令需要记）
-- 推送（逐文件 + md5 校验）：`& '.\tools\l4_push.ps1' -Files 'reply_server.py','tools/api_contract.py',...`
+- 推送（逐文件 + md5 校验）：`& '.\tools\push.ps1' -Files 'reply_server.py','tools/api_contract.py',...`
   ★ 门禁的「部署源一致」会检查**最近一次提交改过的全部非 docs/非 .ps1 文件**是否已在部署目录里，
   所以**新增的 tests/ 与 tools/ 文件也必须推**，否则下一次门禁必红。
-- 四道门禁：`& '.\tools\l4_gate.ps1'`（`-Container` 默认生产跑运行时路由表/残留；`-SuiteContainer` 默认 `xianyu-l4-test` 跑全量用例）
+- 四道门禁：`& '.\tools\gate.ps1'`（`-Container` 默认生产跑运行时路由表/残留；`-SuiteContainer` 默认 `xianyu-l4-test` 跑全量用例）
 - **部署源全量对账**：`python tools\deploy_reconcile.py`
   ★ 门禁里的「部署源一致」只查**最近一次提交**改过的文件 —— 「很久以前推漏一个文件」
   它永远看不见。这个工具补上盲区：把 git 跟踪的 236 个运行时文件逐个 md5 比。
@@ -70,7 +70,7 @@ B-2/B-3/B-4 三个 UI 改进完成、C3 已走 16 段、三页逐功能识图已
    **推论**：改动任何「容器用例会读到的文件」（代码 / 测试 / 夹具）都必须**先推送再跑门禁**；
    门禁绿了之后又改了这些文件，就得重跑。
    ★ 直接结论：`docs/contract/` 那四份 JSON 是**测试夹具**，不是普通文档 —— 必须同步到
-   部署目录（`tools/deploy_reconcile.py` 与 `tools/l4_gate.ps1` 的「排除 docs/」已开例外）。
+   部署目录（`tools/deploy_reconcile.py` 与 `tools/gate.ps1` 的「排除 docs/」已开例外）。
 
 ★ **第 13 轮补一条运维留档**：门禁与容器重启**不要并行**跑 —— 门禁第 2 道要在生产容器里
    `docker exec` 读路由表，重启窗口内会拿到空输出，表现成「运行时路由表 FAIL」外加
@@ -162,7 +162,7 @@ B-2/B-3/B-4 三个 UI 改进完成、C3 已走 16 段、三页逐功能识图已
    `POST /api/orders/{order_id}/deliver`(589，纯 IO 余量) · `POST /login`(200)。
    ★ 顺带把「路由条数」也对了一次账：源码里 191 条 `@app.<method>` 路由 + 15 条工厂注册
    = 206，与契约基线**完全对上**；另有 2 个非路由装饰器（`@app.middleware` / `@app.on_event`）
-   容易被粗扫描误算成路由。门禁无盲区：新增路由会改变运行时条数，而 `l4_gate.ps1` 的
+   容易被粗扫描误算成路由。门禁无盲区：新增路由会改变运行时条数，而 `gate.ps1` 的
    通过判据是硬编码的「206 条」，多一条即红。
    ★ 原 13 条 >100 行路由**每一条都已切过至少一段**（deliver/sales/notification/login/
    batch-rate/send-message/refresh/qr-check/qr-refresh/password-login/backup-upload），
