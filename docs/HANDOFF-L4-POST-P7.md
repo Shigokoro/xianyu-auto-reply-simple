@@ -12,7 +12,7 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
 | 容器 | `xianyu-auto-reply-l4`（host 网络 8090/8092；`Init=true`；`restart: unless-stopped`；`stop_grace_period: 20s`） |
 | 编排 | `/mnt/sda1/_NAS/_config/xianyu-l4/docker-compose-l4-prod.yml`（仓库同名文件为真源） |
 | 代码目录 | `/mnt/sda1/_NAS/_config/xianyu-l4`（bind 到容器 `/app`） |
-| 镜像 | `xianyu-auto-reply-l4:latest = 4acc37aa2603`（2026-09-16 11:xx 重建到 C3 第 15 段那笔；**容器已用 `compose up -d --no-build` 重建到该镜像**，之前几代 `b0aa0f202fe8` / `5ffef9baf745` / `3871bb1046d1` / `a1dc6c8e5001` / `cbd015054cdd` 仍在本地可回滚） |
+| 镜像 | `xianyu-auto-reply-l4:latest = 5c51ad2150c8`（2026-09-16 12:xx 重建到 C3 第 16 段那笔；**容器已用 `compose up -d --no-build` 重建到该镜像**，之前几代 `4acc37aa2603` / `b0aa0f202fe8` / `5ffef9baf745` / `3871bb1046d1` / `a1dc6c8e5001` / `cbd015054cdd` 仍在本地可回滚） |
 | 数据 | 挂**旧生产目录** `xianyu-auto-reply-fix/{data,logs,browser_data,trajectory_history,static/uploads,backups}` + `global_config.yml`(ro) |
 | 旧容器 | `xianyu-auto-reply-fix` 已停保留 → **回滚 = `docker stop xianyu-auto-reply-l4 && docker start xianyu-auto-reply-fix`** |
 | 隔离用例容器 | `xianyu-l4-test`（挂 L4 目录自有 data/config，DB 走 `/tmp` 副本）—— 跑用例用它，别用生产容器 |
@@ -28,7 +28,7 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
   豁免清单（`.gitignore` / `docker-compose-cn.yml` + 7 个开发期工具）写在脚本里、逐条带理由；
   ★ 它还会反过来报「豁免清单里但实际已一致」的**过期豁免**（第 9 轮就靠这条抓出：
   3 个中文名文件被 git 的 core.quotepath 八进制转义成假「缺失」，实际一直在部署目录里）。
-- 当前基线：AST 契约一致（**基线 206 / 现存 191 + 15 工厂运行时注册**）· 运行时 **206/206** · 用例 **653 全过** · 残留 **{}**
+- 当前基线：AST 契约一致（**基线 206 / 现存 191 + 15 工厂运行时注册**）· 运行时 **206/206** · 用例 **669 全过** · 残留 **{}**
 
 ## 3. 已完成（都有 commit 与实测证据）
 | commit | 内容 |
@@ -60,6 +60,10 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
 运行时路由表 **206**、启动日志「常驻任务异常 = 0」、**ERROR+Traceback = 0**、
 **全站 16 页逐页实测 0 个坏请求 / 0 个 console error**。
 
+★ **第 13 轮补一条运维留档**：门禁与容器重启**不要并行**跑 —— 门禁第 2 道要在生产容器里
+   `docker exec` 读路由表，重启窗口内会拿到空输出，表现成「运行时路由表 FAIL」外加
+   `$runtimeLine.Trim()` 的空引用报错，很容易被误判成真实回归。串行重跑即恢复。
+
 ★ **第 11 轮的两条方法论留档（都值得继承）**：
 1. **别信「有几处重复」这种自述**。第 4 段说 /login 里有两处成功块，实际有三处
    （第三处「邮箱+验证码」在手搓 SESSION_TOKENS 与字面量「登录成功」）。第 14 段补齐后，
@@ -72,7 +76,7 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
    /login 成功响应实为 **7 个键**（多一个 `captcha_required`，来自 LoginResponse 模型
    自带的默认字段）—— 不是调用点传的 6 个。别照抄调用点的参数个数当响应键集。
 
-## 3b. 本轮追加（第 4–12 轮，全部已上线并复核）
+## 3b. 本轮追加（第 4–13 轮，全部已上线并复核）
 
 | commit | 内容 |
 |---|---|
@@ -97,6 +101,8 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
 | `7154a6e` | C3 第 14 段：**补齐**登录成功路径的第三处（第 4 段说两处、实际三处）+ 结构守卫 |
 | `dffd3e3` | **C3 前提复核**：订正四条写错的「N 处」断言 + 换成可执行的计数守卫 |
 | `c8fefa0` | C3 第 15 段：历史补评价的账号级记账收口（10 处同款动作 → 五个纯函数） |
+| `9396f8f` | 门禁脚本订正：AST 契约那条过期说明（现存 196+10 -> 实测 191+15） |
+| `bc52743` | C3 第 16 段：登录/验证码入口的前置规则 -> services/login_flow.py（IP 取值链 3 处 + 验证码默认值 3 处） |
 
 ★ **四次踩坑留档（都当场修掉了）**：
 1. `services/notification_test.py` 被 .gitignore 第 97 行的 `*_test.py` 规则**静默忽略** ——
