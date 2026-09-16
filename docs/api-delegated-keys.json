@@ -181,5 +181,15 @@
   ],
   "provided_by": "services.backup_upload.upload_ok（恢复成功的信封；三条校验规则见同模块，四条 HTTPException 文案刻意留在路由里给 error_details 门禁钉）",
   "pinned_by_test": "tests/test_services_backup_upload.py"
+ },
+ "POST /login": {
+  "keys": [
+   "is_admin",
+   "timestamp",
+   "user_id",
+   "username"
+  ],
+  "provided_by": "services.auth_session.success_payload（SESSION_TOKENS 条目的四个键；第 4 段接入两处，第 14 段补齐第三处「邮箱+验证码」）",
+  "pinned_by_test": "tests/test_services_auth_session.py"
  }
 }

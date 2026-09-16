@@ -1643,30 +1643,22 @@ async def login(login_request: LoginRequest, request: Request):
         # 登录成功，重置计数
         record_login_success(client_ip, login_request.email)
 
-        # 获取is_admin状态
-        user_is_admin = user.get('is_admin', False)
-
-        # 生成token
-        token = generate_token()
-        SESSION_TOKENS[token] = {
-            'user_id': user['id'],
-            'username': user['username'],
-            'is_admin': user_is_admin,
-            'timestamp': time.time()
-        }
-
-        if user_is_admin:
-            logger.info(f"【{user['username']}#{user['id']}】验证码登录成功（管理员）(IP: {client_ip})")
-        else:
-            logger.info(f"【{user['username']}#{user['id']}】验证码登录成功 (IP: {client_ip})")
+        # ★ C3 第五刀第 14 段：第三处成功块也接到 services/auth_session.py。
+        #   第 4 段只找到「用户名密码」「邮箱密码」两处，这里是漏掉的第三处 ——
+        #   它此前在手搓 SESSION_TOKENS 字典并硬写 message="登录成功"。
+        payload = auth_session.success_payload(
+            user, token=generate_token(), timestamp=time.time()
+        )
+        SESSION_TOKENS[payload.token] = payload.session
+        logger.info(auth_session.success_log_text(user, client_ip, kind="验证码"))
 
         return LoginResponse(
             success=True,
-            token=token,
-            message="登录成功",
-            user_id=user['id'],
-            username=user['username'],
-            is_admin=user_is_admin
+            token=payload.token,
+            message=auth_session.LOGIN_SUCCESS_MESSAGE,
+            user_id=payload.user_id,
+            username=payload.username,
+            is_admin=payload.is_admin,
         )
 
     else:

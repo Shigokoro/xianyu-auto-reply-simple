@@ -3159,12 +3159,7 @@
   "line": 1432,
   "raises": [],
   "request_model": "LoginRequest",
-  "response_keys": [
-   "is_admin",
-   "timestamp",
-   "user_id",
-   "username"
-  ],
+  "response_keys": [],
   "response_model": ""
  },
  "POST /logout": {
