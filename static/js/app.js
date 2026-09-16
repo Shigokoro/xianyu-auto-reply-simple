@@ -9193,6 +9193,47 @@ async function saveCard() {
 // 【自动发货菜单】相关功能
 // ================================
 
+// ★ B-4：商品 ID -> 商品名 映射。
+//   规则的 keyword 可能是「选择商品」自动填进来的**商品 ID**（见 loadItemsForRulePicker），
+//   列表里显示裸 ID 不直观 —— 能对上商品就显示商品名，ID 作为副标题保留（排查时仍要看得到）。
+//   ★ 纯前端展示：不改后端响应结构，方案 C 的契约基线不因此变动；
+//     商品名来自已有的 GET /items（与规则表单的下拉同一份数据源）。
+let itemTitleById = {};
+
+async function ensureItemTitleMap() {
+    try {
+        const response = await fetch(`${apiBase}/items`, {
+            headers: { 'Authorization': `Bearer ${authToken}` }
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        const items = Array.isArray(data.items) ? data.items : (Array.isArray(data) ? data : []);
+        const next = {};
+        items.forEach(item => {
+            const itemId = String(item.item_id || item.itemId || '').trim();
+            if (!itemId) return;
+            const title = String(item.item_title || item.title || '').trim();
+            if (title) next[itemId] = title;
+        });
+        itemTitleById = next;
+    } catch (error) {
+        // 拿不到商品列表不影响规则列表渲染：沿用现有映射即可（宁少勿错，不抛给用户）
+        console.error('加载商品名映射失败:', error);
+    }
+}
+
+// 规则的关键字单元格：能对上商品 -> 商品名（副标题给 ID）；否则原样显示
+function deliveryKeywordCellHtml(keyword) {
+    const raw = keyword == null ? '' : String(keyword);
+    const key = raw.trim();
+    const title = key ? itemTitleById[key] : '';
+    if (title) {
+        return '<div class="fw-bold">' + escapeHtml(title) + '</div>' +
+               '<small class="text-muted">商品ID: ' + escapeHtml(key) + '</small>';
+    }
+    return '<div class="fw-bold">' + escapeHtml(raw) + '</div>';
+}
+
 // 加载发货规则列表
 async function loadDeliveryRules() {
     try {
@@ -9204,6 +9245,8 @@ async function loadDeliveryRules() {
 
     if (response.ok) {
         const rules = await response.json();
+        // ★ B-4：先把商品名映射准备好（失败也不阻塞渲染）
+        await ensureItemTitleMap();
         renderDeliveryRulesList(rules);
         updateDeliveryStats(rules);
 
@@ -9263,7 +9306,7 @@ function renderDeliveryRulesList(rules) {
 
     tr.innerHTML = `
         <td>
-        <div class="fw-bold">${rule.keyword}</div>
+        ${deliveryKeywordCellHtml(rule.keyword)}
         ${rule.description ? `<small class="text-muted">${rule.description}</small>` : ''}
         </td>
         <td>
