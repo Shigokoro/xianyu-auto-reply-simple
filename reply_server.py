@@ -35,6 +35,7 @@ from conn.session import TaskRegistry         # ★ C-13/C-15 接线：常驻后
 from services import sales_stats              # ★ C3 第五刀第 2 段：销售额过滤与聚合（纯函数）
 from services import notification_preview    # ★ C3 第五刀第 3 段：测试通知的取值与模板渲染（纯函数）
 from services import auth_session            # ★ C3 第五刀第 4 段：登录成功路径的会话载荷与文案（纯函数）
+from services import rate_batch               # ★ C3 第五刀第 5 段：历史补评价批处理的判定与文案（纯函数）
 from config import RISK_CONTROL
 from file_log_collector import setup_file_logging, get_file_log_collector
 from ai_reply_engine import ai_reply_engine
@@ -11470,38 +11471,18 @@ async def batch_rate_historical_orders(
     try:
         from utils.rate_service import RateService, fetch_merchant_rate_list
 
-        raw_ids = request.cookie_ids if request.cookie_ids is not None else request.account_ids
-        account_ids = list(dict.fromkeys(
-            str(account_id or '').strip()
-            for account_id in (raw_ids or [])
-            if str(account_id or '').strip()
-        ))
+        # ★ C3 第五刀第 5 段：归一化 / 钳制 / 初始形状移到 services/rate_batch.py（纯函数）
+        account_ids = rate_batch.normalize_account_ids(request.cookie_ids, request.account_ids)
         if not account_ids:
             raise HTTPException(status_code=400, detail='请选择账号')
 
-        page_size = max(1, min(int(request.page_size or 100), 100))
-        batch_id = f"manual_history_rate_{uuid.uuid4()}"
+        page_size = rate_batch.normalize_page_size(request.page_size)
+        batch_id = "%s_%s" % (rate_batch.BATCH_ID_PREFIX, uuid.uuid4())
         details = []
-        stats = {
-            'batch_id': batch_id,
-            'total_accounts': len(account_ids),
-            'success_accounts': 0,
-            'total_pending': 0,
-            'total_rated': 0,
-            'total_failed': 0,
-            'total_skipped': 0,
-        }
+        stats = rate_batch.new_stats(batch_id, len(account_ids))
 
         for raw_cookie_id in account_ids:
-            account_result = {
-                'account_id': raw_cookie_id,
-                'success': False,
-                'rated_count': 0,
-                'failed_count': 0,
-                'skipped_count': 0,
-                'total_pending': 0,
-                'message': '',
-            }
+            account_result = rate_batch.new_account_result(raw_cookie_id)
             try:
                 cookie_id = _ensure_cookie_access(raw_cookie_id, current_user)
                 account_result['account_id'] = cookie_id
@@ -11547,8 +11528,8 @@ async def batch_rate_historical_orders(
                     max_retries=3,
                 )
                 if not list_result.get('success'):
-                    status = 'cookie_expired' if list_result.get('session_expired') else 'failed'
-                    message = f"获取待评价列表失败: {list_result.get('message') or '未知错误'}"
+                    status = rate_batch.list_failure_status(list_result)
+                    message = rate_batch.list_failure_message(list_result)
                     account_result['message'] = message
                     account_result['failed_count'] += 1
                     stats['total_failed'] += 1
@@ -11603,9 +11584,7 @@ async def batch_rate_historical_orders(
                     if rate_service.cookie_string and rate_service.cookie_string != current_cookie:
                         current_cookie = rate_service.cookie_string
 
-                    status = 'already_rated' if rate_result.get('already_rated') else (
-                        'success' if rate_result.get('success') else ('cookie_expired' if rate_result.get('session_expired') else 'failed')
-                    )
+                    status = rate_batch.rate_item_status(rate_result)
                     message = str(rate_result.get('message') or '')
                     db_manager.add_scheduled_rate_log(
                         batch_id=batch_id,
@@ -11632,9 +11611,8 @@ async def batch_rate_historical_orders(
                     await asyncio.sleep(1)
 
                 account_result['success'] = True
-                account_result['message'] = (
-                    f"评价完成: 成功 {account_result['rated_count']} 笔，"
-                    f"失败 {account_result['failed_count']} 笔"
+                account_result['message'] = rate_batch.account_done_message(
+                    account_result['rated_count'], account_result['failed_count']
                 )
                 stats['success_accounts'] += 1
                 details.append(account_result)
@@ -11656,10 +11634,7 @@ async def batch_rate_historical_orders(
                     pass
                 details.append(account_result)
 
-        message = (
-            f"历史补评价完成: {stats['success_accounts']}/{stats['total_accounts']} 个账号处理成功，"
-            f"共评价 {stats['total_rated']} 笔，失败 {stats['total_failed']} 笔"
-        )
+        message = rate_batch.batch_summary_message(stats)
         log_with_user('info', message, current_user)
         return {
             'success': True,

@@ -79,5 +79,22 @@
   ],
   "provided_by": "services.notification_preview.build_test_data（测试取值字面量整体搬走；这些是模板占位符名，不是响应键）",
   "pinned_by_test": "tests/test_services_notification_test.py"
+ },
+ "POST /api/auto-comment/batch-rate": {
+  "keys": [
+   "account_id",
+   "batch_id",
+   "failed_count",
+   "rated_count",
+   "skipped_count",
+   "success_accounts",
+   "total_accounts",
+   "total_failed",
+   "total_pending",
+   "total_rated",
+   "total_skipped"
+  ],
+  "provided_by": "services.rate_batch.new_stats / new_account_result（批次统计与单账号结果的键集与键序）",
+  "pinned_by_test": "tests/test_services_rate_batch.py"
  }
 }
