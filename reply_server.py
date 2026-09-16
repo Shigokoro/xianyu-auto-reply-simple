@@ -34,6 +34,7 @@ from services import delivery_resend          # ★ C3：强制重发前置重�
 from conn.session import TaskRegistry         # ★ C-13/C-15 接线：常驻后台任务按名字管理（幂等/异常不丢）
 from services import sales_stats              # ★ C3 第五刀第 2 段：销售额过滤与聚合（纯函数）
 from services import notification_preview    # ★ C3 第五刀第 3 段：测试通知的取值与模板渲染（纯函数）
+from services import auth_session            # ★ C3 第五刀第 4 段：登录成功路径的会话载荷与文案（纯函数）
 from config import RISK_CONTROL
 from file_log_collector import setup_file_logging, get_file_log_collector
 from ai_reply_engine import ai_reply_engine
@@ -1526,31 +1527,20 @@ async def login(login_request: LoginRequest, request: Request):
                 # 登录成功，重置计数
                 record_login_success(client_ip, login_request.username)
 
-                # 获取is_admin状态
-                user_is_admin = user.get('is_admin', False)
-
-                # 生成token
-                token = generate_token()
-                SESSION_TOKENS[token] = {
-                    'user_id': user['id'],
-                    'username': user['username'],
-                    'is_admin': user_is_admin,
-                    'timestamp': time.time()
-                }
-
-                # 区分管理员和普通用户的日志
-                if user_is_admin:
-                    logger.info(f"【{user['username']}#{user['id']}】登录成功（管理员）(IP: {client_ip})")
-                else:
-                    logger.info(f"【{user['username']}#{user['id']}】登录成功 (IP: {client_ip})")
+                # ★ C3 第五刀第 4 段：会话载荷/日志/响应字段由 services/auth_session.py 提供
+                payload = auth_session.success_payload(
+                    user, token=generate_token(), timestamp=time.time()
+                )
+                SESSION_TOKENS[payload.token] = payload.session
+                logger.info(auth_session.success_log_text(user, client_ip, kind="用户名"))
 
                 return LoginResponse(
                     success=True,
-                    token=token,
-                    message="登录成功",
-                    user_id=user['id'],
-                    username=user['username'],
-                    is_admin=user_is_admin
+                    token=payload.token,
+                    message=auth_session.LOGIN_SUCCESS_MESSAGE,
+                    user_id=payload.user_id,
+                    username=payload.username,
+                    is_admin=payload.is_admin,
                 )
 
         # 登录失败，记录失败次数
@@ -1580,30 +1570,20 @@ async def login(login_request: LoginRequest, request: Request):
             # 登录成功，重置计数
             record_login_success(client_ip, login_request.email)
 
-            # 获取is_admin状态
-            user_is_admin = user.get('is_admin', False)
-
-            # 生成token
-            token = generate_token()
-            SESSION_TOKENS[token] = {
-                'user_id': user['id'],
-                'username': user['username'],
-                'is_admin': user_is_admin,
-                'timestamp': time.time()
-            }
-
-            if user_is_admin:
-                logger.info(f"【{user['username']}#{user['id']}】邮箱登录成功（管理员）(IP: {client_ip})")
-            else:
-                logger.info(f"【{user['username']}#{user['id']}】邮箱登录成功 (IP: {client_ip})")
+            # ★ C3 第五刀第 4 段：与用户名登录共用同一份载荷构造（此前是两处逐字面重复）
+            payload = auth_session.success_payload(
+                user, token=generate_token(), timestamp=time.time()
+            )
+            SESSION_TOKENS[payload.token] = payload.session
+            logger.info(auth_session.success_log_text(user, client_ip, kind="邮箱"))
 
             return LoginResponse(
                 success=True,
-                token=token,
-                message="登录成功",
-                user_id=user['id'],
-                username=user['username'],
-                is_admin=user_is_admin
+                token=payload.token,
+                message=auth_session.LOGIN_SUCCESS_MESSAGE,
+                user_id=payload.user_id,
+                username=payload.username,
+                is_admin=payload.is_admin,
             )
 
         # 登录失败，记录失败次数
