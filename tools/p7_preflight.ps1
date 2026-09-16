@@ -81,7 +81,7 @@ $envRisk = if ($envOut -match '\[RISK\]') { ($envOut -split "`n" | Where-Object 
 Row 'env 审计：无 A 类风险' (-not $envRisk) $(if ($envRisk) { $envRisk } else { 'A 类=0（B 类 8 个已逐个确认）' })
 # 4.2 依赖审计（候选清单已同步到部署源）
 if (Test-Path (Join-Path $L4Repo 'tools\deps_candidates.json')) {
-    $depOut = (Invoke-Rsh "docker exec -w /app xianyu-l4-test python3 tools/p7_deps_check.py --check" 300)
+    $depOut = (Invoke-Rsh "docker exec -w /app xianyu-auto-reply-simple python3 tools/p7_deps_check.py --check" 300)
     $depOk = $depOut -match 'ok=21 fail=3' -and $depOut -match 'win32gui' -and $depOut -match 'patchright'
     Row '依赖审计：仅 3 个已知受守卫项' $depOk $(if ($depOk) { 'ok=21 / fail=3（win32gui·win32con·patchright，均已确认受守卫）' } else { '结果与基线不符，需人工看' })
 } else {
@@ -93,13 +93,13 @@ if (Test-Path (Join-Path $L4Repo 'tools\deps_candidates.json')) {
 #   这里直接跑四条等价检查（自包含，也不受子脚本副作用影响）。
 if (-not $SkipGate) {
     Head '5. L4 门禁（快速模式，等价于 l4_gate -SkipSuite）'
-    $up = Invoke-Rsh "docker ps --filter name=xianyu-l4-test --format '{{.Status}}'" 120
+    $up = Invoke-Rsh "docker ps --filter name=xianyu-auto-reply-simple --format '{{.Status}}'" 120
     Row '容器可用' ($up -match 'Up') $up.Trim()
     $ast = (python tools\api_contract.py check 2>&1 | Out-String)
     Row 'AST 契约' ($ast -match '契约一致') '基线 216 / 现存 206 + 10 工厂'
-    $rt = Invoke-Rsh "docker exec -w /app xianyu-l4-test python3 tools/api_contract.py runtime-check 2>&1 | tail -2" 300
+    $rt = Invoke-Rsh "docker exec -w /app xianyu-auto-reply-simple python3 tools/api_contract.py runtime-check 2>&1 | tail -2" 300
     Row '运行时路由表' ($rt -match '运行时基线 216 条 / 当前 216 条') '216/216'
-    $res = Invoke-Rsh "docker exec -e SQL_LOG_ENABLED=false -w /app xianyu-l4-test python3 tools/check_residue.py 2>/dev/null" 300
+    $res = Invoke-Rsh "docker exec -e SQL_LOG_ENABLED=false -w /app xianyu-auto-reply-simple python3 tools/check_residue.py 2>/dev/null" 300
     Row '残留为空' ($res -match '残留扫描:\s*\{\}\s*\(干净\)') $res.Trim()
 } else {
     Write-Host "`n=== 5. L4 门禁（已跳过 -SkipGate）===" -ForegroundColor Yellow

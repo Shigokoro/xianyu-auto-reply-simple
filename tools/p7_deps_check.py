@@ -14,7 +14,7 @@
     Copy-Item tools\\deps_candidates.json Z:\\_NAS\\_config\\xianyu-l4\\tools\\ -Force
 
     # ③ 容器内真 import（命令里没有任何引号）
-    docker exec -w /app xianyu-l4-test python3 tools/p7_deps_check.py --check
+    docker exec -w /app xianyu-auto-reply-simple python3 tools/p7_deps_check.py --check
 
 判据：FAIL 里的包要逐个判定 —— 受守卫的可选依赖（try/except ImportError + 默认不启用）
 只是"能力缺失"，不是崩溃；无守卫的才是 P7 阻断项。退出码：--check 模式只要有 FAIL 就返回 1。

@@ -9,7 +9,7 @@
 
 想少看 SQL 噪声就带上 `-e SQL_LOG_ENABLED=false`：
 
-    docker exec -e SQL_LOG_ENABLED=false -w /app xianyu-l4-test python3 tools/check_residue.py
+    docker exec -e SQL_LOG_ENABLED=false -w /app xianyu-auto-reply-simple python3 tools/check_residue.py
 
 为什么有这个文件：交接文档 §1 里原本给的是
     docker exec ... python3 -c 'import sys; sys.path.insert(0,"/app/tests"); ...'

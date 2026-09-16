@@ -5,14 +5,14 @@ ARG BASE_IMAGE=python:3.11-slim-bookworm
 FROM ${BASE_IMAGE}
 
 # 设置标签信息
-LABEL maintainer="GuDong2003"
-LABEL version="2.1.0"
-LABEL description="闲鱼管理系统 - GuDong2003 维护版本，支持多用户、多账号与自动化管理"
-LABEL repository="https://github.com/GuDong2003/xianyu-auto-reply-fix"
+# ★ 本项目是下游自维护分支（正式名称 xianyu-auto-reply-simple）。
+#   依据 AGPL-3.0，上游归属与许可声明**原样保留**，另用 OCI 标准标签标明本分支身份。
+LABEL org.opencontainers.image.title="xianyu-auto-reply-simple"
+LABEL org.opencontainers.image.description="闲鱼管理系统（xianyu-auto-reply-simple）—— 自维护分支"
+LABEL org.opencontainers.image.licenses="AGPL-3.0"
+LABEL upstream.repository="https://github.com/GuDong2003/xianyu-auto-reply-fix"
+LABEL upstream.author="GuDong2003"
 LABEL license="仅供学习与研究使用，禁止商业用途"
-LABEL author="GuDong2003"
-LABEL build-date=""
-LABEL vcs-ref=""
 
 # 设置工作目录
 WORKDIR /app
@@ -24,8 +24,9 @@ ENV TZ=Asia/Shanghai
 ENV DOCKER_ENV=true
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
-# Use HTTPS Debian mirrors with retries; HTTP and some domestic mirrors are unreliable here.
-RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources
+# Debian 源：用中科大镜像（本机在国内网络实测可用、构建成功率最高），并保留重试。
+# ★ 不再沿用上游那套「https://deb.debian.org」——那是为另一个网络环境写的。
+RUN sed -i 's|http://deb.debian.org|https://mirrors.ustc.edu.cn|g; s|https://deb.debian.org|https://mirrors.ustc.edu.cn|g' /etc/apt/sources.list.d/debian.sources
 
 # 安装系统依赖（包括Playwright浏览器依赖）
 RUN apt-get -o Acquire::Retries=5 update && \
@@ -69,11 +70,16 @@ RUN apt-get -o Acquire::Retries=5 update && \
         libx11-xcb1 \
         libxfixes3 \
         xdg-utils \
+        # ★ 虚拟显示与 VNC（人工滑块接管）：缺 x11vnc 时 entrypoint 只在启动日志里
+        #   打一句「VNC 服务器启动失败」就继续，运行时唯一症状是「VNC 连不上」——
+        #   本次实测踩过（Xvfb 在跑、端口不在听、日志只有一行 command not found）。
+        #   门禁已加「VNC 可用」检查防回归。x11-xserver-utils 提供 xsetroot（桌面底色）。
         xvfb \
         x11vnc \
         novnc \
         websockify \
         fluxbox \
+        x11-xserver-utils \
         # OpenCV运行时依赖
         libgl1 \
         libglib2.0-0 \

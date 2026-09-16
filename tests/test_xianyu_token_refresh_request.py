@@ -85,6 +85,12 @@ class SliderOrchestratorTest(unittest.TestCase):
             user_id = "remote_user"
             initial_cookies = "unb=remote_user; cookie2=old"
             headless = True
+            # ★ 必须显式声明「非人工接管」。kernel/slider_orchestrator._manual_takeover_active
+            #   在拿不到该属性时会**实时探测 VNC 是否有客户端**，有人连 VNC 就让兜底引擎让路 ——
+            #   于是这个用例的结果取决于"跑测试时有没有人连着 VNC"，是环境耦合的假绿/假红。
+            #   主引擎本来就会提供该属性（见 _manual_takeover_active 的 docstring），
+            #   这里补上即为声明前提，与 VNC 状态解耦。
+            auto_slider_enabled = True
 
             def run(self, *_args, **_kwargs):
                 raise AssertionError("remote success should short-circuit local slider")
@@ -117,6 +123,12 @@ class SliderOrchestratorTest(unittest.TestCase):
             user_id = "fallback_user"
             initial_cookies = "unb=fallback_user; cookie2=old"
             headless = True
+            # ★ 必须显式声明「非人工接管」。kernel/slider_orchestrator._manual_takeover_active
+            #   在拿不到该属性时会**实时探测 VNC 是否有客户端**，有人连 VNC 就让兜底引擎让路 ——
+            #   于是这个用例的结果取决于"跑测试时有没有人连着 VNC"，是环境耦合的假绿/假红。
+            #   主引擎本来就会提供该属性（见 _manual_takeover_active 的 docstring），
+            #   这里补上即为声明前提，与 VNC 状态解耦。
+            auto_slider_enabled = True
 
             def run(self, *_args, **_kwargs):
                 return True, {"unb": "fallback_user"}

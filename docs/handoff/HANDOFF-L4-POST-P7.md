@@ -1,21 +1,23 @@
 # 交接（L4 上线后 · 2026-09-16）—— 下一个会话从这里接手
 
 ## 0. 一句话现状
-生产跑在 **L4 版本**上（容器 `xianyu-auto-reply-l4`，host 8090/8092，数据挂生产目录零迁移），
-四道门禁全绿；P5 已收敛（删 2 条死路由 → 基线 214）、商品发布整块下线（→ 基线 206）、
-C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀已走 9 段（全部已上线并复核），
-三页逐功能识图已完成。**只剩 ⑤（账号启用 + SC3 真机推送），需要用户提供凭据/确认。**
+项目正式名称 **`xianyu-auto-reply-simple`**；生产容器同名（host 8090/8092，数据挂生产目录零迁移），
+四道门禁全绿；P5 已收敛（删 2 条死路由）、商品发布整块下线、C-13/C-15 接线全部落地、
+B-2/B-3/B-4 三个 UI 改进完成、C3 已走 16 段、三页逐功能识图已完成。
+**只剩 ⑤（账号启用 + SC3 真机推送），需要用户提供凭据/确认。**
 
 ## 1. 生产拓扑（别搞错）
 | 项 | 值 |
 |---|---|
-| 容器 | `xianyu-auto-reply-l4`（host 网络 8090/8092；`Init=true`；`restart: unless-stopped`；`stop_grace_period: 20s`） |
-| 编排 | `/mnt/sda1/_NAS/_config/xianyu-l4/docker-compose-l4-prod.yml`（仓库同名文件为真源） |
+| 容器 | `xianyu-auto-reply-simple`（host 网络 8090/8092；`Init=true`；`restart: unless-stopped`；`stop_grace_period: 20s`） |
+| 编排 | `/mnt/sda1/_NAS/_config/xianyu-l4/docker-compose.yml`（**唯一一份**；仓库同名文件为真源） |
+| 构建 | `/mnt/sda1/_NAS/_config/xianyu-l4/Dockerfile`（**唯一一份**；中科大源 + 完整 xvfb/x11vnc/fluxbox + Playwright chrome 软链） |
 | 代码目录 | `/mnt/sda1/_NAS/_config/xianyu-l4`（bind 到容器 `/app`） |
-| 镜像 | `xianyu-auto-reply-l4:latest = 5c51ad2150c8`（2026-09-16 12:xx 重建到 C3 第 16 段那笔；**容器已用 `compose up -d --no-build` 重建到该镜像**，之前几代 `4acc37aa2603` / `b0aa0f202fe8` / `5ffef9baf745` / `3871bb1046d1` / `a1dc6c8e5001` / `cbd015054cdd` 仍在本地可回滚） |
-| 数据 | 挂**旧生产目录** `xianyu-auto-reply-fix/{data,logs,browser_data,trajectory_history,static/uploads,backups}` + `global_config.yml`(ro) |
-| 旧容器 | `xianyu-auto-reply-fix` 已停保留 → **回滚 = `docker stop xianyu-auto-reply-l4 && docker start xianyu-auto-reply-fix`** |
-| 隔离用例容器 | `xianyu-l4-test`（挂 L4 目录自有 data/config，DB 走 `/tmp` 副本）—— 跑用例用它，别用生产容器 |
+| 镜像 | `xianyu-auto-reply-simple:latest` |
+| 数据 | 挂**旧生产目录** `xianyu-auto-reply-fix/{data,logs,browser_data,trajectory_history,static/uploads,backups}` + `global_config.yml`(ro)。★ **路径刻意不改名**：那是真实存在的数据，改名只有风险没有收益 |
+| 旧容器 | `xianyu-auto-reply-fix` 已停保留 → **回滚 = `docker stop xianyu-auto-reply-simple && docker start xianyu-auto-reply-fix`** |
+| 用例怎么跑 | **直接在生产的 `xianyu-auto-reply-simple` 容器里跑**（用户 2026-09-16 指示取消独立测试容器）：库先拷到容器内 `/tmp` 副本、用 `DB_PATH` 指过去，用例永远不碰生产库 |
+| 历史名称 | 更早的文档/提交里出现 `xianyu-auto-reply-l4`、`xianyu-l4-test`、`Dockerfile-cn`、`docker-compose-l4-prod.yml` —— 都是**本次归置前**的旧名，已全部废弃 |
 
 ## 2. 推送与门禁（只有这两条命令需要记）
 - 推送（逐文件 + md5 校验）：`& '.\tools\l4_push.ps1' -Files 'reply_server.py','tools/api_contract.py',...`

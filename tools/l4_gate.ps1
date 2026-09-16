@@ -4,8 +4,11 @@
 # 引号、路径、超时都很容易出错（踩坑清单 §7-2 / §7-4）。P7 上线时不该把时间花在拼命令上。
 #
 # 用法（在仓库根目录或任意位置）：
-#     pwsh -File tools\l4_gate.ps1                 # 全量（含 366 用例，约 2 分钟）
+#     pwsh -File tools\l4_gate.ps1                 # 全量（含 669 用例，约 2 分钟）
 #     pwsh -File tools\l4_gate.ps1 -SkipSuite      # 快速模式（只跑契约 + 残留，约 20 秒）
+#
+# ★ 用例直接在**生产容器**里跑（不再维护独立测试容器）：库先拷到容器内 /tmp 副本，
+#   再用 DB_PATH 指过去 —— 用例永远不碰生产库，第 4 道残留扫描负责证明这一点。
 #     pwsh -File tools\l4_gate.ps1 -DeployRoot ''  # 跳过部署源一致性检查（Z: 掉盘时）
 #
 # 退出码：0 = 四道门禁全绿；1 = 有门禁不过（脚本会明确打印是哪一道）。
@@ -13,8 +16,13 @@
 param(
     [string]$RepoRoot   = (Split-Path -Parent $PSScriptRoot),
     [string]$RshPath    = 'C:\Users\Shigokoro\dsh-work\rsh.ps1',
-    [string]$Container  = 'xianyu-auto-reply-l4',
-    [string]$SuiteContainer = 'xianyu-l4-test',
+    # ★ 2026-09-16 归置：容器/镜像统一为 xianyu-auto-reply-simple（正式名称）
+    [string]$Container  = 'xianyu-auto-reply-simple',
+    # ★ 用例直接在**生产容器**里跑（用户 2026-09-16 指示：不再单独维护测试容器）。
+    #   隔离手段不变：先把生产库拷到 /tmp 副本，再用 DB_PATH 指过去 —— 用例永远不碰生产库，
+    #   跑完第 4 道「残留扫描」会验证生产库仍然为空。
+    #   留空即等于 $Container；万一将来又要独立容器，传 -SuiteContainer 覆盖即可。
+    [string]$SuiteContainer = '',
     [string]$DeployRoot = 'Z:\_NAS\_config\xianyu-l4',
     [switch]$SkipSuite,
     [int]$TimeoutSec    = 1800
@@ -58,6 +66,30 @@ Write-Host ('  工作树   : ' + $(if ($dirty) { "有未提交改动`n$dirty" } 
 $status = (Invoke-Rsh "docker ps --filter name=$Container --format '{{.Status}}'" 120).Trim()
 Write-Host "  容器状态 : $status"
 Add-Result '容器可用' ($status -match 'Up') $status
+
+# ★ 测试容器必须单独查一次。为什么：它曾被「在生产项目上跑 compose up -d」连带销毁
+#   （事件序列 kill -> stop -> die -> destroy），而门禁只查生产容器，于是第 3 道拿到空输出、
+#   报成「未见 Ran 行」+ 一个 $ran 空引用异常 —— 看起来像测试失败，实际是容器没了。
+#   宁可在这里明确红，也不要让人去猜。
+if (-not $SuiteContainer) { $SuiteContainer = $Container }
+if ($SuiteContainer -ne $Container) {
+    $suiteStatus = (Invoke-Rsh "docker ps --filter name=$SuiteContainer --format '{{.Status}}'" 120).Trim()
+    Write-Host "  测试容器 : $suiteStatus"
+    Add-Result '测试容器可用' ($suiteStatus -match 'Up') $(if ($suiteStatus) { $suiteStatus } else { "找不到 $SuiteContainer" })
+} else {
+    Write-Host "  用例容器 : $SuiteContainer（生产容器，库走 /tmp 副本）"
+}
+
+# ★ VNC 回归守卫（2026-09-16 修的真实 bug）：Dockerfile-cn 曾漏装 x11vnc，
+#   entrypoint 只在启动日志里打一句「VNC 服务器启动失败」就继续 —— 运行时唯一症状是
+#   「VNC 连不上」，Xvfb 却照常在跑，排查成本极高。这道检查把它变成一条明确的门禁。
+if ($SuiteContainer -eq $Container) {
+    $vnc = (Invoke-Rsh "docker exec $Container sh -c 'ls /usr/bin/x11vnc >/dev/null 2>&1 && ps aux | grep -c [x]11vnc || echo 0'" 120).Trim()
+    $vncOk = ($vnc -match '^[1-9]')
+    Write-Host "  VNC      : x11vnc 进程数=$vnc"
+    Add-Result 'VNC 可用' $vncOk $(if ($vncOk) { "x11vnc 在跑（端口 8092）" } else {
+        "x11vnc 未运行或未安装 —— 检查 Dockerfile-cn 的 apt 包，以及容器内 /tmp/x11vnc.log" })
+}
 
 # 部署源一致性（只查最近一次提交改过的**运行时会读到的**文件；Z: 掉盘时跳过而不是误判失败）
 #   排除两类不参与容器运行的文件：
@@ -118,7 +150,7 @@ if ($SkipSuite) {
     $suiteCmd = "docker exec $SuiteContainer sh -c 'cp -f /app/data/xianyu_data.db /tmp/l4-test.db'; docker exec -w /app -e DB_PATH=/tmp/l4-test.db $SuiteContainer python3 -m unittest $mods 2>&1 | tail -6"
     $suite = (Invoke-Rsh $suiteCmd $TimeoutSec)
     $ran = ($suite -split "`n" | Where-Object { $_ -match '^Ran \d+ tests' } | Select-Object -Last 1)
-    Write-Host "  $($ran.Trim())"
+    Write-Host "  $(if ($ran) { $ran.Trim() } else { '（没拿到 Ran 行 —— 优先看上一行的「测试容器可用」）' })"
     $ok = ($suite -match '(?m)^OK\s*$') -and ($suite -notmatch 'FAILED')
     Add-Result '容器全量用例' $ok $(if ($ran) { $ran.Trim() } else { '未见 Ran 行' })
 }

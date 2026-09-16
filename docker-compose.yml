@@ -1,48 +1,48 @@
+# xianyu-auto-reply-simple —— 生产部署编排（唯一的一份）
+#
+# 归置说明（为什么只剩这一份 compose）：
+#   原先有 4 份：docker-compose.yml（上游 ghcr 镜像 + xianyu-auto-reply-fix 容器）、
+#   docker-compose-cn.yml（同一个 -fix 容器、改用 Dockerfile-cn 构建）、
+#   docker-compose-test.yml（隔离测试容器，已按用户指示取消）、
+#   docker-compose-l4-prod.yml（真正在跑的生产编排）。
+#   前两份是**已经被取代的历史**，第三份已取消 —— 留着只会让人分不清哪份是真的。
+#   现在：**一份 Dockerfile + 一份 compose**，就是生产。同理不再保留 Dockerfile-cn
+#   （它是退化版：丢了 x11vnc/fluxbox，也丢了把 Playwright 的 chrome 软链成
+#   /usr/bin/chromium 的那一步 —— 而 kernel/slider_fallback.py 正是按那几个路径找浏览器的）。
+#
+# 启动：docker compose -f docker-compose.yml -p xianyu-auto-reply-simple up -d --no-build
+# 停止：docker stop xianyu-auto-reply-simple
+# 回滚：docker stop xianyu-auto-reply-simple && docker start xianyu-auto-reply-fix
+#       （-fix 容器与其镜像仍在本地，是**容器级**回滚资产；本文件不再负责它）
 services:
-  xianyu-app:
+  xianyu-simple:
     build:
       context: .
       dockerfile: Dockerfile
-      args:
-        BASE_IMAGE: python:3.11-slim-bookworm
-        HTTP_PROXY: ${HTTP_PROXY}
-        HTTPS_PROXY: ${HTTPS_PROXY}
-        NO_PROXY: ${NO_PROXY}
-        http_proxy: ${HTTP_PROXY}
-        https_proxy: ${HTTPS_PROXY}
-        no_proxy: ${NO_PROXY}
-    image: ghcr.io/gudong2003/xianyu-auto-reply-fix:latest
-    container_name: xianyu-auto-reply-fix
-    restart: unless-stopped
-    # 内置 init 进程回收僵尸进程（chrome 子进程退出后无人 reap 会变 defunct，长期累积）
+    image: xianyu-auto-reply-simple:latest
+    container_name: xianyu-auto-reply-simple
+    # 容器内 PID 1 用 tini：否则 bash -c 入口不转发 SIGTERM，docker stop 必走超时被 SIGKILL
+    # 实测对照：无 init -> Exited(137) 耗时 10s；有 init -> Exited(143) 耗时 1s
     init: true
-    # 使用root用户避免权限问题
+    # 优雅退出预留时间（应用关闭链含滑块 worker 有界等待，最长 10s）
+    stop_grace_period: 20s
+    restart: unless-stopped
     user: "0:0"
-    # 使用 bash 执行脚本，避免 Windows 行尾格式问题
-    # 即使挂载了 Windows 文件，bash 也能正确处理
     entrypoint: ["/bin/bash", "-c", "dos2unix /app/entrypoint.sh 2>/dev/null || true; bash /app/entrypoint.sh"]
-    ports:
-      - "9000:8090"
-      - "8092:8092"    # VNC 端口（人工滑块接管，与 8090 相邻；宿主机 5900 已被占用）
+    network_mode: "host"
     volumes:
-      # 数据持久化
-      - ./data:/app/data:rw
-      - ./logs:/app/logs:rw
-      - ./global_config.yml:/app/global_config.yml:ro
-      # 可选：如果需要自定义配置
-      # - ./custom_config.yml:/app/global_config.yml:ro
-      # 可选：备份目录
-      - ./backups:/app/backups:rw
-      # 开发模式：挂载源代码（修改代码后只需重启容器）
+      # 代码目录（自身）
       - .:/app:rw
+      # ★ 数据挂载路径**保持不变**：这些是真实存在的数据，迁移它没有收益、只有风险。
+      #   目录名里的 -fix 是历史遗留，不改名（改名 = 动生产数据，须用户明确指示）。
+      - /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/data:/app/data:rw
+      - /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/logs:/app/logs:rw
+      - /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/browser_data:/app/browser_data:rw
+      - /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/trajectory_history:/app/trajectory_history:rw
+      - /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/static/uploads:/app/static/uploads:rw
+      - /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/global_config.yml:/app/global_config.yml:ro
+      - /mnt/sda1/_NAS/_config/xianyu-auto-reply-fix/backups:/app/backups:rw
     environment:
-      # 启用虚拟显示（有头模式）
-      - USE_XVFB=true           # 启用 Xvfb 虚拟显示
-      - ENABLE_HEADFUL=true     # 启用有头模式
-      - ENABLE_VNC=true         # 启用 VNC 服务器（人工滑块接管）
-      - VNC_PORT=8092           # VNC 端口（与 8090 相邻）
-      - DISPLAY=:99             # 虚拟显示编号
-      
       - PYTHONUNBUFFERED=${PYTHONUNBUFFERED:-1}
       - PYTHONDONTWRITEBYTECODE=${PYTHONDONTWRITEBYTECODE:-1}
       - TZ=${TZ:-Asia/Shanghai}
@@ -50,14 +50,12 @@ services:
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
       - DEBUG=${DEBUG:-false}
       - RELOAD=${RELOAD:-false}
-      # SQL日志配置（默认启用，可通过环境变量覆盖）
       - SQL_LOG_ENABLED=${SQL_LOG_ENABLED:-true}
       - SQL_LOG_LEVEL=${SQL_LOG_LEVEL:-INFO}
       - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-admin123}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:-default-secret-key}
       - SESSION_TIMEOUT=${SESSION_TIMEOUT:-3600}
-      # 多用户系统配置
       - MULTIUSER_ENABLED=${MULTIUSER_ENABLED:-true}
       - USER_REGISTRATION_ENABLED=${USER_REGISTRATION_ENABLED:-true}
       - EMAIL_VERIFICATION_ENABLED=${EMAIL_VERIFICATION_ENABLED:-true}
@@ -68,7 +66,6 @@ services:
       - AUTO_DELIVERY_TIMEOUT=${AUTO_DELIVERY_TIMEOUT:-30}
       - API_CARD_TIMEOUT=${API_CARD_TIMEOUT:-10}
       - BATCH_DATA_LOCK_TIMEOUT=${BATCH_DATA_LOCK_TIMEOUT:-5}
-      # AI回复相关配置
       - AI_REPLY_ENABLED=${AI_REPLY_ENABLED:-false}
       - DEFAULT_AI_MODEL=${DEFAULT_AI_MODEL:-qwen-plus}
       - DEFAULT_AI_BASE_URL=${DEFAULT_AI_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
@@ -80,16 +77,12 @@ services:
       - TOKEN_REFRESH_INTERVAL=${TOKEN_REFRESH_INTERVAL:-3600}
       - TOKEN_RETRY_INTERVAL=${TOKEN_RETRY_INTERVAL:-300}
       - MESSAGE_EXPIRE_TIME=${MESSAGE_EXPIRE_TIME:-300000}
-
-    networks:
-      - xianyu-network
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8090/health"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 40s
-    # 资源限制
     deploy:
       resources:
         limits:
@@ -97,32 +90,4 @@ services:
           cpus: '${CPU_LIMIT:-2.0}'
         reservations:
           memory: ${MEMORY_RESERVATION:-512}M
-          cpus: '${CPU_RESERVATION:-0.5}'
-
-  # 可选：添加Nginx反向代理
-  nginx:
-    image: nginx:alpine
-    container_name: xianyu-nginx
-    restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./nginx/ssl:/etc/nginx/ssl:ro
-    depends_on:
-      - xianyu-app
-    networks:
-      - xianyu-network
-    profiles:
-      - with-nginx
-
-networks:
-  xianyu-network:
-    driver: bridge
-
-volumes:
-  xianyu-data:
-    driver: local
-  xianyu-logs:
-    driver: local
+          cpus: ${CPU_RESERVATION:-0.5}

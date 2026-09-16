@@ -15,7 +15,7 @@ echo
 # 设置镜像标签（可通过环境变量覆盖）
 IMAGE_NAME="${IMAGE_NAME:-xianyu-auto-reply-fix}"
 IMAGE_TAG="${IMAGE_TAG:-latest}"
-DOCKERFILE="${DOCKERFILE:-Dockerfile-cn}"
+DOCKERFILE="${DOCKERFILE:-Dockerfile}"
 
 # ==================== 自动化配置 ====================
 PUSH_IMAGE="${PUSH_IMAGE:-n}"

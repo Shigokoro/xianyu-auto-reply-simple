@@ -23,11 +23,10 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_DEPLOY = r"Z:\_NAS\_config\xianyu-l4"
 
 # 不参与容器运行、且**刻意不同步**的文件（键 = 仓库相对路径，值 = 理由）
-EXEMPT_DIFF = {
-    # ★ 归置后 .gitignore 也一并同步到部署目录了（少一个特例）；它的过期豁免
-    #   是被本工具的「过期豁免」自检抓出来的 —— 那条自检就是干这个用的。
-    "docker-compose-cn.yml": "CN 版编排；生产用的是 docker-compose-l4-prod.yml（在同步内）",
-}
+# ★ 归置（2026-09-16）后**已经没有差异项**：docker-compose-cn.yml 等历史编排已删除，
+#   .gitignore 也已同步。留一个空字典 + 自检，比留一堆"历史原因"的豁免更可信 ——
+#   真出现豁免时，它会和「过期豁免」自检一起逼着你写清楚理由。
+EXEMPT_DIFF = {}
 EXEMPT_MISSING = {
     "tools/dead_code_scan.py": "开发期一次性扫描工具，容器不执行",
     "tools/family_scan.py": "同上",

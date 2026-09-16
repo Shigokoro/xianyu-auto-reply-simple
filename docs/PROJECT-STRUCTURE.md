@@ -16,6 +16,7 @@
 | `scripts/` | 部署与运维脚本：`docker-deploy.{sh,bat}`、`start.sh`/`stop.sh`、`build-multi-arch.sh`、`启用/退出恢复模式.bat` | 被 Dockerfile COPY 的入口脚本 |
 | `docs/` | 见下 | 运行时代码 |
 | `_vis/` | **本地暂存区，已 gitignore**：视觉核查截图 + 用完即弃的脚本。结论写进 `docs/`，不依赖这里 | 任何需要长期保存的东西 |
+| （构建） | 根目录的 `Dockerfile` + `docker-compose.yml` —— **各只有一份**，见第四节 | 第二份 Dockerfile / 第二份生产 compose |
 
 `docs/` 内部：
 
@@ -30,7 +31,7 @@
 
 - **正式名称** `xianyu-auto-reply-simple` 出现在：`README.md` 标题、FastAPI `title`（`/docs` 页）、
   `Dockerfile` 的 `org.opencontainers.image.title` 标签、`index.html`/`login.html` 的 `<title>`。
-- **容器/镜像/compose 项目名仍是 `xianyu-auto-reply-l4`**（见第四节：改名会动生产拓扑，未做）。
+- **容器 / 镜像 / compose 项目名已统一为 `xianyu-auto-reply-simple`**（2026-09-16 归置时改名）。
 - 中文名「闲鱼管理系统」是**面向用户的产品展示名**，保留在页面标题与文档正文里。
 
 ## 三、刻意**不**移动的文件（有硬耦合，别顺手整理）
@@ -42,18 +43,26 @@
 | `debug-xvfb.sh` | `Dockerfile:130-135` 直接 COPY |
 | `captcha_control.html` | `api_captcha_remote.py` 用**相对路径** `"captcha_control.html"` 读它 —— 依赖进程 CWD，移动即坏 |
 | `announcement.json` | `reply_server.py` 用相对路径读（可用 `DASHBOARD_ANNOUNCEMENT_FILE` 覆盖） |
-| `Dockerfile` / `Dockerfile-cn` / `docker-compose*.yml` | build context 与 `dockerfile:` 相对路径耦合；且改动会动生产部署流程 |
+| `Dockerfile` / `docker-compose.yml` | build context 与 `dockerfile:` 相对路径耦合；且改动会动生产部署流程。**但现在只剩这一对**（见第六节） |
 
-## 四、待办：把容器/镜像/compose 项目名也改成新名称
+## 四、构建与部署配置（2026-09-16 归置后：只有一份）
 
-目前：镜像 `xianyu-auto-reply-l4:latest`、容器 `xianyu-auto-reply-l4`、
-compose 项目 `xianyu-auto-reply-l4`、编排文件 `docker-compose-l4-prod.yml`。
+| 文件 | 作用 |
+|---|---|
+| `Dockerfile` | **唯一**构建入口。基底取自上游那份完整版（含 `xvfb` / `x11vnc` / `fluxbox` / `novnc`，以及把 Playwright 的 chrome 软链成 `/usr/bin/chromium`、`chromium-browser`、`google-chrome` —— `kernel/slider_fallback.py` 正是按这几个路径找浏览器）。源换成**中科大镜像 + 5 次重试**（本机实测可用）。 |
+| `docker-compose.yml` | **唯一**生产编排：项目/容器/镜像 = `xianyu-auto-reply-simple`，host 网络 8090/8092，数据挂载**保持不变**。 |
 
-改名会同时影响：compose 项目名、容器名、镜像 tag、**回滚路径**
-（`docker stop xianyu-auto-reply-l4 && docker start xianyu-auto-reply-fix`）、
-门禁脚本 `tools/l4_gate.ps1` 里的 `-Container` 默认值、以及所有文档。
-**属生产拓扑变更，需用户确认后再做**；建议连同编排文件名一起改为
-`docker-compose-simple-prod.yml` + 项目 `xianyu-auto-reply-simple`。
+**已删除的三份历史编排 + 一个退化 Dockerfile**（它们只会让人分不清哪份是真的）：
+`docker-compose.yml`（旧，上游 ghcr 镜像 + `xianyu-auto-reply-fix` 容器）、
+`docker-compose-cn.yml`（旧，同一个 -fix 容器）、
+`docker-compose-test.yml`（隔离测试容器，用户指示取消）、
+`docker-compose-l4-prod.yml`（改名前的生产编排）、
+`Dockerfile-cn`（**退化版**：丢了 x11vnc/fluxbox，也丢了 chrome 软链 —— VNC 连不上的根因就是它）。
+
+★ 教训：**别把「另一个环境写的配置」当成基线照抄**。这四份 compose 里有两份指向早已不用的
+`xianyu-auto-reply-fix` 容器，一份指向上游 ghcr 镜像；而真正在跑的 `Dockerfile-cn`
+比同时存在的 `Dockerfile` 少了四样东西，其中 `x11vnc` 缺失表现为「VNC 连不上」这种
+与构建毫无关系的症状。判断依据应该是**实际在跑什么**，不是仓库里有几个文件。
 
 ## 五、新增文件放哪里
 
