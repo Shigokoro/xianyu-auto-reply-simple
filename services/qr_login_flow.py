@@ -22,8 +22,15 @@
 
 ★ services 层不反向依赖 reply_server / db：event_meta 由调用方用
   _build_risk_event_meta(...) 构建后注入，时钟由调用方传入（单测可注入固定值）。
+
+第 9 段追加：process_qr_login_cookies 里还有同族的 1 处 add + 5 处 update，
+公共件（duration_ms / 三键 kwargs / 场景常量）上移到 services/risk_log.py，
+本模块转发旧名保持第 8 段的调用点与用例不受影响；qr_login_event_meta 提供那六处的
+两种 event_meta 形状（等价于 _build_risk_event_meta：只放非 None 键）。
 """
 from typing import Any, Dict, Optional
+
+from services import risk_log as _risk_log
 
 # ---- GET /qr-login/check/{session_id} 的三条用户可见文案 ----
 MSG_QR_SUCCESS = "扫码登录已完成"
@@ -81,7 +88,17 @@ MSG_REFRESH_OK = "真实cookie获取并保存成功"
 MSG_REFRESH_FAILED = "获取真实cookie失败"
 MSG_REFRESH_EXCEPTION_TPL = "刷新cookie失败: %s"
 
-TRIGGER_SCENE_MANUAL_QR_REFRESH = "manual_qr_refresh"
+# ★ 第 9 段起场景常量统一住在 services/risk_log.py，这里转发保持既有调用点可用
+TRIGGER_SCENE_MANUAL_QR_REFRESH = _risk_log.TRIGGER_SCENE_MANUAL_QR_REFRESH
+TRIGGER_SCENE_QR_LOGIN = _risk_log.TRIGGER_SCENE_QR_LOGIN
+
+# process_qr_login_cookies 的六处写入（一处 add + 五处 update）
+RESULT_CODE_QR_COOKIE_REFRESH_STARTED = "qr_cookie_refresh_started"
+RESULT_CODE_QR_COOKIE_REFRESH_SUCCESS = "qr_cookie_refresh_success"
+RESULT_CODE_QR_COOKIE_TASK_NOT_STARTED = "qr_cookie_task_not_started"
+RESULT_CODE_QR_COOKIE_MISSING_AFTER_REFRESH = "qr_cookie_missing_after_refresh"
+RESULT_CODE_QR_COOKIE_REFRESH_FAILED = "qr_cookie_refresh_failed"
+RESULT_CODE_QR_COOKIE_REFRESH_EXCEPTION = "qr_cookie_refresh_exception"
 RESULT_CODE_REFRESH_STARTED = "manual_qr_refresh_started"
 RESULT_CODE_REFRESH_SUCCESS = "manual_qr_refresh_success"
 RESULT_CODE_REFRESH_FAILED = "manual_qr_refresh_failed"
@@ -117,15 +134,30 @@ def truncate_error_message(exc: Any) -> str:
 
 
 def risk_log_common_kwargs(session_id: str,
-                           event_meta: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    """三处 update_risk_control_log 的公共 kwargs（原代码三处各抄一遍）。"""
-    return {
-        "session_id": session_id,
-        "trigger_scene": TRIGGER_SCENE_MANUAL_QR_REFRESH,
-        "event_meta": event_meta,
-    }
+                           event_meta: Optional[Dict[str, Any]],
+                           trigger_scene: str = TRIGGER_SCENE_MANUAL_QR_REFRESH) -> Dict[str, Any]:
+    """风控日志公共 kwargs（第 8 段收口三处 update；第 9 段起转发到 services/risk_log.py）。"""
+    return _risk_log.common_kwargs(session_id, trigger_scene, event_meta)
 
 
-def risk_log_duration_ms(started_at: float, now: float) -> int:
-    """耗时毫秒：max(0, ...) 是原实现就有的时钟回拨保护，别删。"""
-    return max(0, int((now - started_at) * 1000))
+# 第 8 段落的公开名，第 9 段迁到 services/risk_log.py 后在此转发（调用点与用例不受影响）
+risk_log_duration_ms = _risk_log.duration_ms
+
+
+def qr_login_event_meta(account_id: Any,
+                        is_new_account: Any,
+                        task_restarted: Any = None,
+                        token_prewarmed: Any = None) -> Dict[str, Any]:
+    """process_qr_login_cookies 六处 event_meta 的两种形状。
+
+    与 _build_risk_event_meta **严格等价**：最后统一丢掉值为 None 的键。
+    ★ 两个固定键也要过这道过滤 —— 双跑对拍发现 is_new_account=None 时原实现会把该键删掉，
+      只对可选键过滤的话这里就会多出一个 is_new_account: None（虽然线上恒为 bool，
+      但等价性不该建立在「调用方不会传 None」这种假设上）。
+    """
+    meta: Dict[str, Any] = {"account_id": account_id, "is_new_account": is_new_account}
+    if task_restarted is not None:
+        meta["task_restarted"] = task_restarted
+    if token_prewarmed is not None:
+        meta["token_prewarmed"] = token_prewarmed
+    return {key: value for key, value in meta.items() if value is not None}

@@ -6554,15 +6554,13 @@ async def process_qr_login_cookies(cookies: str, unb: str, current_user: Dict[st
             risk_log_id = db_manager.add_risk_control_log(
                 cookie_id=account_id,
                 event_type='cookie_refresh',
-                session_id=risk_session_id,
-                trigger_scene='qr_login',
-                result_code='qr_cookie_refresh_started',
+                result_code=qr_login_flow.RESULT_CODE_QR_COOKIE_REFRESH_STARTED,
                 event_description='扫码登录获取真实Cookie',
                 processing_status='processing',
-                event_meta=_build_risk_event_meta({
-                    'account_id': account_id,
-                    'is_new_account': is_new_account,
-                })
+                **qr_login_flow.risk_log_common_kwargs(
+                    risk_session_id,
+                    qr_login_flow.qr_login_event_meta(account_id, is_new_account),
+                    trigger_scene=qr_login_flow.TRIGGER_SCENE_QR_LOGIN)
             )
         except Exception as log_e:
             logger.error(f"记录风控日志失败: {log_e}")
@@ -6654,16 +6652,12 @@ async def process_qr_login_cookies(cookies: str, unb: str, current_user: Dict[st
                                     log_id=risk_log_id,
                                     processing_status='success',
                                     processing_result=processing_result,
-                                    session_id=risk_session_id,
-                                    trigger_scene='qr_login',
-                                    result_code='qr_cookie_refresh_success',
-                                    duration_ms=max(0, int((time.time() - risk_log_started_at) * 1000)),
-                                    event_meta=_build_risk_event_meta({
-                                        'account_id': account_id,
-                                        'is_new_account': is_new_account,
-                                        'task_restarted': task_restarted,
-                                        'token_prewarmed': False,
-                                    })
+                                    result_code=qr_login_flow.RESULT_CODE_QR_COOKIE_REFRESH_SUCCESS,
+                                    duration_ms=qr_login_flow.risk_log_duration_ms(risk_log_started_at, time.time()),
+                                    **qr_login_flow.risk_log_common_kwargs(
+                                        risk_session_id,
+                                        qr_login_flow.qr_login_event_meta(account_id, is_new_account, task_restarted=task_restarted, token_prewarmed=False),
+                                        trigger_scene=qr_login_flow.TRIGGER_SCENE_QR_LOGIN)
                                 )
                             else:
                                 db_manager.update_risk_control_log(
@@ -6671,16 +6665,12 @@ async def process_qr_login_cookies(cookies: str, unb: str, current_user: Dict[st
                                     processing_status='failed',
                                     error_message=(warning_message or '账号任务未启动')[:200],
                                     processing_result='扫码登录真实Cookie获取成功，但未切换到新任务',
-                                    session_id=risk_session_id,
-                                    trigger_scene='qr_login',
-                                    result_code='qr_cookie_task_not_started',
-                                    duration_ms=max(0, int((time.time() - risk_log_started_at) * 1000)),
-                                    event_meta=_build_risk_event_meta({
-                                        'account_id': account_id,
-                                        'is_new_account': is_new_account,
-                                        'task_restarted': task_restarted,
-                                        'token_prewarmed': False,
-                                    })
+                                    result_code=qr_login_flow.RESULT_CODE_QR_COOKIE_TASK_NOT_STARTED,
+                                    duration_ms=qr_login_flow.risk_log_duration_ms(risk_log_started_at, time.time()),
+                                    **qr_login_flow.risk_log_common_kwargs(
+                                        risk_session_id,
+                                        qr_login_flow.qr_login_event_meta(account_id, is_new_account, task_restarted=task_restarted, token_prewarmed=False),
+                                        trigger_scene=qr_login_flow.TRIGGER_SCENE_QR_LOGIN)
                                 )
                         except Exception:
                             pass
@@ -6702,11 +6692,12 @@ async def process_qr_login_cookies(cookies: str, unb: str, current_user: Dict[st
                                 log_id=risk_log_id,
                                 processing_status='failed',
                                 error_message='无法从数据库获取真实cookie',
-                                session_id=risk_session_id,
-                                trigger_scene='qr_login',
-                                result_code='qr_cookie_missing_after_refresh',
-                                duration_ms=max(0, int((time.time() - risk_log_started_at) * 1000)),
-                                event_meta=_build_risk_event_meta({'account_id': account_id, 'is_new_account': is_new_account})
+                                result_code=qr_login_flow.RESULT_CODE_QR_COOKIE_MISSING_AFTER_REFRESH,
+                                duration_ms=qr_login_flow.risk_log_duration_ms(risk_log_started_at, time.time()),
+                                **qr_login_flow.risk_log_common_kwargs(
+                                    risk_session_id,
+                                    qr_login_flow.qr_login_event_meta(account_id, is_new_account),
+                                    trigger_scene=qr_login_flow.TRIGGER_SCENE_QR_LOGIN)
                             )
                         except Exception:
                             pass
@@ -6720,11 +6711,12 @@ async def process_qr_login_cookies(cookies: str, unb: str, current_user: Dict[st
                             log_id=risk_log_id,
                             processing_status='failed',
                             error_message='真实cookie获取失败',
-                            session_id=risk_session_id,
-                            trigger_scene='qr_login',
-                            result_code='qr_cookie_refresh_failed',
-                            duration_ms=max(0, int((time.time() - risk_log_started_at) * 1000)),
-                            event_meta=_build_risk_event_meta({'account_id': account_id, 'is_new_account': is_new_account})
+                            result_code=qr_login_flow.RESULT_CODE_QR_COOKIE_REFRESH_FAILED,
+                            duration_ms=qr_login_flow.risk_log_duration_ms(risk_log_started_at, time.time()),
+                            **qr_login_flow.risk_log_common_kwargs(
+                                risk_session_id,
+                                qr_login_flow.qr_login_event_meta(account_id, is_new_account),
+                                trigger_scene=qr_login_flow.TRIGGER_SCENE_QR_LOGIN)
                         )
                     except Exception:
                         pass
@@ -6739,11 +6731,12 @@ async def process_qr_login_cookies(cookies: str, unb: str, current_user: Dict[st
                         log_id=risk_log_id,
                         processing_status='failed',
                         error_message=str(refresh_e)[:200],
-                        session_id=risk_session_id,
-                        trigger_scene='qr_login',
-                        result_code='qr_cookie_refresh_exception',
-                        duration_ms=max(0, int((time.time() - risk_log_started_at) * 1000)),
-                        event_meta=_build_risk_event_meta({'account_id': account_id, 'is_new_account': is_new_account})
+                        result_code=qr_login_flow.RESULT_CODE_QR_COOKIE_REFRESH_EXCEPTION,
+                        duration_ms=qr_login_flow.risk_log_duration_ms(risk_log_started_at, time.time()),
+                        **qr_login_flow.risk_log_common_kwargs(
+                            risk_session_id,
+                            qr_login_flow.qr_login_event_meta(account_id, is_new_account),
+                            trigger_scene=qr_login_flow.TRIGGER_SCENE_QR_LOGIN)
                     )
                 except Exception:
                     pass
