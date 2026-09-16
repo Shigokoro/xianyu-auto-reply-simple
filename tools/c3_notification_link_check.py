@@ -63,10 +63,16 @@ def main():
 
     st, body = call("POST", "/notification-templates/test", token=tok,
                     body={"template_type": "nope", "template": "x"})
-    flag = "OK " if st == 400 else "!! "
+    try:
+        detail = (json.loads(body) or {}).get("detail")
+    except Exception:
+        detail = None
+    # ★ 第 13 段补强：这句 detail 是**内联字面量**（受 error_details 门禁约束，不许搬进
+    #   services），所以这里逐字面比 —— 它是这条路由唯一被门禁钉住的文案。
+    flag = "OK " if (st == 400 and detail == "无效的模板类型") else "!! "
     print("%sPOST /notification-templates/test (无效类型) -> %s %s" % (flag, st, body[:70]))
-    if st != 400:
-        fails.append("无效类型未返回 400")
+    if st != 400 or detail != "无效的模板类型":
+        fails.append("无效类型的 detail 不符: %s / %r" % (st, detail))
 
     st, body = call("POST", "/notification-templates/test", token=tok,
                     body={"template_type": "account_paused", "template": "x"})

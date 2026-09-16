@@ -42,6 +42,7 @@ from services import qr_login_flow           # ★ C3 第五刀第 8 段：扫�
 from services import password_login_flow     # ★ C3 第五刀第 10 段：账密登录族的信封、会话终态与过期判据（纯函数）
 from services import backup_upload           # ★ C3 第五刀第 11 段：数据库备份上传的三条校验规则（纯函数）
 from services import send_message_result     # ★ C3 第五刀第 12 段：对外发消息 API 的结果文案（纯函数）
+from services import notification_send       # ★ C3 第五刀第 13 段：测试通知的请求构造与失败文案（纯函数）
 from config import RISK_CONTROL
 from file_log_collector import setup_file_logging, get_file_log_collector
 from ai_reply_engine import ai_reply_engine
@@ -7193,7 +7194,7 @@ async def test_notification_template(data: TestNotificationIn, current_user: Dic
 
         try:
             import json
-            config_data = json.loads(config_str) if isinstance(config_str, str) else config_str
+            config_data = notification_send.parse_channel_config(config_str)
             logger.info(f"解析后的配置: {config_data}")
 
             # 根据渠道类型发送通知
@@ -7202,35 +7203,17 @@ async def test_notification_template(data: TestNotificationIn, current_user: Dic
                 secret = config_data.get('secret', '')
                 logger.info(f"飞书渠道配置: webhook_url={webhook_url}, has_secret={bool(secret)}")
                 if webhook_url:
-                    import hmac
-                    import hashlib
-                    import base64
-
-                    # 生成签名（按照实际发送逻辑）
+                    # ★ C3 第 13 段：签名算法与请求体搬到 services/notification_send.py
+                    #   （签名是协议细节，那边带已知答案向量测试）
                     timestamp = str(int(time_module.time()))
                     sign = ""
 
                     if secret:
-                        string_to_sign = f'{timestamp}\n{secret}'
-                        hmac_code = hmac.new(
-                            string_to_sign.encode('utf-8'),
-                            ''.encode('utf-8'),
-                            digestmod=hashlib.sha256
-                        ).digest()
-                        sign = base64.b64encode(hmac_code).decode('utf-8')
+                        sign = notification_send.feishu_sign(timestamp, secret)
                         logger.info(f"飞书签名: timestamp={timestamp}")
 
                     # 构建请求数据
-                    payload = {
-                        "msg_type": "text",
-                        "content": {
-                            "text": f"【测试通知】\n\n{template}"
-                        },
-                        "timestamp": timestamp
-                    }
-
-                    if sign:
-                        payload["sign"] = sign
+                    payload = notification_send.feishu_payload(template, timestamp, sign)
 
                     logger.info(f"发送飞书通知: {payload}")
                     timeout = aiohttp.ClientTimeout(total=10)
@@ -7244,23 +7227,21 @@ async def test_notification_template(data: TestNotificationIn, current_user: Dic
                                     if resp_json.get('code', 0) == 0:
                                         success_channels.append(channel_name)
                                     else:
-                                        failed_channels.append(f"{channel_name} ({resp_json.get('msg', resp_text[:50])})")
+                                        failed_channels.append(notification_send.channel_failed(
+                                            channel_name, notification_send.feishu_reason(resp_json, resp_text)))
                                 except:
                                     success_channels.append(channel_name)
                             else:
-                                failed_channels.append(f"{channel_name} (HTTP {resp.status}: {resp_text[:50]})")
+                                failed_channels.append(notification_send.channel_failed(
+                                    channel_name, notification_send.http_reason_with_body(resp.status, resp_text)))
                 else:
-                    failed_channels.append(f"{channel_name} (未配置webhook_url)")
+                    failed_channels.append(notification_send.channel_failed(
+                        channel_name, notification_send.REASON_NO_WEBHOOK))
 
             elif channel_type == 'dingtalk' or channel_type == 'ding_talk':
                 webhook_url = config_data.get('webhook_url', '')
                 if webhook_url:
-                    payload = {
-                        "msgtype": "text",
-                        "text": {
-                            "content": f"【测试通知】\n\n{template}"
-                        }
-                    }
+                    payload = notification_send.dingtalk_payload(template)
                     timeout = aiohttp.ClientTimeout(total=10)
                     async with aiohttp.ClientSession(timeout=timeout) as session:
                         async with session.post(webhook_url, json=payload) as resp:
@@ -7269,55 +7250,50 @@ async def test_notification_template(data: TestNotificationIn, current_user: Dic
                             if resp.status == 200:
                                 success_channels.append(channel_name)
                             else:
-                                failed_channels.append(f"{channel_name} (HTTP {resp.status})")
+                                failed_channels.append(notification_send.channel_failed(
+                                    channel_name, notification_send.http_reason(resp.status)))
 
             elif channel_type == 'bark':
                 server_url = config_data.get('server_url', 'https://api.day.app')
                 device_key = config_data.get('device_key', '')
                 if device_key:
-                    import urllib.parse
-                    encoded_template = urllib.parse.quote(template)
-                    url = f"{server_url}/{device_key}/测试通知/{encoded_template}"
+                    url = notification_send.bark_url(server_url, device_key, template)
                     timeout = aiohttp.ClientTimeout(total=10)
                     async with aiohttp.ClientSession(timeout=timeout) as session:
                         async with session.get(url) as resp:
                             if resp.status == 200:
                                 success_channels.append(channel_name)
                             else:
-                                failed_channels.append(f"{channel_name} (HTTP {resp.status})")
+                                failed_channels.append(notification_send.channel_failed(
+                                    channel_name, notification_send.http_reason(resp.status)))
 
             elif channel_type == 'telegram':
                 bot_token = config_data.get('bot_token', '')
                 chat_id = config_data.get('chat_id', '')
                 if bot_token and chat_id:
-                    url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
-                    payload = {
-                        "chat_id": chat_id,
-                        "text": f"【测试通知】\n\n{template}"
-                    }
+                    url = notification_send.telegram_url(bot_token)
+                    payload = notification_send.telegram_payload(chat_id, template)
                     timeout = aiohttp.ClientTimeout(total=10)
                     async with aiohttp.ClientSession(timeout=timeout) as session:
                         async with session.post(url, json=payload) as resp:
                             if resp.status == 200:
                                 success_channels.append(channel_name)
                             else:
-                                failed_channels.append(f"{channel_name} (HTTP {resp.status})")
+                                failed_channels.append(notification_send.channel_failed(
+                                    channel_name, notification_send.http_reason(resp.status)))
 
             elif channel_type == 'webhook':
                 webhook_url = config_data.get('webhook_url', '')
                 if webhook_url:
-                    payload = {
-                        "title": "测试通知",
-                        "content": template,
-                        "type": data.template_type
-                    }
+                    payload = notification_send.webhook_payload(template, data.template_type)
                     timeout = aiohttp.ClientTimeout(total=10)
                     async with aiohttp.ClientSession(timeout=timeout) as session:
                         async with session.post(webhook_url, json=payload) as resp:
                             if resp.status == 200:
                                 success_channels.append(channel_name)
                             else:
-                                failed_channels.append(f"{channel_name} (HTTP {resp.status})")
+                                failed_channels.append(notification_send.channel_failed(
+                                    channel_name, notification_send.http_reason(resp.status)))
 
             elif channel_type in ('serverchan3', 'serverchan', 'sc3', 'sctp', 'ft07'):
                 # ★ B-1：测试通知复用 utils/notification_dispatcher 的单实现（URL/参数/判定），
@@ -7333,13 +7309,17 @@ async def test_notification_template(data: TestNotificationIn, current_user: Dic
                 if sent:
                     success_channels.append(channel_name)
                 else:
-                    failed_channels.append(f"{channel_name} (Server酱³发送失败，详见日志)")
+                    failed_channels.append(notification_send.channel_failed(
+                        channel_name, notification_send.REASON_SC3_FAILED))
 
             elif channel_type == 'email':
-                failed_channels.append(f"{channel_name} (邮件测试暂不支持)")
+                # 占位，不是漏写 —— 文案里写清楚了
+                failed_channels.append(notification_send.channel_failed(
+                    channel_name, notification_send.REASON_EMAIL_UNSUPPORTED))
 
             else:
-                failed_channels.append(f"{channel_name} (不支持的渠道类型)")
+                failed_channels.append(notification_send.channel_failed(
+                    channel_name, notification_send.REASON_UNSUPPORTED_TYPE))
 
         except Exception as e:
             logger.error(f"渠道 {channel_name} 发送失败: {e}")
@@ -7347,20 +7327,16 @@ async def test_notification_template(data: TestNotificationIn, current_user: Dic
             logger.error(traceback.format_exc())
             # ★ B-1 顺手修：TimeoutError / CancelledError 这类异常的 str(e) 是空串，
             #   原来会渲染成「渠道名 ()」，操作者看不到任何原因。
-            failed_channels.append(f"{channel_name} ({str(e) or type(e).__name__})")
+            failed_channels.append(notification_send.channel_failed(
+                channel_name, notification_send.exception_reason(e)))
 
     # 返回结果
     if success_channels:
-        return {
-            'success': True,
-            'message': f'测试通知发送成功: {", ".join(success_channels)}',
-            'success_channels': success_channels,
-            'failed_channels': failed_channels
-        }
+        return notification_send.all_ok(success_channels, failed_channels)
     else:
         raise HTTPException(
             status_code=400,
-            detail=f'所有渠道发送失败: {", ".join(failed_channels)}'
+            detail=notification_send.all_failed_message(failed_channels)
         )
 
 
