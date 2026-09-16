@@ -12,7 +12,7 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
 | 容器 | `xianyu-auto-reply-l4`（host 网络 8090/8092；`Init=true`；`restart: unless-stopped`；`stop_grace_period: 20s`） |
 | 编排 | `/mnt/sda1/_NAS/_config/xianyu-l4/docker-compose-l4-prod.yml`（仓库同名文件为真源） |
 | 代码目录 | `/mnt/sda1/_NAS/_config/xianyu-l4`（bind 到容器 `/app`） |
-| 镜像 | `xianyu-auto-reply-l4:latest = b0aa0f202fe8`（2026-09-16 10:xx 重建到 C3 前提复核那笔；**容器已用 `compose up -d --no-build` 重建到该镜像**，之前几代 `5ffef9baf745` / `3871bb1046d1` / `a1dc6c8e5001` / `cbd015054cdd` 仍在本地可回滚） |
+| 镜像 | `xianyu-auto-reply-l4:latest = 4acc37aa2603`（2026-09-16 11:xx 重建到 C3 第 15 段那笔；**容器已用 `compose up -d --no-build` 重建到该镜像**，之前几代 `b0aa0f202fe8` / `5ffef9baf745` / `3871bb1046d1` / `a1dc6c8e5001` / `cbd015054cdd` 仍在本地可回滚） |
 | 数据 | 挂**旧生产目录** `xianyu-auto-reply-fix/{data,logs,browser_data,trajectory_history,static/uploads,backups}` + `global_config.yml`(ro) |
 | 旧容器 | `xianyu-auto-reply-fix` 已停保留 → **回滚 = `docker stop xianyu-auto-reply-l4 && docker start xianyu-auto-reply-fix`** |
 | 隔离用例容器 | `xianyu-l4-test`（挂 L4 目录自有 data/config，DB 走 `/tmp` 副本）—— 跑用例用它，别用生产容器 |
@@ -28,7 +28,7 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
   豁免清单（`.gitignore` / `docker-compose-cn.yml` + 7 个开发期工具）写在脚本里、逐条带理由；
   ★ 它还会反过来报「豁免清单里但实际已一致」的**过期豁免**（第 9 轮就靠这条抓出：
   3 个中文名文件被 git 的 core.quotepath 八进制转义成假「缺失」，实际一直在部署目录里）。
-- 当前基线：AST 契约一致（**基线 206 / 现存 196 + 10 工厂运行时注册**）· 运行时 **206/206** · 用例 **639 全过** · 残留 **{}**
+- 当前基线：AST 契约一致（**基线 206 / 现存 191 + 15 工厂运行时注册**）· 运行时 **206/206** · 用例 **653 全过** · 残留 **{}**
 
 ## 3. 已完成（都有 commit 与实测证据）
 | commit | 内容 |
@@ -72,7 +72,7 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
    /login 成功响应实为 **7 个键**（多一个 `captcha_required`，来自 LoginResponse 模型
    自带的默认字段）—— 不是调用点传的 6 个。别照抄调用点的参数个数当响应键集。
 
-## 3b. 本轮追加（第 4–11 轮，全部已上线并复核）
+## 3b. 本轮追加（第 4–12 轮，全部已上线并复核）
 
 | commit | 内容 |
 |---|---|
@@ -96,6 +96,7 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
 | `8fd3f17` | 交接更新（第 10 轮）：C3 第 12/13 段落地；Bark quote safe 字符集问题上报 |
 | `7154a6e` | C3 第 14 段：**补齐**登录成功路径的第三处（第 4 段说两处、实际三处）+ 结构守卫 |
 | `dffd3e3` | **C3 前提复核**：订正四条写错的「N 处」断言 + 换成可执行的计数守卫 |
+| `c8fefa0` | C3 第 15 段：历史补评价的账号级记账收口（10 处同款动作 → 五个纯函数） |
 
 ★ **四次踩坑留档（都当场修掉了）**：
 1. `services/notification_test.py` 被 .gitignore 第 97 行的 `*_test.py` 规则**静默忽略** ——
@@ -139,9 +140,12 @@ C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀
    `delivery_preflight / delivery_result / delivery_reason / delivery_unit / delivery_resend`
    `sales_stats / notification_preview / auth_session / rate_batch / send_message_preflight`
    `order_refresh / qr_login_flow / risk_log / password_login_flow`。
-   重扫（2026-09-16，第 10 轮末）现存 >100 行的路由还有 **3 条**：
-   `POST /api/orders/{order_id}/deliver`(589，纯 IO 余量) · `POST /login`(208)
-   · `POST /api/auto-comment/batch-rate`(186)。
+   重扫（2026-09-16，第 12 轮）现存 >100 行的路由只剩 **2 条**：
+   `POST /api/orders/{order_id}/deliver`(589，纯 IO 余量) · `POST /login`(200)。
+   ★ 顺带把「路由条数」也对了一次账：源码里 191 条 `@app.<method>` 路由 + 15 条工厂注册
+   = 206，与契约基线**完全对上**；另有 2 个非路由装饰器（`@app.middleware` / `@app.on_event`）
+   容易被粗扫描误算成路由。门禁无盲区：新增路由会改变运行时条数，而 `l4_gate.ps1` 的
+   通过判据是硬编码的「206 条」，多一条即红。
    ★ 原 13 条 >100 行路由**每一条都已切过至少一段**（deliver/sales/notification/login/
    batch-rate/send-message/refresh/qr-check/qr-refresh/password-login/backup-upload），
    剩余的都是「已被服务模块覆盖、只剩 IO 编排」的余量。
