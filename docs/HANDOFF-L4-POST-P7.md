@@ -2,7 +2,8 @@
 
 ## 0. 一句话现状
 生产跑在 **L4 版本**上（容器 `xianyu-auto-reply-l4`，host 8090/8092，数据挂生产目录零迁移），
-四道门禁全绿；P5 已收敛（删 2 条死路由 → 基线 214）、C3 第五刀第 1 段与 C-13/C-15 第 1 处接线已落地并上线，
+四道门禁全绿；P5 已收敛（删 2 条死路由 → 基线 214）、商品发布整块下线（→ 基线 206）、
+C-13/C-15 接线全部落地、B-2/B-3/B-4 三个 UI 改进完成、C3 第五刀已走 9 段（全部已上线并复核），
 三页逐功能识图已完成。**只剩 ⑤（账号启用 + SC3 真机推送），需要用户提供凭据/确认。**
 
 ## 1. 生产拓扑（别搞错）
@@ -21,7 +22,7 @@
   ★ 门禁的「部署源一致」会检查**最近一次提交改过的全部非 docs/非 .ps1 文件**是否已在部署目录里，
   所以**新增的 tests/ 与 tools/ 文件也必须推**，否则下一次门禁必红。
 - 四道门禁：`& '.\tools\l4_gate.ps1'`（`-Container` 默认生产跑运行时路由表/残留；`-SuiteContainer` 默认 `xianyu-l4-test` 跑全量用例）
-- 当前基线：AST 契约一致（**基线 206 / 现存 191 + 15 工厂运行时注册**）· 运行时 **206/206** · 用例 **506 全过** · 残留 **{}**
+- 当前基线：AST 契约一致（**基线 206 / 现存 196 + 10 工厂运行时注册**）· 运行时 **206/206** · 用例 **541 全过** · 残留 **{}**
 
 ## 3. 已完成（都有 commit 与实测证据）
 | commit | 内容 |
@@ -53,7 +54,7 @@
 运行时路由表 **206**、启动日志「常驻任务异常 = 0」、**ERROR+Traceback = 0**、
 **全站 16 页逐页实测 0 个坏请求 / 0 个 console error**。
 
-## 3b. 本轮追加（第 4–7 轮，全部已上线并复核）
+## 3b. 本轮追加（第 4–8 轮，全部已上线并复核）
 
 | commit | 内容 |
 |---|---|
@@ -66,14 +67,24 @@
 | `cc761db` | C3 第 5 段：历史补评价批处理 -> services/rate_batch.py |
 | `8f66019` | C3 第 6 段：对外发消息 API 的前置校验 -> services/send_message_preflight.py |
 | `60b85a0` | C3 第 7 段：刷新订单状态的判定与信封 -> services/order_refresh.py |
+| `bbeb755` | C3 第 8 段：扫码登录的记录映射与风控日志信封 -> services/qr_login_flow.py（顺手干掉两处逐字节重复的映射） |
+| `515976a` | C3 第 9 段：风控日志记账的公共形状 -> services/risk_log.py（qr 族 6 处 + 场景常量集中） |
 
-★ **两次踩坑留档（都当场修掉了）**：
+★ **四次踩坑留档（都当场修掉了）**：
 1. `services/notification_test.py` 被 .gitignore 第 97 行的 `*_test.py` 规则**静默忽略** ——
    git add 不报错、commit 里没有它，而 reply_server 照常 import，仓库会带着**缺失的模块**提交上去。
    改名 notification_preview.py 解决；已对当时新增的全部 25 个文件做过一次 check-ignore 排查。
    **新增 services/ 模块时务必确认名字不以 _test.py 结尾。**
 2. 全仓 escapeHtml 被定义了**三次**（最后一次没有空值保护，传 undefined 会渲染成字符串 undefined）。
    新代码已自行做空值归一绕过；**是否合并这三处待用户决定**。
+3. **双跑对拍真的抓到过分歧**（第 9 段）：`qr_login_event_meta` 一开始只对两个可选键
+   过滤 None，而原 `_build_risk_event_meta` 是**所有**键都过滤 —— `is_new_account=None`
+   时原实现删键、新实现多出一个 `None` 键。**别把「线上不会传 None」当成等价性的前提**；
+   双跑用例的输入矩阵要含 None / False / 空串（False 是有效值，不能被当成 None 丢掉）。
+4. 本机 PowerShell **不支持 heredoc**（`git commit -F - <<'EOF'` 直接语法错）。
+   多行 commit message 一律先写文件再 `git commit -F <文件>`。
+   ★ 另：`write` 工具对**曾经存在过**的路径会报 "file no longer exists — re-read then retry"，
+   换个新文件名即可绕过（临时文件建议放仓库外，别落进 git status）。
 
 ★ **仍未处理（等用户拍板）**：account_paused 不在 SUPPORTED_NOTIFICATION_TEMPLATE_TYPES 里，
 但 DB 有该模板且真实发送路径在用 → 面板列得出、打不开/存不了/测不了；C2 剩余 3 族是否扩工厂；
@@ -84,13 +95,19 @@
    - 账号当前 `cookie_status=0`（面板「在线客服」显示"已断开"）；启用前先确认风控冷却已过。
    - SC3 真机推送需要**用户提供真实的 sctp SendKey + uid + 能出外网的环境**；
      验收工具已就绪：`tools/sc3_push_check.py`（HTTP 层与业务层分开判定，原样回显响应）。
-2. **(C) C3 大路由拆分（进行中）**：已落地 2 段（`services/delivery_resend.py`、`services/sales_stats.py`）。
-   现存 >100 行路由还有 11 条，按「纯函数边界」优先级推荐：
-   `POST /notification-templates/test`(245) · `POST /login`(229) · `POST /api/auto-comment/batch-rate`(212)
-   · `GET /face-verification/screenshot/{account_id}`(129) · `POST /send-message`(128)
-   · `POST /qr-login/refresh-cookies`(123) · `GET /qr-login/check/{session_id}`(123)
-   · `POST /password-login`(114) · `POST /api/orders/{order_id}/refresh`(114) · `manual_deliver_order` 剩余 52 段。
+2. **(C) C3 大路由拆分（进行中，已 9 段）**：`services/` 下现有
+   `delivery_preflight / delivery_result / delivery_reason / delivery_unit / delivery_resend`
+   `sales_stats / notification_preview / auth_session / rate_batch / send_message_preflight`
+   `order_refresh / qr_login_flow / risk_log`。
+   重扫（2026-09-16，第 8 轮）现存 >100 行的路由还有 **8 条**：
+   `POST /api/orders/{order_id}/deliver`(589) · `POST /notification-templates/test`(208)
+   · `POST /login`(208) · `POST /api/auto-comment/batch-rate`(186) · `POST /password-login`(118)
+   · `POST /send-message`(114) · `POST /admin/backup/upload`(108) · `POST /api/orders/{order_id}/refresh`(106)。
+   `GET /face-verification/screenshot/{account_id}`(129) 已排除：纯逻辑早已抽好且有专门用例。
    ★ 每段都要：抽纯函数 → 双跑对拍测试 → 四道门禁 → 推送 → 单独 commit。
+   ★ **契约记账**：若抽走的字面量里有**响应键**，基线一律**外科手术式删键**（别重新生成 ——
+   那会一并洗白工厂路由与其它委派漂移），并在 `docs/api-delegated-keys.json` 逐键登记
+   `provided_by` / `pinned_by_test`。只用 DB 参数（非响应键）的段基线零漂移。
 3. **(B-2/B-3/B-4) 三个 UI 改进**（已登记 `docs/BACKLOG.md`）：原作者图标 / 深浅色切换图标与状态不符 /
    自动发货规则显示商品名（前端映射，不改后端响应结构）。
 4. **面板菜单可见性**（待用户决策）：`消息过滤 / 指定商品回复 / 黑名单管理` 在侧栏是 `display:none`
