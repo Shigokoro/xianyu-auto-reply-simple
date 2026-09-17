@@ -64,9 +64,16 @@
 
 ## 7. 命名与放置
 
-- 新增 `services/` 模块**名字不能以 `_test.py` 结尾** —— .gitignore 的 `*_test.py` 规则会静默吃掉它；
-  `git add` 不报错，但 commit 里没有该文件。
 - 新文件放哪、哪些文件**刻意不动**（有硬耦合），见 `PROJECT-STRUCTURE.md`。
+- **给 `.gitignore` 加规则必须先想清楚锚点。** 无锚点的通配规则（`runtime_*`、`check_*.py`、
+  `*_test.py`、`archive/`…）会在**任意深度**匹配，静默吞掉子目录里的真实文件：
+  `git add` 不报错，`git status` 也不显示，直到某天全仓审计才发现。
+  2026-09-17 就抓到 `tools/runtime_status_check.py` 被 `runtime_*` 吞掉、既不在版本控制里也不报错。
+  - 想挡"根目录的临时文件"就写 `/fix_*.py`；想挡"任意位置的日志"就写 `*.log`。**别写 `fix_*.py`**。
+  - 自检命令（列出「已跟踪但命中忽略规则」的文件，即靠 `!` 例外才活下来的）：
+    `git ls-files -ci --exclude-standard` —— 正常应为空。
+  - 另一个方向的自检（列出「存在但 git 不管」的非数据文件）：
+    `git status --ignored --porcelain -uall` 过滤掉数据目录后应为空。
 
 ## 8. 守卫用例按结构断言 —— 改代码必须同步改测试
 

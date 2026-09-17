@@ -1,5 +1,9 @@
 # 使用指南
 
+> ⚠️ **本文档继承自上游项目，描述的是上游的默认部署方式。**
+> 本分支（`xianyu-auto-reply-simple`）是**纯本地部署**，实例名 / 端口 / 编排文件都不同，**照抄本文的命令会失败**。
+> 本项目的部署与运维请看 [docs/handoff/HANDOFF-PROMPT.md](handoff/HANDOFF-PROMPT.md) 与 [docs/DESIGN-REQUIREMENTS.md](DESIGN-REQUIREMENTS.md)。
+
 > 返回：[README](../README.md) ｜ 相关：[部署与运行指南](deployment.md) ｜ [配置说明](configuration.md) ｜ [常见问题](faq.md)
 
 ## 基本流程
@@ -12,7 +16,7 @@
 
 ## 用户注册
 
-- 若系统已开启注册功能，可访问登录页或注册页（如本地运行使用 `http://localhost:8090/register.html`）。
+- 若系统已开启注册功能，可访问登录页或注册页（如本地运行使用 `http://localhost:8090/register.html`；**本分支已删除注册页文件 static/register.html，该地址现为 404**）。
 - 填写用户信息，完成邮箱验证。
 - 根据系统配置完成图形验证码校验。
 

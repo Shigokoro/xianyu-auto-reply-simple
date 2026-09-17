@@ -1,5 +1,9 @@
 # 配置说明
 
+> ⚠️ **本文档继承自上游项目，描述的是上游的默认部署方式。**
+> 本分支（`xianyu-auto-reply-simple`）是**纯本地部署**，实例名 / 端口 / 编排文件都不同，**照抄本文的命令会失败**。
+> 本项目的部署与运维请看 [docs/handoff/HANDOFF-PROMPT.md](handoff/HANDOFF-PROMPT.md) 与 [docs/DESIGN-REQUIREMENTS.md](DESIGN-REQUIREMENTS.md)。
+
 > 返回：[README](../README.md) ｜ 相关：[部署与运行指南](deployment.md) ｜ [AI 回复配置](../README.md#-ai-回复配置) ｜ [常见问题](faq.md)
 
 本项目的配置分为环境变量、`global_config.yml` 和 Web 管理界面配置。敏感信息建议仅保存在本地环境或运行期数据目录中，不要提交到版本库。

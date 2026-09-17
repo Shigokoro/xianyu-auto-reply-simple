@@ -8,7 +8,9 @@ REM 支持快速部署和管理
 title 闲鱼管理系统 Docker 部署
 
 REM 项目配置
-set PROJECT_NAME=xianyu-auto-reply-fix
+REM ★ 2026-09-17 订正：项目名原写 xianyu-auto-reply-fix（改名前的旧名）。
+REM ★ 本项目的生产部署不走这个脚本（生产是 ssh 推送 + NAS 上 compose 起容器）。
+set PROJECT_NAME=xianyu-auto-reply-simple
 set COMPOSE_FILE=docker-compose.yml
 set "COMPOSE_CMD=docker-compose"
 
@@ -92,12 +94,9 @@ goto build_and_start
 
 :build_image
 echo %INFO_PREFIX% 构建 Docker 镜像...
-set /p use_cn="是否使用国内镜像源？(y/n): "
-if /i "!use_cn!"=="y" (
-    set "COMPOSE_FILE=docker-compose-cn.yml"
-) else (
-    set "COMPOSE_FILE=docker-compose.yml"
-)
+REM ★ 2026-09-17：原「国内镜像源」分支会切到 docker-compose-cn.yml —— 该文件已删除，
+REM   现在唯一的 Dockerfile 本身就用中科大源，不需要再切 compose。
+set "COMPOSE_FILE=docker-compose.yml"
 %COMPOSE_CMD% -f %COMPOSE_FILE% build --no-cache
 if %errorlevel% neq 0 (
     echo %ERROR_PREFIX% 镜像构建失败
@@ -187,8 +186,8 @@ goto end
 echo.
 echo %SUCCESS_PREFIX% 🎉 部署完成！
 echo.
-set "WEB_PORT=9000"
-if /i "%COMPOSE_FILE%"=="docker-compose-cn.yml" set "WEB_PORT=8000"
+REM ★ 2026-09-17 订正：原写 9000（国内 8000）—— 本项目用 host 网络 + 8090。
+set "WEB_PORT=8090"
 echo 📱 访问地址:
 echo    HTTP: http://localhost:%WEB_PORT%
 echo.

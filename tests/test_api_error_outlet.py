@@ -1,6 +1,6 @@
 """方案 C1：统一错误出口 api/errors.py 回归测试。
 
-剥掉 214 条路由里散落的「try 包全身 + except 抛 500」样板，前提是
+剥掉基线里散落在各条路由上的「try 包全身 + except 抛 500」样板，前提是
 **响应与旧写法逐字节一致**。本文件就是这条前提的证据：
 
     旧: raise HTTPException(status_code=500, detail=str(e))

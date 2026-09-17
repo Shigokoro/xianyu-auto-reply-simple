@@ -1,6 +1,11 @@
 # P7 上线核对清单（L4 → 生产）
 
-> **状态：仅准备，未执行。** 按交接文档铁律，P7 的任何一步（含备份）都必须**用户明确确认后**才动。
+> 🕓 **历史快照（写于 2026-09-16）**：
+> 记录的是当时的真实状态，**不构成现状依据**。里面的容器名（xianyu-l4-test /
+> xianyu-auto-reply-l4 / xianyu-auto-reply-fix）、旧路径（…\xianyu-l4、docs/ 平铺路径）、
+> 已删除的编排文件与计数都已过期。现状请看 HANDOFF-L4-POST-P7.md 与 HANDOFF-PROMPT.md。
+
+> **状态：已执行完毕**（本行原写「仅准备，未执行」，与事实不符，已订正）：P7 已于 2026-09-16 执行，生产已切到本分支 —— 切换记录见 [CUTOVER-L4-PROD.md](CUTOVER-L4-PROD.md)；此后仓库与生产路径统一改名为 `xianyu-auto-reply-simple`（见 [HANDOFF-L4-POST-P7.md](HANDOFF-L4-POST-P7.md)）。本文件保留为**当时的核对清单**：下文出现的旧路径 `G:\AI\dsh_projectWorkArea\xianyu-l4`、旧容器名与已删除的编排文件均已过期，照抄会失败。
 > 本文件的价值是把"确认"之后要做的事写成**可执行、可复核、可回滚**的命令序列。
 >
 > 生成于第 47 轮（2026-09-16）。生产容器 `xianyu-auto-reply-fix` 自用户因风控停用起 `Exited (137)`（已 16h+）。
@@ -303,7 +308,7 @@ Copy-Item tools\deps_candidates.json Z:\_NAS\_config\xianyu-l4\tools\ -Force
 >
 > ```powershell
 > & 'G:\AI\dsh_projectWorkArea\xianyu-l4\tools\gate.ps1'            # 全量
-> & 'G:\AI\dsh_projectWorkArea\xianyu-l4\tools\gate.ps1' -SkipSuite  # 快速（约 20 秒，不含 366 用例）
+> & 'G:\AI\dsh_projectWorkArea\xianyu-l4\tools\gate.ps1' -SkipSuite  # 快速（约 20 秒，不含全量用例）
 > ```
 >
 > 脚本会打印：仓库 HEAD、工作树是否干净、容器状态、部署源一致性、四道门禁逐项 PASS/FAIL。
@@ -311,9 +316,9 @@ Copy-Item tools\deps_candidates.json Z:\_NAS\_config\xianyu-l4\tools\ -Force
 
 | # | 门禁 | 命令 | 期望 |
 |---|---|---|---|
-| 1 | AST 契约 | `python tools\api_contract.py check`（本机） | `契约一致 ✓`（216 基线 / 206 现存 + 10 工厂） |
-| 2 | 运行时路由表 | 容器 `python3 tools/api_contract.py runtime-check` | `运行时基线 216 条 / 当前 216 条` |
-| 3 | 容器全量用例 | 交接文档 §1 的 39 模块命令（独立库副本） | **366 通过 / OK** |
+| 1 | AST 契约 | `python tools\api_contract.py check`（本机） | `契约一致 ✓`（条数以 `tools/gate.ps1` 的输出为准） |
+| 2 | 运行时路由表 | 容器 `python3 tools/api_contract.py runtime-check` | `运行时路由表与基线一致`（条数以 `tools/gate.ps1` 的输出为准） |
+| 3 | 容器全量用例 | 交接文档 §1 的全量用例命令（独立库副本） | **全过 / OK**（模块数与用例数以 `tools/gate.ps1` 的输出为准） |
 | 4 | WebUI 识图 + 真实链路 | 20 页面巡检 + 关键页截图 + 建/测/删渠道 | 0 JS 错误；SC3 链路走到发送分支 |
 | 5 | 残留 | `docker exec -e SQL_LOG_ENABLED=false -w /app xianyu-l4-test python3 tools/check_residue.py` | `{}  (干净)` |
 
@@ -323,7 +328,7 @@ Copy-Item tools\deps_candidates.json Z:\_NAS\_config\xianyu-l4\tools\ -Force
 |---|---|---|
 | **F-1** 单连接原则 | 所有发送/读取都走主连接，无额外建连 | `grep -rn "websockets.connect" XianyuAutoAsync.py` 只应出现在建主连接处；`fetch_conversation_last_message` 走 `create_chat` |
 | **C-07/C-08** 跨实例刷新并发 | `try_acquire_auto_refresh` / `release_auto_refresh` 唯一入口 | `tests.test_conn_cookie_refresh_mutex` 12 例全过（含跨实例拒绝、TTL 自愈、迟到 finally 不误清） |
-| **C-03** 取消后线程失控 | ⚠️ **已知未修**（见 §6） | 上线前需用户确认"接受该残留"或先给处置方案 |
+| **C-03** 取消后线程失控 | ✅ **已修**（见 §6；用户授权改 kernel：worker 登记表 + 可选超时 + 取消标记 orphaned + `wait_for_slider_workers()` 有界等待，回归 9 例全过） | 已无需再确认残留 |
 | **S3-①** 手动 vs 自动刷新 | 手动侧抢同一个"在飞"名额 | `tests.test_conn_cookie_refresh_mutex` 的 3 个新用例；真实链路：`POST /password-login` 返回可读提示 |
 | **S3-②** F-3 残留窗口 | 未落地的"未确认 cid"立刻作废 | `tests.test_domain_cid_trust` 12 例（含运行时：作废内存 + 持久化行 / 已确认的保留） |
 | **B-1** SC3 渠道 | 迁移 1.8 + 测试通知分支 | `tests.test_notification_serverchan3`(17) + `tests.test_db_notification_channel_sc3`(5) |

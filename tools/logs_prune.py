@@ -11,8 +11,10 @@
   5. captcha_verification.txt  —— **不动**（还在写）
 
 ★ 为什么要写这个：slider_debug 由 kernel/slider_stealth.py 每次滑块尝试写 4 个文件，
-  而全仓**没有任何清理代码** —— 实测已堆到 9,285 个文件 / 1.3 GB。这本身是待修的问题，
-  这里先做一次人工清理。
+  却**没有任何自动清理机制**（本文件就是那份清理工具，但它默认干跑、要手动加 --apply）——
+  实测已堆到 9,285 个文件 / 1.3 GB。真正的修法是给 slider_stealth 加保留策略（待办），
+  在那之前只能靠这里手工清。
+  （订正：原docstring写「全仓没有任何清理代码」——那就是本文件自己，属自相矛盾。）
 
 用法：python3 tools/logs_prune.py [--apply] [--cutoff YYYY-MM-DDTHH:MM]
 """

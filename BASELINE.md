@@ -3,7 +3,7 @@
 **冻结时间**：2026-09-15 00:40 CST
 **冻结提交**：`1a3c2d0`  **tag**：`pre-L4`
 **来源**：`xianyu-auto-reply-audit/deployed`（已逐文件 MD5 校验 == 线上部署 `Z:\_NAS\_config\xianyu-auto-reply-fix`）
-**仓库**：`G:\AI\dsh_projectWorkArea\xianyu-l4`（117 个跟踪文件，工作区干净）
+**仓库**：`G:\AI\dsh_projectWorkArea\xianyu-l4`（117 个跟踪文件，工作区干净）　—— 注：该路径已于 2026-09-16 改名为 `G:\AI\dsh_projectWorkArea\xianyu-auto-reply-simple`（历史路径保留原样）
 
 > ⚠️ 本仓库是**唯一**工作目标。P7 之前**绝不**改动线上 bind-mount。
 
@@ -62,6 +62,7 @@
 
 ```bash
 cd G:\AI\dsh_projectWorkArea\xianyu-l4
+# 注：该路径已于 2026-09-16 改名为 G:\AI\dsh_projectWorkArea\xianyu-auto-reply-simple（历史命令保留原样）
 git checkout pre-L4     # 一键回到本基线
 ```
 

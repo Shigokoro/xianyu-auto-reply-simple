@@ -1,7 +1,7 @@
 """主动打开淘宝登录页并保持窗口（人工登录窗口）。
 
 用法（在容器内运行，detached）：
-    docker exec -d -w /app xianyu-auto-reply-fix \
+    docker exec -d -w /app xianyu-auto-reply-simple \
         sh -c "python3 /app/manual_taobao_login_window.py > /app/logs/manual_taobao_login.log 2>&1"
 
 行为说明：

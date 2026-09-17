@@ -1,5 +1,8 @@
 # P7 上线前自检（**全只读**，不发任何写操作）：一条命令回答"现在能不能开跑"
 #
+# ⚠️ 历史脚本：P7 早已执行完毕（生产已切到 xianyu-auto-reply-simple），本脚本仅作参考保留。
+#    2026-09-17 订正：默认仓库路径仍是改名前的 xianyu-l4、路由数判据写死 216 —— 都会直接报假故障。
+#
 # 覆盖：NAS 工具可用性 / 生产容器与关键路径 / 本地改动是否被动过 / compose 能否渲染 /
 #       磁盘空间 / env 审计 / 依赖审计 / L4 四道门禁（快速） / 演练脚本安全断言
 #
@@ -11,7 +14,7 @@
 [CmdletBinding()]
 param(
     [string]$RshPath   = 'C:\Users\Shigokoro\dsh-work\rsh.ps1',
-    [string]$L4Repo    = 'G:\AI\dsh_projectWorkArea\xianyu-l4',
+    [string]$L4Repo    = 'G:\AI\dsh_projectWorkArea\xianyu-auto-reply-simple',
     [string]$L4Dir     = '/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple',
     [string]$ProdDir   = '/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple-data',
     [string]$ProdEnvDump = 'C:\Users\Shigokoro\dsh-work\_prod_env.txt',
@@ -92,13 +95,15 @@ if (Test-Path (Join-Path $L4Repo 'tools\deps_candidates.json')) {
 # ★ 不要用管道去"捕获"别的 .ps1 的输出：子脚本末尾的 exit 会中断管道，捕获到空串 → 误判 FAIL。
 #   这里直接跑四条等价检查（自包含，也不受子脚本副作用影响）。
 if (-not $SkipGate) {
-    Head '5. L4 门禁（快速模式，等价于 l4_gate -SkipSuite）'
+    Head '5. L4 门禁（快速模式，等价于 gate.ps1 -SkipSuite）'
     $up = Invoke-Rsh "docker ps --filter name=xianyu-auto-reply-simple --format '{{.Status}}'" 120
     Row '容器可用' ($up -match 'Up') $up.Trim()
     $ast = (python tools\api_contract.py check 2>&1 | Out-String)
-    Row 'AST 契约' ($ast -match '契约一致') '基线 216 / 现存 206 + 10 工厂'
+    Row 'AST 契约' ($ast -match '契约一致') '基线 206 / 现存 191 + 15 工厂运行时注册'
     $rt = Invoke-Rsh "docker exec -w /app xianyu-auto-reply-simple python3 tools/api_contract.py runtime-check 2>&1 | tail -2" 300
-    Row '运行时路由表' ($rt -match '运行时基线 216 条 / 当前 216 条') '216/216'
+    # ★ 判据改成「基线 == 当前」，不再写死数字 —— 写死的 216 早已过期，那条守卫恒 FAIL。
+    $rtLine = ($rt -split "`n" | Where-Object { $_ -match '运行时基线' } | Select-Object -Last 1)
+    Row '运行时路由表' ($rt -match '运行时基线 (\d+) 条 / 当前 \1 条') $(if ($rtLine) { $rtLine.Trim() } else { '未见基线行' })
     $res = Invoke-Rsh "docker exec -e SQL_LOG_ENABLED=false -w /app xianyu-auto-reply-simple python3 tools/check_residue.py 2>/dev/null" 300
     Row '残留为空' ($res -match '残留扫描:\s*\{\}\s*\(干净\)') $res.Trim()
 } else {

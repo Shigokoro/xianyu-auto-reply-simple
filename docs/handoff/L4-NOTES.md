@@ -1,5 +1,10 @@
 # L4 施工笔记（踩过的坑 + 验证方法）
 
+> 🕓 **历史快照（写于 2026-09-15 ~ 2026-09-16）**：
+> 记录的是当时的真实状态，**不构成现状依据**。里面的容器名（xianyu-l4-test /
+> xianyu-auto-reply-l4 / xianyu-auto-reply-fix）、旧路径（…\xianyu-l4、docs/ 平铺路径）、
+> 已删除的编排文件与计数都已过期。现状请看 HANDOFF-L4-POST-P7.md 与 HANDOFF-PROMPT.md。
+
 > 这份文件是给后续每一轮施工用的。踩过的坑都写在这里，别重复。
 
 ---

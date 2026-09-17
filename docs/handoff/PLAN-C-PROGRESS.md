@@ -1,5 +1,10 @@
 # 方案 C 执行记录（分阶段重写 reply_server.py）
 
+> 🕓 **历史快照（写于 改造期间）**：
+> 记录的是当时的真实状态，**不构成现状依据**。里面的容器名（xianyu-l4-test /
+> xianyu-auto-reply-l4 / xianyu-auto-reply-fix）、旧路径（…\xianyu-l4、docs/ 平铺路径）、
+> 已删除的编排文件与计数都已过期。现状请看 HANDOFF-L4-POST-P7.md 与 HANDOFF-PROMPT.md。
+
 > 目标不是"减到 45k"（实测不可达，见 `docs/S1-STATUS.md`），
 > 而是把 216 条路由收成单一错误出口 + 薄适配层，同时**一条能力都不丢**。
 

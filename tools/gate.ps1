@@ -4,14 +4,17 @@
 # 引号、路径、超时都很容易出错（踩坑清单 §7-2 / §7-4）。P7 上线时不该把时间花在拼命令上。
 #
 # 用法（在仓库根目录或任意位置）：
-#     pwsh -File tools\gate.ps1                 # 全量（含 669 用例，约 2 分钟）
+#     pwsh -File tools\gate.ps1                 # 全量（跑 tests/ 下全部模块，约 2 分钟）
 #     pwsh -File tools\gate.ps1 -SkipSuite      # 快速模式（只跑契约 + 残留，约 20 秒）
 #
 # ★ 用例直接在**生产容器**里跑（不再维护独立测试容器）：库先拷到容器内 /tmp 副本，
 #   再用 DB_PATH 指过去 —— 用例永远不碰生产库，第 4 道残留扫描负责证明这一点。
 #     pwsh -File tools\gate.ps1 -DeployRoot ''  # 跳过部署源一致性检查（Z: 掉盘时）
 #
-# 退出码：0 = 四道门禁全绿；1 = 有门禁不过（脚本会明确打印是哪一道）。
+# 退出码：0 = 门禁通过；1 = 有门禁不过（脚本会明确打印是哪一道）。
+# ★ 被判据跳过的项（SKIP）不是通过：它们会在汇总里单独列出并改变最后那句话 ——
+#   2026-09-17 之前 SKIP 只打一行黄字、不计入结果，末尾照样打印「四道门禁全绿 ✓」，
+#   实际只跑了 6 项 —— 这正是本仓 §0 反复强调的「假绿」。
 [CmdletBinding()]
 param(
     [string]$RepoRoot   = (Split-Path -Parent $PSScriptRoot),
@@ -31,6 +34,7 @@ param(
 $ErrorActionPreference = 'Continue'
 $script:results = [ordered]@{}
 $script:failures = @()
+$script:skipped  = @()
 
 function Write-Head($text) {
     Write-Host ''
@@ -113,11 +117,13 @@ if ($DeployRoot -and (Test-Path $DeployRoot)) {
     }
     if ($changed.Count -eq 0) {
         Write-Host '  [SKIP] 部署源一致性（最近一次提交没有改动运行时文件）' -ForegroundColor Yellow
+        $script:skipped += '部署源一致（最近一次提交未改动运行时文件）'
     } else {
         Add-Result '部署源一致' ($mismatch.Count -eq 0) $(if ($mismatch.Count) { ($mismatch -join ', ') } else { "最近提交的 $($changed.Count) 个运行时文件在部署源中一致" })
     }
 } else {
     Write-Host "  [SKIP] 部署源一致性（找不到 $DeployRoot）" -ForegroundColor Yellow
+    $script:skipped += "部署源一致（找不到 $DeployRoot）"
 }
 
 # ---------------------------------------------------------------- 1. AST 契约门禁
@@ -141,6 +147,7 @@ Add-Result '运行时路由表' ($runtime -match '运行时基线 206 条 / 当�
 if ($SkipSuite) {
     Write-Host ''
     Write-Host '  [SKIP] 容器全量用例（-SkipSuite）' -ForegroundColor Yellow
+    $script:skipped += '容器全量用例（-SkipSuite）'
 } else {
     Write-Head '3. 容器全量用例（独立库副本）'
     $mods = (Get-ChildItem (Join-Path $RepoRoot 'tests') -Filter 'test_*.py' |
@@ -170,9 +177,17 @@ foreach ($k in $script:results.Keys) {
     Write-Host ("  {0,-10} {1}" -f $(if ($r.Ok) { 'PASS' } else { 'FAIL' }), $k) -ForegroundColor $color
 }
 Pop-Location
+if ($script:skipped.Count) {
+    Write-Host ''
+    Write-Host ('  ⚠ 被跳过的项（跳过 ≠ 通过）: ' + ($script:skipped -join ' · ')) -ForegroundColor Yellow
+}
 if ($script:failures.Count -eq 0) {
     Write-Host ''
-    Write-Host '  四道门禁全绿 ✓' -ForegroundColor Green
+    if ($script:skipped.Count) {
+        Write-Host ("  门禁通过，但有 $($script:skipped.Count) 项被跳过、未经验证") -ForegroundColor Yellow
+    } else {
+        Write-Host '  全部门禁通过 ✓' -ForegroundColor Green
+    }
     exit 0
 } else {
     Write-Host ''

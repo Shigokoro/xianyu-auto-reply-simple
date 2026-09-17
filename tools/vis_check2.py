@@ -51,13 +51,11 @@ async def main():
         navs = await page.eval_on_selector_all("nav a, .nav-link, .sidebar a", "els => els.map(e => e.innerText.trim()).filter(Boolean)")
         print("侧栏项 =", navs[:24])
 
-        # 商品发布：商品管理 → 发布表单
+        # 商品管理
+        # ★ 2026-09-17：原来的"商品管理 → 发布表单"二级跳转已删 —— 那三个候选文案
+        #   （商品发布/发布商品/新建商品）随 item-publish 下线（2026-09-16 f0bbc6c）在 static/ 下 0 命中。
         if await click_first(page, "商品管理"):
             made.append(await shot(page, "商品管理", "10"))
-            for t in ("商品发布", "发布商品", "新建商品"):
-                if await click_first(page, t, 4000):
-                    made.append(await shot(page, "商品发布", "11"))
-                    break
         # 消息过滤：系统设置 → 消息过滤
         if await click_first(page, "系统设置"):
             made.append(await shot(page, "系统设置", "20"))

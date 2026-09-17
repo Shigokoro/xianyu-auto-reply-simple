@@ -18,10 +18,13 @@ import urllib.request
 
 from playwright.async_api import async_playwright
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from brand_icon_meta import BRAND_ICON_MD5, UPSTREAM_AVATAR_MD5  # noqa: E402
+
 BASE = "http://127.0.0.1:8090"
 OUT = "/app/_vis"
 PUB = "/app/static/uploads/_vis"
-UPSTREAM_MD5 = "4f48a564e4a695017358c8a20a35d686"
+UPSTREAM_MD5 = UPSTREAM_AVATAR_MD5
 PW = sys.argv[1] if len(sys.argv) > 1 else ""
 
 
@@ -41,9 +44,11 @@ async def main():
     if status != 200:
         fails.append("favicon 非 200")
     if got == UPSTREAM_MD5:
-        fails.append("仍是上游原图")
+        fails.append("仍是上游作者头像")
+    elif got != BRAND_ICON_MD5:
+        fails.append("favicon md5=%s，与 brand_icon_meta.BRAND_ICON_MD5 不一致" % got)
     else:
-        print("OK  与上游原图不同（已换掉）")
+        print("OK  是登记的品牌图标，且不是上游作者头像")
 
     # ② 页面层：两处 <img> 都要能加载
     async with async_playwright() as p:

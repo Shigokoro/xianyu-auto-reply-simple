@@ -7,7 +7,13 @@
 > 含生产拓扑、推送与门禁命令、已完成清单、待办与铁律。
 > 目录约定见 **[PROJECT-STRUCTURE.md](PROJECT-STRUCTURE.md)**。
 
-## 用户文档（顶层）
+## 用户文档（顶层 · 继承自上游，仅作参考，部分内容与本分支不符）
+
+> ⚠️ 下表中的 `usage.md` / `deployment.md` / `configuration.md` / `faq.md` / `release.md` 五份
+> **整包继承自上游项目**，写的是上游的 clone 地址、端口与已删除的编排文件，
+> **仅作参考，部分内容与本分支不符**，照抄其中命令会失败。
+> 本项目的部署与运维请看 [handoff/HANDOFF-PROMPT.md](handoff/HANDOFF-PROMPT.md) 与 [DESIGN-REQUIREMENTS.md](DESIGN-REQUIREMENTS.md)。
+> （`BACKLOG.md` 是本项目自己的活跃待办，不属于上游继承文档。）
 
 | 文件 | 内容 |
 |---|---|

@@ -1,5 +1,10 @@
 # L4 独立化改造 · 交接文档
 
+> 🕓 **历史快照（写于 改造期间（第 36 轮））**：
+> 记录的是当时的真实状态，**不构成现状依据**。里面的容器名（xianyu-l4-test /
+> xianyu-auto-reply-l4 / xianyu-auto-reply-fix）、旧路径（…\xianyu-l4、docs/ 平铺路径）、
+> 已删除的编排文件与计数都已过期。现状请看 HANDOFF-L4-POST-P7.md 与 HANDOFF-PROMPT.md。
+
 > 写于第 36 轮（共 40 轮）。本文档是 35 轮工作的收敛：**改了什么、验证了什么、
 > 还剩什么、怎么继续、怎么上线、怎么回滚**。
 > 配套文档：`BASELINE.md`（S0 基线）、`docs/S1-STATUS.md`（可行性评估）、

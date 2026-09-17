@@ -12,8 +12,11 @@
 #
 # 启动：docker compose -f docker-compose.yml -p xianyu-auto-reply-simple up -d --no-build
 # 停止：docker stop xianyu-auto-reply-simple
-# 回滚：docker stop xianyu-auto-reply-simple && docker start xianyu-auto-reply-fix
-#       （-fix 容器与其镜像仍在本地，是**容器级**回滚资产；本文件不再负责它）
+# 回滚：**容器级回滚资产已不存在** —— 旧 -fix 容器与其镜像在 2026-09-16 归置时删掉了。
+#       实测依据（2026-09-17）：docker ps -a 无 xianyu-auto-reply-fix；docker images 无 -fix 镜像。
+#       现在只有代码级回滚：① 把部署目录的代码恢复到上一个提交（git 里都有）；
+#       ② docker restart xianyu-auto-reply-simple —— 容器 /app 就是部署目录的 bind，
+#          重启即生效；镜像只提供运行环境，不必重建。
 services:
   xianyu-simple:
     build:

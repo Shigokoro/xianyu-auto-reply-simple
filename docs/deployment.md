@@ -1,5 +1,9 @@
 # 部署与运行指南
 
+> ⚠️ **本文档继承自上游项目，描述的是上游的默认部署方式。**
+> 本分支（`xianyu-auto-reply-simple`）是**纯本地部署**，实例名 / 端口 / 编排文件都不同，**照抄本文的命令会失败**。
+> 本项目的部署与运维请看 [docs/handoff/HANDOFF-PROMPT.md](handoff/HANDOFF-PROMPT.md) 与 [docs/DESIGN-REQUIREMENTS.md](DESIGN-REQUIREMENTS.md)。
+
 > 返回：[README](../README.md) ｜ 相关：[配置说明](configuration.md) ｜ [常见问题](faq.md)
 
 本页保存 README 中不适合展开的部署细节，README 只保留最短启动路径。
@@ -31,7 +35,7 @@ chmod +x scripts/docker-deploy.sh
 默认访问地址：
 
 - `docker-compose.yml`：`http://localhost:9000`
-- `docker-compose-cn.yml`：`http://localhost:8000`
+- `docker-compose-cn.yml`（**本分支已删除**）：`http://localhost:8000`
 
 ### Windows
 
@@ -44,7 +48,7 @@ scripts/docker-deploy.bat
 默认访问地址：
 
 - `docker-compose.yml`：`http://localhost:9000`
-- `docker-compose-cn.yml`：`http://localhost:8000`
+- `docker-compose-cn.yml`（**本分支已删除**）：`http://localhost:8000`
 
 ## 方式二：手动使用 Docker Compose
 
@@ -63,7 +67,7 @@ docker compose up -d
 ```bash
 git clone https://github.com/GuDong2003/xianyu-auto-reply-fix.git
 cd xianyu-auto-reply-fix
-docker compose -f docker-compose-cn.yml up -d --build
+docker compose -f docker-compose-cn.yml up -d --build   # ⚠️ 本分支已删除该编排文件，此命令会失败
 ```
 
 访问：`http://localhost:8000`
@@ -105,7 +109,8 @@ python Start.py
 
 说明：
 
-- 当前仓库未包含 GitHub Actions 自动构建配置
+- 本仓库**有** GitHub Actions 配置：`.github/workflows/auto-release.yml`（push 到 `main` 后按 `static/version.txt` 发 Release）与 `.github/workflows/docker-image.yml`（构建并推送镜像）
+- ⚠️ 但 `auto-release.yml` 依赖的 `generate_update_manifest.py`、以及 [release.md](release.md) 里让跑的 `release_precheck.py` **都已在本分支删除** —— 该 workflow 走到生成 manifest 一步必然失败
 - 镜像仓库地址请以实际发布情况为准
 
 ## 访问地址

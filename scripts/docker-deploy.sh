@@ -13,7 +13,11 @@ BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
 # 项目配置
-PROJECT_NAME="xianyu-auto-reply-fix"
+# ★ 2026-09-17 订正：项目名原写 xianyu-auto-reply-fix（改名前的旧名）。
+# ★ 注意：本项目的**生产**部署不走这个脚本 —— 生产是「ssh 逐文件推送到 NAS 部署目录，
+#   再在 NAS 上 docker compose 起容器」，见 docs/handoff/HANDOFF-PROMPT.md。
+#   本脚本是上游留存的「本地/自托管一键部署」入口，仅作参考。
+PROJECT_NAME="xianyu-auto-reply-simple"
 COMPOSE_FILE="docker-compose.yml"
 SELECTED_COMPOSE_FILE="$COMPOSE_FILE"
 
@@ -29,12 +33,9 @@ compose() {
     $COMPOSE_CMD -f "$SELECTED_COMPOSE_FILE" "$@"
 }
 
+# ★ 2026-09-17 订正：原写 9000（国内 8000）—— 本项目用 host 网络 + 8090，没有端口映射。
 get_web_port() {
-    if [ "$SELECTED_COMPOSE_FILE" = "docker-compose-cn.yml" ]; then
-        echo "8000"
-    else
-        echo "9000"
-    fi
+    echo "8090"
 }
 
 # 打印带颜色的消息
@@ -100,12 +101,9 @@ init_config() {
 # 构建镜像
 build_image() {
     print_info "构建 Docker 镜像..."
-    echo "是否需要使用国内镜像(y/n): " && read iscn
-    if [[ $iscn == "y" ]]; then
-        SELECTED_COMPOSE_FILE="docker-compose-cn.yml"
-    else
-        SELECTED_COMPOSE_FILE="$COMPOSE_FILE"
-    fi  
+    # ★ 2026-09-17：原来的「国内镜像(y/n)」分支会切到 docker-compose-cn.yml —— 该文件已随
+    #   构建配置归置（2026-09-16）删除；现在唯一的 Dockerfile 本身就用中科大源，不必再切 compose。
+    SELECTED_COMPOSE_FILE="$COMPOSE_FILE"
     compose build --no-cache
     print_success "镜像构建完成"
 }
@@ -319,7 +317,7 @@ show_help() {
     echo "  $0 init             # 初始化配置"
     echo "  $0 start            # 启动基础服务"
     echo "  $0 start with-nginx # 启动包含 Nginx 的服务"
-    echo "  $0 logs xianyu-app  # 查看应用日志"
+    echo "  $0 logs xianyu-simple  # 查看应用日志"
     echo ""
 }
 

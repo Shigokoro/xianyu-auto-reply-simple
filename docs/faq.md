@@ -1,10 +1,14 @@
 # 常见问题
 
+> ⚠️ **本文档继承自上游项目，描述的是上游的默认部署方式。**
+> 本分支（`xianyu-auto-reply-simple`）是**纯本地部署**，实例名 / 端口 / 编排文件都不同，**照抄本文的命令会失败**。
+> 本项目的部署与运维请看 [docs/handoff/HANDOFF-PROMPT.md](handoff/HANDOFF-PROMPT.md) 与 [docs/DESIGN-REQUIREMENTS.md](DESIGN-REQUIREMENTS.md)。
+
 > 返回：[README](../README.md) ｜ 相关：[部署与运行指南](deployment.md) ｜ [配置说明](configuration.md) ｜ [使用指南](usage.md)
 
 ## 端口被占用
 
-- Docker Compose：修改 `docker-compose.yml` 或 `docker-compose-cn.yml` 中的端口映射。
+- Docker Compose：修改 `docker-compose.yml` 或 `docker-compose-cn.yml`（**本分支已删除**）中的端口映射。
 - 本地运行：修改 `API_PORT` 环境变量，或调整 `global_config.yml` 中的 `AUTO_REPLY.api.port`。
 
 ## 数据库连接失败

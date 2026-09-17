@@ -1,5 +1,10 @@
 # WebUI 实测验证记录（S1 进行中）
 
+> 🕓 **历史快照（写于 2026-09-15 起，至 2026-09-16）**：
+> 记录的是当时的真实状态，**不构成现状依据**。里面的容器名（xianyu-l4-test /
+> xianyu-auto-reply-l4 / xianyu-auto-reply-fix）、旧路径（…\xianyu-l4、docs/ 平铺路径）、
+> 已删除的编排文件与计数都已过期。现状请看 HANDOFF-L4-POST-P7.md 与 HANDOFF-PROMPT.md。
+
 > 用户要求「webUI 需要逐一测试功能 * 结合你的识图能力」。
 > 本文档记录**真实浏览器 + 截图识图**下发现的问题，与纯后端测试互补。
 

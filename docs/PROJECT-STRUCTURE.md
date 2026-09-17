@@ -10,9 +10,9 @@
 | 目录 | 放什么 | 不放什么 |
 |---|---|---|
 | 仓库根 | **只有入口与编排**：`entrypoint.sh`、`Dockerfile*`、`docker-compose*.yml`、`Start.py`、`reply_server.py` 与各顶层业务模块、`README.md`/`LICENSE`/`SECURITY.md` | 脚本、文档、一次性工具 |
-| `services/` | C3 抽出的**纯函数**模块（19 个）。约定：不反向依赖 `reply_server` / `db_manager`，不碰 IO；形状与文案是契约 | 编排、网络、DB 访问 |
+| `services/` | C3 抽出的**纯函数**模块（18 个，另有 `__init__.py`）。约定：不反向依赖 `reply_server` / `db_manager`，不碰 IO；形状与文案是契约 | 编排、网络、DB 访问 |
 | `tools/` | `gate.ps1`（四道门禁）、`api_contract.py`（契约快照/校验）、`deploy_reconcile.py`（部署源全量对账）、`c3_*_link_check.py`（真实链路核查）、`sc3_push_check.py` | 运行时被 import 的代码 |
-| `tests/` | 回归用例（68 个文件）。**每个缺陷都要有回归测试**，新测试一律 `test_*.py` | 手工脚本 |
+| `tests/` | 回归用例（`test_*.py` 70 个文件）。**每个缺陷都要有回归测试**，新测试一律 `test_*.py` | 手工脚本 |
 | `scripts/` | 部署与运维脚本：`docker-deploy.{sh,bat}`、`start.sh`/`stop.sh`、`build-multi-arch.sh`、`启用/退出恢复模式.bat` | 被 Dockerfile COPY 的入口脚本 |
 | `docs/` | 见下 | 运行时代码 |
 | `_vis/` | **本地暂存区，已 gitignore**：视觉核查截图 + 用完即弃的脚本。结论写进 `docs/`，不依赖这里 | 任何需要长期保存的东西 |
@@ -39,8 +39,8 @@
 | 文件 | 原因 |
 |---|---|
 | 所有顶层 `.py` 业务模块 | 全仓用**裸名** import（`from db_manager import db_manager`），移动等于改整个 import 图 |
-| `entrypoint.sh` | `Dockerfile` 与 3 个 compose 文件共 22 处引用它；移动要同步改镜像构建 |
-| `debug-xvfb.sh` | `Dockerfile:130-135` 直接 COPY |
+| `entrypoint.sh` | `Dockerfile` 与唯一一份 `docker-compose.yml` 共 8 处引用它（Dockerfile 6 + docker-compose.yml 2）；移动要同步改镜像构建 |
+| `debug-xvfb.sh` | `Dockerfile:136` 直接 COPY |
 | `captcha_control.html` | `api_captcha_remote.py` 用**相对路径** `"captcha_control.html"` 读它 —— 依赖进程 CWD，移动即坏 |
 | `announcement.json` | `reply_server.py` 用相对路径读（可用 `DASHBOARD_ANNOUNCEMENT_FILE` 覆盖） |
 | `Dockerfile` / `docker-compose.yml` | build context 与 `dockerfile:` 相对路径耦合；且改动会动生产部署流程。**但现在只剩这一对**（见第六节） |

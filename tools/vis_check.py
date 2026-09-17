@@ -12,7 +12,9 @@ from playwright.async_api import async_playwright
 
 BASE = "http://127.0.0.1:8090"
 OUT = "/app/_vis"
-PAGES = ["商品发布", "消息过滤", "在线客服"]
+# ★ 2026-09-17：去掉"商品发布" —— item-publish 全功能已于 2026-09-16（commit f0bbc6c）下线，
+#   侧栏不再有该项，留在列表里只会每次抛 SHOT_FAIL（假故障）。
+PAGES = ["消息过滤", "在线客服"]
 
 
 async def main():
@@ -43,11 +45,8 @@ async def main():
             print("卡券类型下拉 options =", opts)
         except Exception as e:  # noqa: BLE001
             print("cardType 读取失败:", str(e)[:100])
-        try:
-            sku = await page.query_selector("#publishSkuEnabled")
-            print("商品发布-多规格开关存在 =", bool(sku))
-        except Exception as e:  # noqa: BLE001
-            print("SKU 检查失败:", str(e)[:100])
+        # （原"#publishSkuEnabled 多规格开关存在"断言已随 item-publish 下线删除：
+        #   该选择器在 static/ 下 0 命中，这条断言恒为 False，属于死守卫。）
         try:
             txt = await page.evaluate("document.body.innerText")
             print("页面文本含 'QQ通知' =", ("QQ通知" in txt))

@@ -62,18 +62,18 @@
 
 ## 第五步：当前状态（2026-09-16 分割版本收口时）
 
-- **四道门禁全绿**：677 用例 · VNC 可用 · 部署源一致 · 残留 `{}`
+- **门禁全绿**（项目与 `tools/gate.ps1` 的输出一一对应）：容器可用 · VNC 可用 · 部署源一致 · AST 契约 · 运行时路由表 · 容器全量用例 · 残留为空 `{}` —— 用例条数以门禁实跑输出为准，不写死
 - 契约：AST 基线 **206** 条 / 运行时 **206/206**（191 条 AST 可见 + 15 条工厂注册）
 - 账号「言情诗心」已启用且运行正常（WS 已连、心跳正常、消息队列 收到3/处理3/丢弃0/错误0）
 - 面板与 **VNC(8092)** 均可用；Server酱³ 通知渠道发送成功
-- `services/` 19 个纯函数模块（C3 拆分产物，每个都有双跑对拍测试）
+- `services/` **18 个**纯函数模块（另有 `__init__.py`；C3 拆分产物，每个都有双跑对拍测试）
 - 日志工具：`tools/log_scan.py`（体检：按模板聚合 + 时间窗/账号过滤 + 测试噪声剔除）、`tools/logs_prune.py`（清理旧日志与滑块调试快照，**默认干跑**，加 `--apply` 才删）
 - `tools/` 另有：`gate.ps1` `push.ps1` `api_contract.py` `deploy_reconcile.py` `path_recon.py` `account_status_check.py` `check_residue.py` `sc3_push_check.py` 与各组 `c3_*_link_check.py`（真实链路核查）
 
 ## 第六步：待办与未决（按建议优先级）
 
 1. **滑块跨平台守卫缺测试**（最近发现，建议先做）：`kernel/slider_stealth.py` 的 `_is_plain_business_page` / `_PLAIN_BUSINESS_HOSTS`（覆盖 `taobao.com` / `tmall.com` / `alibaba.com` / `goofish.com` / `1688.com`）是**唯一一处**真正的跨平台防误判适配，目前**零测试覆盖**。它与短 token（`verify` / `scan` / `qrcode`）耦合，改动会复发 2026-09-13 那次「正常购物页被误判成二维码/人脸验证页」的事故。建议补一组纯函数回归，含 `evil-taobao.com` 这类**阴性对照**。
-2. **`slider_debug` 无清理机制**：`slider_stealth.py` 每次滑块尝试写 4 个文件，全仓无清理代码，实测堆到 **9,285 文件 / 1.3 GB**（已手工清一次，会重新长回来）。建议加保留策略。
+2. **`slider_debug` 快照会重新长回来**：`slider_stealth.py` 每次滑块尝试写 4 个文件，实测堆到 **9,285 文件 / 1.3 GB**（已手工清一次）。**已有 `tools/logs_prune.py` 覆盖**（其 docstring 规则 4 即清 `slider_debug/**`），但**默认干跑、需手动加 `--apply` 才真删** —— 不手动执行就会重新长回来。建议加保留策略。
 3. **容器 stdout 日志无轮转**：`json-file` 驱动且无 `max-size`/`max-file`，宿主也没有 `/etc/docker/daemon.json`。日志落在**系统卷**上（约 30 MB/天）。建议给 compose 加 logging 配置。
 4. **心跳等例行事件用 WARNING 打**：全天 925 条，既埋真警告也让日文件涨到 5.2 MB/天。建议降 DEBUG。
 5. **测试日志污染生产日志**：用例跑在生产容器里，测试的 ERROR 会写进当天日志（约 7,500 行/天）。建议测试期用独立的 `LOG_DIR`。

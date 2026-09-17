@@ -1,12 +1,12 @@
 """冻结回 reply_server.py 的 API 契约基线（方案 C 的门禁工具）。
 
-方案 C 的前提是「一条能力都不删」：213 条被前端调用的路由必须
+方案 C 的前提是「一条能力都不删」：基线里每一条被前端调用的路由都必须
 路径 / 方法 / 鉴权要求 / 请求体字段 / 响应结构逐条兼容。
 所以在动第一行代码之前，先把现状**机器可读地**冻结下来，
 之后每批重写完都跑一次 diff —— 任何一条路由消失或变形都必须让门禁变红。
 
 用法：
-    python tools/api_contract.py snapshot       # 写 docs/api-contract-baseline.json
+    python tools/api_contract.py snapshot       # 写 docs/contract/api-contract-baseline.json
     python tools/api_contract.py check          # 与基线比对（CI/收尾用）
     python tools/api_contract.py diff           # 打印差异明细
 """

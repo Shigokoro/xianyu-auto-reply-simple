@@ -93,8 +93,10 @@ config.local.yml
 global_config.local.yml
 
 # 测试文件
-test_*.py
-*_test.py
+# ★ 2026-09-17 根锚定：本仓的测试就在 tests/ 下而且**要**提交（见文件末尾 !tests/test_*.py），
+#   无锚点的这两条反而会静默吞掉 tools/、services/ 里以 test_/_test 结尾的**模块**。
+/test_*.py
+/*_test.py
 keywords_sample.xlsx
 
 # 备份文件
@@ -341,9 +343,10 @@ playwright/.browsers/
 systemd/
 
 # 备份和归档
-archive/
-old/
-deprecated/
+# ★ 2026-09-17 根锚定：原来无锚点的 `archive/` 会连 docs/archive/ 一起吞掉。
+/archive/
+/old/
+/deprecated/
 
 # 项目特定新增规则
 # 轨迹历史文件
@@ -401,10 +404,12 @@ personal_configs/
 *.private.yml
 
 # 运行时生成的文件
+# ★ 2026-09-17 根锚定：无锚点的 `runtime_*` 吞掉了 tools/runtime_status_check.py
+#   （既不被跟踪、也不出现在 git status，直到全仓审计才发现）。
 *.runtime
 *.session
-session_*
-runtime_*
+/session_*
+/runtime_*
 
 # 第三方服务配置
 *.service.yml
@@ -535,13 +540,15 @@ stats.log
 stats_*.log
 
 # 临时Python脚本（不要提交临时脚本）
-temp_*.py
-tmp_*.py
-quick_*.py
-fix_*.py
-test_*.py
-check_*.py
-debug_*.py
+# ★ 2026-09-17 全部根锚定：这批规则本意是挡**根目录**的临时脚本，
+#   无锚点时 tools/check_*.py、services/xxx_test.py 之类会被静默吞掉。
+/temp_*.py
+/tmp_*.py
+/quick_*.py
+/fix_*.py
+/test_*.py
+/check_*.py
+/debug_*.py
 
 # 数据导出文件（避免提交用户数据）
 export_*.xlsx

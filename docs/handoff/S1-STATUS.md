@@ -1,5 +1,10 @@
 # S1 精简：进度与可行性评估
 
+> 🕓 **历史快照（写于 改造期间（第 24 轮写，第 40–41 轮补记））**：
+> 记录的是当时的真实状态，**不构成现状依据**。里面的容器名（xianyu-l4-test /
+> xianyu-auto-reply-l4 / xianyu-auto-reply-fix）、旧路径（…\xianyu-l4、docs/ 平铺路径）、
+> 已删除的编排文件与计数都已过期。现状请看 HANDOFF-L4-POST-P7.md 与 HANDOFF-PROMPT.md。
+
 > 写于第 24 轮（共 40 轮）。这是一份**如实**的评估，不是宣传。
 
 ## 一、已交付

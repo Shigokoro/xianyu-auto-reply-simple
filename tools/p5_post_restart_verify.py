@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """P5 删除后复核：容器内直连 Web 端口，验证失效路由 404 / 关键路由仍 200。
 
-用法（容器内）：python3 /app/_p5/p5_post_restart_verify.py <admin密码>
+用法（容器内）：python3 /app/tools/p5_post_restart_verify.py <admin密码>
 """
 import json
 import sys
@@ -10,6 +10,15 @@ import urllib.request
 
 BASE = "http://127.0.0.1:8090"
 PW = sys.argv[1] if len(sys.argv) > 1 else ""
+# ★ 期望路由数**不写死**，直接取运行时契约基线条数（单一真源）。
+#   2026-09-17 订正：原版硬编码 214，而实际早已是 206 —— 那是条恒 FAIL 的死守卫，
+#   会把真实回归淹没在假故障里。判据应该是「运行时 == 基线」，不是某个写死的数字。
+RUNTIME_BASELINE = "/app/docs/contract/api-contract-runtime.json"
+
+
+def expected_route_count():
+    with open(RUNTIME_BASELINE, encoding="utf-8") as fh:
+        return len(json.load(fh))
 
 # 已删路由（期望 404）
 GONE = [("GET", "/ai-reply-settings"), ("POST", "/items/search")]
@@ -64,8 +73,9 @@ def main():
     total, present = route_table_check()
     if present:
         fails.append("routes still registered: %s" % present)
-    if total != 214:
-        fails.append("route table size=%d (expect 214)" % total)
+    exp = expected_route_count()
+    if total != exp:
+        fails.append("route table size=%d (expect %d = 运行时基线)" % (total, exp))
     st, _ = call("GET", "/health")
     print("HEALTH %s" % st)
     if st != 200:

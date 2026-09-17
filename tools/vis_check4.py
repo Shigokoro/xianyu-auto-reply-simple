@@ -31,8 +31,9 @@ PAGES = [
 ]
 
 # 每页的 DOM 断言（存在即通过）
+# ★ 2026-09-17：删掉 "item-publish": ["#publishSkuEnabled"] —— 该页已随 item-publish 下线，
+#   这个 key 也不在 PAGES 里，是永远不会被求值的死配置。
 CHECKS = {
-    "item-publish": ["#publishSkuEnabled"],
     "message-filters": ["#messageFilterPagination"],
     "online-im": [],
 }

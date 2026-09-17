@@ -23,14 +23,14 @@ B-2/B-3/B-4 三个 UI 改进完成、C3 已走 16 段、三页逐功能识图已
 - 推送（逐文件 + md5 校验）：`& '.\tools\push.ps1' -Files 'reply_server.py','tools/api_contract.py',...`
   ★ 门禁的「部署源一致」会检查**最近一次提交改过的全部非 docs/非 .ps1 文件**是否已在部署目录里，
   所以**新增的 tests/ 与 tools/ 文件也必须推**，否则下一次门禁必红。
-- 四道门禁：`& '.\tools\gate.ps1'`（`-Container` 默认生产跑运行时路由表/残留；`-SuiteContainer` 默认 `xianyu-l4-test` 跑全量用例）
+- 四道门禁：`& '.\tools\gate.ps1'`（`-Container` 默认生产跑运行时路由表/残留；`-SuiteContainer` 默认 `''` —— 回落到 `-Container`，即在生产容器 `xianyu-auto-reply-simple` 里跑全量用例；独立测试容器已按用户指示取消）
 - **部署源全量对账**：`python tools\deploy_reconcile.py`
   ★ 门禁里的「部署源一致」只查**最近一次提交**改过的文件 —— 「很久以前推漏一个文件」
-  它永远看不见。这个工具补上盲区：把 git 跟踪的 236 个运行时文件逐个 md5 比。
-  豁免清单（`.gitignore` / `docker-compose-cn.yml` + 7 个开发期工具）写在脚本里、逐条带理由；
+  它永远看不见。这个工具补上盲区：把 git 跟踪的运行时文件逐个 md5 比（对账口径与条数以 `tools/deploy_reconcile.py` 的实跑输出为准，别写死）。
+  豁免清单（`EXEMPT_DIFF` 现为**空字典**；`EXEMPT_MISSING` 只剩 7 个开发期 `tools/*`）写在脚本里、逐条带理由；
   ★ 它还会反过来报「豁免清单里但实际已一致」的**过期豁免**（第 9 轮就靠这条抓出：
   3 个中文名文件被 git 的 core.quotepath 八进制转义成假「缺失」，实际一直在部署目录里）。
-- 当前基线：AST 契约一致（**基线 206 / 现存 191 + 15 工厂运行时注册**）· 运行时 **206/206** · 用例 **669 全过** · 残留 **{}**
+- 当前基线：AST 契约一致（**基线 206 / 现存 191 + 15 工厂运行时注册**）· 运行时 **206/206** · 用例全过（条数以 `tools/gate.ps1` 实跑输出为准）· 残留 **{}**
 
 ## 3. 已完成（都有 commit 与实测证据）
 | commit | 内容 |
@@ -154,10 +154,12 @@ B-2/B-3/B-4 三个 UI 改进完成、C3 已走 16 段、三页逐功能识图已
    - 账号当前 `cookie_status=0`（面板「在线客服」显示"已断开"）；启用前先确认风控冷却已过。
    - SC3 真机推送需要**用户提供真实的 sctp SendKey + uid + 能出外网的环境**；
      验收工具已就绪：`tools/sc3_push_check.py`（HTTP 层与业务层分开判定，原样回显响应）。
-2. **(C) C3 大路由拆分（进行中，已 10 段）**：`services/` 下现有
+2. **(C) C3 大路由拆分（进行中）**：`services/` 下现有 **18 个**纯函数模块（另有 `__init__.py`）——
+   原文写「已 10 段」且只列了 14 个模块，2026-09-17 按实际订正（本文件开头第 6 节写的「已走 16 段」也以此为准）：
    `delivery_preflight / delivery_result / delivery_reason / delivery_unit / delivery_resend`
    `sales_stats / notification_preview / auth_session / rate_batch / send_message_preflight`
-   `order_refresh / qr_login_flow / risk_log / password_login_flow`。
+   `order_refresh / qr_login_flow / risk_log / password_login_flow / backup_upload`
+   `login_flow / notification_send / send_message_result`。
    重扫（2026-09-16，第 12 轮）现存 >100 行的路由只剩 **2 条**：
    `POST /api/orders/{order_id}/deliver`(589，纯 IO 余量) · `POST /login`(200)。
    ★ 顺带把「路由条数」也对了一次账：源码里 191 条 `@app.<method>` 路由 + 15 条工厂注册
@@ -177,7 +179,7 @@ B-2/B-3/B-4 三个 UI 改进完成、C3 已走 16 段、三页逐功能识图已
    优先做上面几条。
    ★ 每段都要：抽纯函数 → 双跑对拍测试 → 四道门禁 → 推送 → 单独 commit。
    ★ **契约记账**：若抽走的字面量里有**响应键**，基线一律**外科手术式删键**（别重新生成 ——
-   那会一并洗白工厂路由与其它委派漂移），并在 `docs/api-delegated-keys.json` 逐键登记
+   那会一并洗白工厂路由与其它委派漂移），并在 `docs/contract/api-delegated-keys.json` 逐键登记
    `provided_by` / `pinned_by_test`。只用 DB 参数（非响应键）的段基线零漂移。
 3. **(B-2/B-3/B-4) 三个 UI 改进**（已登记 `docs/BACKLOG.md`）：原作者图标 / 深浅色切换图标与状态不符 /
    自动发货规则显示商品名（前端映射，不改后端响应结构）。
@@ -197,7 +199,7 @@ B-2/B-3/B-4 三个 UI 改进完成、C3 已走 16 段、三页逐功能识图已
 - kernel 改动必须带回归；每批留四类证据（契约 / 用例 / 真实链路 / 识图）
 - 生产变更须用户确认；测试数据一律 `TEST-` 前缀，跑完 `check_residue.py` 必须为空
 - **任何"计数/匹配"类判据**：远端输出先收敛成单个字符串并断言类型；必须带阳性对照；对照值不合理**当场中止不写盘**
-  （P5 前三次就栽在这里；第四次把计数整体搬进容器内 Python 才跑通，见 `docs/P5-EVIDENCE-REPORT.md` §0）
+  （P5 前三次就栽在这里；第四次把计数整体搬进容器内 Python 才跑通，见 `docs/archive/p5/P5-EVIDENCE-REPORT.md` §0）
 - 别信盘点类文档的结论，**先验机制/先看活数据**
 - 新增的 tests/ 与 tools/ 文件也要推部署目录，否则「部署源一致」门禁会红
 
@@ -212,15 +214,15 @@ B-2/B-3/B-4 三个 UI 改进完成、C3 已走 16 段、三页逐功能识图已
 | 目标项 | 证据 |
 |---|---|
 | (B) C-13/C-15 | `tests/test_no_untracked_tasks.py` 是全仓对账：4 条豁免（cookie_manager 3 / XianyuAutoAsync 3 / utils\order_detail_fetcher 1 / conn\session.py 1 = **8 处**）每条都带**理由 + 关键字锚点**（关键字消失即红）；另有「registry 真的接上了」断言五个文件都在用 TaskRegistry。27 处里 19 处已接线。 |
-| (C) C3 | `services/` 共 **18 个模块**；13 条 >100 行路由每一条都切过至少一段；契约侧 `docs/api-delegated-keys.json` **13 条委派条目**逐键登记 `provided_by` / `pinned_by_test`。 |
-| (B-2) 品牌图标 | **线上实测**：`curl /static/favicon.png` → md5 `a9309bb7…` 且 200/1975 字节，与本地逐字节一致，**不是**上游那张 `4f48a564…`。 |
-| (B-3) 主题图标 | **线上实测**：`/static/js/app.js` 的 md5 `37322119691956d415d6c1f9c30f12a8` 与本地**逐字节一致**（806,476 字节）；三态表（light→太阳 / dark→月亮 / auto→半圆）与「深色下画太阳」旧语义消失的断言都在跑；另有真浏览器决定性实验 `tools/vis_check_theme.py`。 |
+| (C) C3 | `services/` 共 **18 个模块**；13 条 >100 行路由每一条都切过至少一段；契约侧 `docs/contract/api-delegated-keys.json` **13 条委派条目**逐键登记 `provided_by` / `pinned_by_test`。 |
+| (B-2) 品牌图标 | **线上实测**：`curl /static/favicon.png` → md5 `a9309bb7…` 且 200/1975 字节，与本地逐字节一致。★ **订正**：`4f48a564…` **不是**上游那张，它是本仓 commit `1f430d7`（S1-P1）自绘的「蓝底白鱼」；真正的上游作者头像是 `d456907103c7a3434a475c83cc9cbb6d`（96x96，commit `1a3c2d0` = tag pre-L4）。2026-09-17 已把小鱼的图标恢复（现文件即 `4f48a564…`），判据常量收归 `tools/brand_icon_meta.py` 一处。 |
+| (B-3) 主题图标 | **线上实测**（该轮快照 = commit `609e15b`；**该数字已被后续提交推翻，现为 `829e687eeec8b59fb87fa0c34a91ce61` / 806,201 字节**）：`/static/js/app.js` 的 md5 `37322119691956d415d6c1f9c30f12a8` 与本地**逐字节一致**（806,476 字节）；三态表（light→太阳 / dark→月亮 / auto→半圆）与「深色下画太阳」旧语义消失的断言都在跑；另有真浏览器决定性实验 `tools/vis_check_theme.py`。 |
 | (B-4) 规则显商品名 | **线上实测**：同一份 app.js 里 `item_title` 映射在；测试断言「**没有**为显示商品名新增任何响应键」（逐路由查 response_keys）。 |
-| P5 | `1f38bb6`（删 2 条死路由，基线 216→214）+ `docs/P5-EVIDENCE-REPORT.md` / `p5-route-evidence.json`（216 条逐条判定）。 |
-| 商品发布下线 | `f0bbc6c`（删 3,757 行）、`utils/item_publisher.py` 已不存在；**线上运行时路由表实测 publish 路由 = 0 条**（TOTAL 206）。 |
+| P5 | `1f38bb6`（删 2 条死路由，基线 216→214）+ `docs/archive/p5/P5-EVIDENCE-REPORT.md` / `p5-route-evidence.json`（216 条逐条判定）。 |
+| 商品发布下线 | `f0bbc6c`（**删 3,939 行** —— 该 commit message 里写的 3,757 是错的）、`utils/item_publisher.py` 已不存在；**线上运行时路由表实测 publish 路由 = 0 条**（TOTAL 206）。 |
 
 收口时的整体状态（第 14 轮实测）：
-- 四道门禁全绿：AST 契约一致 · 运行时 **206/206** · 用例 **669 全过** · 残留 **{}**
+- 四道门禁全绿：AST 契约一致 · 运行时 **206/206** · 用例全过（条数以 `tools/gate.ps1` 实跑输出为准）· 残留 **{}**
 - **九条链路核查全 PASS** · `healthy` · `/health` 200 · 部署源对账 PASS
 - 镜像 `5c51ad2150c8`（含到 C3 第 16 段那笔），容器已 `compose up -d --no-build` 重建到该镜像
 

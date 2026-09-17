@@ -1,5 +1,10 @@
 # C-13/C-15 TaskRegistry 接线勘察（第 1 步：找出所有后台任务创建点）
 
+> 🕓 **历史快照（写于 2026-09-16）**：
+> 记录的是当时的真实状态，**不构成现状依据**。里面的容器名（xianyu-l4-test /
+> xianyu-auto-reply-l4 / xianyu-auto-reply-fix）、旧路径（…\xianyu-l4、docs/ 平铺路径）、
+> 已删除的编排文件与计数都已过期。现状请看 HANDOFF-L4-POST-P7.md 与 HANDOFF-PROMPT.md。
+
 生成：2026-09-16 · 只读 grep（syncio.create_task / ensure_future / loop.create_task）
 
 | 文件 | 创建点 | 行号（前 6） |
