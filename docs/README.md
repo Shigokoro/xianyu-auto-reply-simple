@@ -1,5 +1,8 @@
 # 文档索引
 
+> ⚠️ **动手前先读 [DESIGN-REQUIREMENTS.md](DESIGN-REQUIREMENTS.md)（设计要求·强制）** ——
+> 唯一真源：证据要求、生产变更确认、门禁流程、契约记账、测试残留、命名与放置。
+>
 > 先读 **[handoff/HANDOFF-L4-POST-P7.md](handoff/HANDOFF-L4-POST-P7.md)** —— 它是唯一入口，
 > 含生产拓扑、推送与门禁命令、已完成清单、待办与铁律。
 > 目录约定见 **[PROJECT-STRUCTURE.md](PROJECT-STRUCTURE.md)**。
