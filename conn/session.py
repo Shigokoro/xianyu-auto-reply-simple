@@ -123,6 +123,72 @@ class LivenessPolicy:
 
 
 # --------------------------------------------------------------------------- #
+class KeepaliveAction(Enum):
+    """一次轻量会话保活之后的处置结论。"""
+
+    IDLE = "idle"                      # 一切正常，按常规间隔继续
+    RETRY = "retry"                    # 保活失败但不必重型恢复，稍后重试保活
+    HEAVY_RECOVERY = "heavy_recovery"  # 需要走 refresh_token()
+
+
+# 保活返回这些状态 = 会话级失效，直接重型恢复（原有行为）
+KEEPALIVE_RECOVERY_STATUSES = frozenset({"auth_failed"})
+# 连续这么多次「非会话级」保活失败后，也升级为重型恢复（有界，避免风暴）
+KEEPALIVE_API_FAILURE_RECOVERY_THRESHOLD = 3
+# 令牌超过这个年龄且手上没有令牌 -> 认为必须去取（mtop token 有效期约 60 分钟）
+DEFAULT_TOKEN_MAX_AGE_SECONDS = 3600.0
+
+
+def decide_keepalive_action(
+    *,
+    keepalive_ok: bool,
+    keepalive_status: Optional[str],
+    has_token: bool,
+    token_age_seconds: Optional[float],
+    token_max_age_seconds: float = DEFAULT_TOKEN_MAX_AGE_SECONDS,
+    consecutive_api_failures: int = 0,
+) -> KeepaliveAction:
+    """保活之后该怎么走。
+
+    ★ B-5 修复点。**旧逻辑**（`XianyuAutoAsync.token_refresh_loop`）是：
+
+        keepalive_ok = await self.keep_session_alive()
+        if keepalive_ok:
+            await sleep(60); continue          # 保活成功 -> 本轮结束
+        if keepalive_status == "auth_failed":  # 只有这一条能走到 refresh_token()
+            new_token = await self.refresh_token()
+
+    后果：**一旦保活开始成功，`refresh_token()` 就再也不会被调用 —— 哪怕手上根本没有
+    可用令牌**。2026-09-17 实测代价：账号在「连接正常、心跳正常、保活 success」的状态下
+    4.4 小时没有业务令牌（`has_current_token=false`、`token_cached=false`），
+    用户侧表现为"账号不工作"，而且全程没有任何告警。
+
+    新规则（**保活成功 ≠ 有令牌**）：
+
+      1. 保活成功 + 有令牌                    -> IDLE
+      2. 保活成功 + 无令牌 + 令牌超龄/未知      -> HEAVY_RECOVERY   ← 本修复的核心
+      3. 保活成功 + 无令牌 + 令牌还新鲜         -> IDLE（刚取过，别重复打接口）
+      4. 保活失败 + status 属会话级失效        -> HEAVY_RECOVERY（原有行为）
+      5. 保活失败 + 连续失败达阈值             -> HEAVY_RECOVERY（新增；由调用方的
+         `_compute_token_retry_wait_seconds` 指数退避兜住频率，不会形成风暴）
+      6. 其它保活失败                         -> RETRY
+    """
+    if keepalive_ok:
+        if has_token:
+            return KeepaliveAction.IDLE
+        # 手上没令牌：只要不是「刚刚才取过」，就必须去取
+        if token_age_seconds is None or token_age_seconds > token_max_age_seconds:
+            return KeepaliveAction.HEAVY_RECOVERY
+        return KeepaliveAction.IDLE
+
+    if keepalive_status in KEEPALIVE_RECOVERY_STATUSES:
+        return KeepaliveAction.HEAVY_RECOVERY
+    if consecutive_api_failures >= KEEPALIVE_API_FAILURE_RECOVERY_THRESHOLD:
+        return KeepaliveAction.HEAVY_RECOVERY
+    return KeepaliveAction.RETRY
+
+
+# --------------------------------------------------------------------------- #
 TaskErrorHook = Callable[[str, BaseException], None]
 
 

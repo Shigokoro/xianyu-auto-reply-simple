@@ -27,6 +27,9 @@ from conn.session import (
     SessionMetrics,
     TaskRegistry,          # ★ C-13/C-15 接线：常驻循环按名字管理（异常不丢、幂等重启）
     liveness_watchdog_loop,
+    # ★ B-5：保活之后该怎么走的判定（纯函数，可单测）
+    KeepaliveAction,
+    decide_keepalive_action,
 )
 
 
@@ -851,6 +854,20 @@ class XianyuLive:
                 json.dump(_token_state, _tsf, ensure_ascii=False)
         except Exception:
             pass
+
+    def _current_token_age_seconds(self, current_time: Optional[float] = None) -> Optional[float]:
+        """距上次**成功**刷新令牌的秒数；从未成功过返回 None。
+
+        ★ B-5：这是"手上到底有没有牌"的另一半判据 —— 只看 current_token 是否为空不够，
+          还要看它有多旧（mtop token 有效期约 60 分钟，见 docs/BACKLOG.md B-5 的权威引用）。
+        """
+        last = getattr(self, 'last_token_refresh_time', None)
+        if not last:
+            return None
+        try:
+            return max(0.0, (current_time or time.time()) - float(last))
+        except (TypeError, ValueError):
+            return None
 
     def _compute_token_retry_wait_seconds(self, current_time: Optional[float] = None) -> int:
         current_time = current_time or time.time()
@@ -13420,6 +13437,9 @@ class XianyuLive:
 
     async def token_refresh_loop(self):
         """会话保活循环。轻量保活优先，重型恢复兜底。"""
+        # ★ B-5：连续「非会话级」保活失败计数 —— 达阈值后升级为重型恢复，
+        #   否则 api_failed（例如 FAIL_SYS_ILLEGAL_ACCESS 被判成它）会永远困在重试保活里。
+        consecutive_keepalive_api_failures = 0
         try:
             while True:
                 try:
@@ -13443,39 +13463,71 @@ class XianyuLive:
                     if current_time - self.last_session_keepalive_time >= effective_keepalive_interval:
                         logger.info(f"【{self.cookie_id}】开始执行轻量会话保活...")
                         keepalive_ok = await self.keep_session_alive()
-                        if keepalive_ok:
+                        keepalive_status = getattr(self, 'last_session_keepalive_status', None)
+                        token_age = self._current_token_age_seconds(current_time)
+                        has_token = bool(getattr(self, 'current_token', None))
+
+                        # ★ B-5：**保活成功 ≠ 有令牌**。旧逻辑是「保活成功就 continue」，
+                        #   只有「保活失败且 auth_failed」才走 refresh_token() —— 一旦保活开始
+                        #   成功，取令牌这条路就永远走不到。实测代价：账号在「连接正常、心跳正常、
+                        #   保活 success」下 4.4 小时没有业务令牌，用户侧只能看到"账号不工作"。
+                        #   判定收口在 conn.session.decide_keepalive_action（纯函数，有单测）；
+                        #   它的第 4/5 条也是「失败也要有出路」：会话级失效、或连续 api 失败达阈值。
+                        action = decide_keepalive_action(
+                            keepalive_ok=keepalive_ok,
+                            keepalive_status=keepalive_status,
+                            has_token=has_token,
+                            token_age_seconds=token_age,
+                            consecutive_api_failures=consecutive_keepalive_api_failures,
+                        )
+
+                        if action is KeepaliveAction.IDLE:
+                            consecutive_keepalive_api_failures = 0
                             await self._interruptible_sleep(60)
                             continue
 
-                        keepalive_status = getattr(self, 'last_session_keepalive_status', None)
-                        if keepalive_status == "auth_failed":
-                            logger.warning(f"【{self.cookie_id}】轻量保活鉴权失败，尝试执行重型Token恢复流程")
-                            new_token = await self.refresh_token()
-                            if new_token:
-                                self.last_session_keepalive_time = time.time()
-                                logger.info(f"【{self.cookie_id}】重型Token恢复成功，主动关闭旧WebSocket以使用新Token重连")
-                                await self._force_websocket_reconnect("重型Token恢复成功，准备使用新Token重连")
-                                break
-
-                            last_refresh_status = getattr(self, 'last_token_refresh_status', None)
-                            benign_refresh_statuses = ("skipped_cooldown", "restarted_after_cookie_refresh")
-                            if last_refresh_status not in benign_refresh_statuses:
-                                scheduled_error_message = self._build_scheduled_token_refresh_error_message(last_refresh_status)
-                                await self.send_token_refresh_notification(
-                                    scheduled_error_message,
-                                    "token_scheduled_refresh_failed"
-                                )
-                            logger.warning(
-                                f"【{self.cookie_id}】重型Token恢复失败(status={last_refresh_status})，"
-                                f"{self._compute_token_retry_wait_seconds(current_time)} 秒后重试"
-                            )
-                            await self._interruptible_sleep(self._compute_token_retry_wait_seconds(current_time))
-                        else:
+                        if action is KeepaliveAction.RETRY:
+                            consecutive_keepalive_api_failures += 1
                             logger.warning(
                                 f"【{self.cookie_id}】轻量保活失败(status={keepalive_status})，"
                                 f"{self.session_keepalive_retry_interval} 秒后重试"
                             )
                             await self._interruptible_sleep(self.session_keepalive_retry_interval)
+                            continue
+
+                        # ---- 以下是 KeepaliveAction.HEAVY_RECOVERY 分支 ----
+                        if keepalive_ok:
+                            # 保活是好的，问题在「手上没有可用令牌」—— 这正是 B-5 漏掉的那条路
+                            logger.warning(
+                                f"【{self.cookie_id}】⚠️ 保活正常但**无可用令牌**"
+                                f"(has_token={has_token}, token_age={token_age})，"
+                                f"执行重型Token恢复"
+                            )
+                        else:
+                            consecutive_keepalive_api_failures += 1
+                            logger.warning(f"【{self.cookie_id}】轻量保活鉴权失败，尝试执行重型Token恢复流程")
+
+                        new_token = await self.refresh_token()
+                        if new_token:
+                            self.last_session_keepalive_time = time.time()
+                            consecutive_keepalive_api_failures = 0
+                            logger.info(f"【{self.cookie_id}】重型Token恢复成功，主动关闭旧WebSocket以使用新Token重连")
+                            await self._force_websocket_reconnect("重型Token恢复成功，准备使用新Token重连")
+                            break
+
+                        last_refresh_status = getattr(self, 'last_token_refresh_status', None)
+                        benign_refresh_statuses = ("skipped_cooldown", "restarted_after_cookie_refresh")
+                        if last_refresh_status not in benign_refresh_statuses:
+                            scheduled_error_message = self._build_scheduled_token_refresh_error_message(last_refresh_status)
+                            await self.send_token_refresh_notification(
+                                scheduled_error_message,
+                                "token_scheduled_refresh_failed"
+                            )
+                        logger.warning(
+                            f"【{self.cookie_id}】重型Token恢复失败(status={last_refresh_status})，"
+                            f"{self._compute_token_retry_wait_seconds(current_time)} 秒后重试"
+                        )
+                        await self._interruptible_sleep(self._compute_token_retry_wait_seconds(current_time))
                         continue
                     await self._interruptible_sleep(60)
                 except asyncio.CancelledError:
