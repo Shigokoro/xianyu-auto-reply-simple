@@ -116,3 +116,90 @@
 
 * 编号 `B-<n>` 递增；进入实施时在 `docs/PLAN-C-PROGRESS.md` 或对应阶段文档里登记进度；
 * 每项完成后必须补：契约门禁结果、全量用例数、真实链路证据、识图结论。
+---
+
+## B-5　「假在线」：token 恢复被保活成功永久挡住（2026-09-17 发现，**未修**）
+
+**提出**：用户报「依旧频繁掉线」　　**状态**：**已定位到机制，未修改**　　**优先级**：高
+
+### 现象（用户描述）
+账号频繁「掉线」；并追问「计划中的 bug 修复是否真的执行」。
+
+### 先回答「修复是否执行」——**执行了，且有运行时证据**
+
+- **C-02 的修复在代码里**：`conn/session.py:93-122` `LivenessPolicy.evaluate`
+  （业务空闲 → `HEALTHY` 不再掐连接；心跳应答缺失 → `HEARTBEAT_STALE`）。
+  文件内注释明确写了旧逻辑「两条都反了」。
+- **运行时数据证明它生效**：`GET /cookies/言情诗心/runtime-status` 实测
+  `last_successful_connection_at = 2026-09-17 08:28:26`，**至 12:53 已稳定 4.4 小时无重连**；
+  `last_stream_watchdog_reconnect_at = null`。
+- 结论：**「频繁掉线」不是看门狗自掐**（C-02 那个 87% 已经不再发生）。
+
+### 真正的故障：「假在线」——连接在、心跳正常、但拿不到业务令牌
+
+同一接口实测（12:53）：
+
+| 字段 | 值 |
+|---|---|
+| `connection_state` / `ws_ready` | `connected` / `true` |
+| `last_heartbeat_age_seconds` | 9（心跳新鲜） |
+| `session_keepalive_status` | `success` |
+| `has_current_token` / `token_cached` | **false / false** |
+| `token_refresh_status` | `token_refresh_failed` |
+| `token_refresh_error_message` | `FAIL_SYS_ILLEGAL_ACCESS::非法请求` |
+| `message_stream_status` / `message_stream_ready` | `suspended_stale` / **false** |
+| `token_age_seconds` | 15841（4.4 小时，上次成功 08:28） |
+
+### 机制（代码 + 日志双证据）
+
+`XianyuAutoAsync.py:13442-13480` `token_refresh_loop`：
+
+```python
+keepalive_ok = await self.keep_session_alive()
+if keepalive_ok:
+    await self._interruptible_sleep(60)
+    continue                       # ← 保活成功 → 永不进入 refresh_token()
+...
+if keepalive_status == "auth_failed":   # ← 只有「鉴权失败」才走恢复
+    new_token = await self.refresh_token()
+else:                                    # ← api_failed 落到这里，只重试保活
+    await self._interruptible_sleep(self.session_keepalive_retry_interval)
+```
+
+日志实测：
+
+```
+10:49:32  重型Token恢复失败(status=token_refresh_failed)，600 秒后重试
+10:59:33  轻量保活失败(status=api_failed)，180 秒后重试     ← 不是 auth_failed，走 else
+11:02:33  开始执行轻量会话保活...                          ← 此后每次都成功
+（11:02 起每 10 分钟一次保活，全部 success；3 小时内 0 次 token 刷新尝试）
+```
+
+**后果**：一旦保活开始成功，`refresh_token()` 就再也不会被调用 ——
+即使 `has_current_token` 已经是 false。账号永久停在「连接正常但无令牌」的假在线状态。
+
+### 关于 `FAIL_SYS_ILLEGAL_ACCESS` 的权威含义（已查证，非推测）
+
+来源：[淘宝sign加密算法 · 博客园](https://www.cnblogs.com/jhhh/p/16765833.html)（与 [知乎](https://zhuanlan.zhihu.com/p/42053431) 同期文章一致）：
+
+> sign 公式 `md5Hex(token&t&appKey&data)`；mtop 用 cookie 里的 token 算 sign 与请求比对，
+> **失败提示「FAIL_SYS_ILLEGAL_ACCESS:: 非法请求」**；cookie 中的 token 有效期约 60 分钟，
+> 失效时应答 `FAIL_SYS_TOKEN_EXOIRED` 并下发新 token。
+
+已核对代码：`kernel/xianyu_utils.py:116` 的 `generate_sign` 与之**完全一致**；
+所有调用点的 `params['appKey']` 均为 `34839810`，与签名内硬编码一致。
+当前 `_m_h5_tk`（32 位明文 token + 未过期时间戳）与 `_m_h5_tk_enc` **都在**（实测）。
+
+**仍未证实（不猜）**：10:49 那次 sign 为何不匹配 —— 可能是「签名用的 token 与请求携带的
+cookie 不同步」（例如 `self.cookies_str` 与 aiohttp session 自带 cookie jar 之间的竞态），
+但**没有证据**。要证实需要复现或加针对性日志。
+
+### 建议修法（待用户确认，属行为变更）
+1. **让「无令牌」本身成为恢复触发条件** —— 不要只看保活返回的 status：
+   当 `keepalive_ok` 但 `has_current_token` 为假、且 token 年龄超过阈值时，也应走 `refresh_token()`。
+2. `api_failed` 与 `auth_failed` 都值得触发一次重型恢复（或至少进入指数退避的恢复队列）。
+3. 给「持续无令牌」加一条**告警**（现在这种情况用户完全无感，只能自己发现账号不工作）。
+
+### 验收方式
+- 单测：构造「保活成功 + has_current_token=False」的状态，断言循环仍会调用 `refresh_token()`
+- 运行时：修复后复现同类失败，确认 `token_refresh_status` 不会永久停在 failed
