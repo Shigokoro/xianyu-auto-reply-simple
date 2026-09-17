@@ -92,9 +92,14 @@ def webhook_payload(template: Any, template_type: Any) -> Dict[str, Any]:
 
 
 def bark_url(server_url: Any, device_key: Any, template: Any) -> str:
-    """Bark：路径里带 URL 编码后的正文（★ 用 quote，未编码的 / 会被当路径分隔符）。"""
+    """Bark：路径里带 URL 编码后的正文（★ 用 quote，未编码的 / 会被当路径分隔符）。
+
+    ★ 2026-09-17 修：原来写 quote(str(template))，而 quote 默认 safe='/' ——
+      正文里出现 / 时**不会**被编码，Bark 会把正文当成多级路径切开。这里显式 safe=''。
+    """
     import urllib.parse
-    return "%s/%s/测试通知/%s" % (server_url, device_key, urllib.parse.quote(str(template)))
+    return "%s/%s/测试通知/%s" % (
+        server_url, device_key, urllib.parse.quote(str(template), safe=''))
 
 
 # ---------------- 失败文案 ----------------

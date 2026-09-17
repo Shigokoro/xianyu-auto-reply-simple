@@ -135,11 +135,21 @@ class TestPayloads(unittest.TestCase):
                          '★ 通用 webhook 的 title 是裸的「测试通知」，不带【】前缀')
 
     def test_bark_url_double_run(self):
+        # ★ 2026-09-17：含 "/" 的那个用例已移到 test_bark_url_encodes_slash_in_template ——
+        #   旧实现 safe='/' 不编码 /，双跑对拍等于把 bug 钉住了。
         for srv, key, tpl in (('https://api.day.app', 'K', 'T'),
-                              ('https://api.day.app', 'K', '多行\n/斜杠 空格'),
                               ('http://h:8080', 'K', '')):
             self.assertEqual(ns.bark_url(srv, key, tpl), original_bark_url(srv, key, tpl),
                              repr((srv, key, tpl)))
+
+    def test_bark_url_encodes_slash_in_template(self):
+        """★ 2026-09-17 修：quote 默认 safe='/'，正文里的 / 不会被编码，
+        Bark 会把正文当成多级路径切开。这里钉住修复后的行为。"""
+        url = ns.bark_url('https://api.day.app', 'K', '多行\n/斜杠 空格')
+        self.assertTrue(url.startswith('https://api.day.app/K/测试通知/'), url)
+        body = url.split('/测试通知/', 1)[1]
+        self.assertNotIn('/', body, '正文里的 / 必须被百分号编码，否则 Bark 会当成多级路径')
+        self.assertIn('%2F', body)
 
     def test_bark_url_does_not_escape_slash(self):
         """★★ 发现上报（未擅自修改）：urllib.parse.quote 的默认 safe='/'，

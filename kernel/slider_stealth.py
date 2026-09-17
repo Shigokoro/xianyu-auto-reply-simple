@@ -1023,6 +1023,38 @@ def note_vnc_connection_state() -> bool:
     return connected
 
 
+# ---------------------------------------------------------------- 人工接管「强制开关」
+# 标记文件：由 scripts/启用恢复模式.bat 创建、scripts/退出恢复模式.bat 删除。
+#   宿主侧写 Z:\_NAS\_config\xianyu-auto-reply-simple-data\data\manual_slider_mode
+#   容器内即 /app/data/manual_slider_mode（data/ 是 bind 挂载，同一个文件）。
+# ★ 2026-09-17 实现：在此之前 docs/恢复指引.md 与那两个 .bat 一直在描述这个开关，
+#   而代码里**没有任何地方读它** —— 是文档写出来的、不存在的机制（审计发现）。
+MANUAL_SLIDER_MARKER_ENV = "XY_MANUAL_SLIDER_MARKER"
+_MANUAL_SLIDER_MARKER_DEFAULT = os.path.join("data", "manual_slider_mode")
+
+
+def manual_slider_marker_path() -> str:
+    """强制人工接管的标记文件路径。
+
+    默认 <项目根>/data/manual_slider_mode —— 相对**项目根**解析，不受进程 CWD 影响
+    （容器内项目根 = /app，data/ 是 bind 挂载，宿主上就是数据目录里的 data/）。
+    环境变量 XY_MANUAL_SLIDER_MARKER 可覆盖（测试用）。
+    """
+    override = (os.environ.get(MANUAL_SLIDER_MARKER_ENV, "") or "").strip()
+    if override:
+        return override
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(root, _MANUAL_SLIDER_MARKER_DEFAULT)
+
+
+def is_manual_slider_forced() -> bool:
+    """是否存在「强制人工接管」标记文件（存在即生效）。"""
+    try:
+        return os.path.exists(manual_slider_marker_path())
+    except OSError:
+        return False
+
+
 class XianyuSliderStealth:
     _verification_notification_lock = threading.Lock()
     _verification_notification_cache: Dict[Tuple[str, str, str], float] = {}
@@ -1043,15 +1075,19 @@ class XianyuSliderStealth:
         explicit_auto = auto_slider_value in {"1", "true", "yes", "on"}
         explicit_manual = auto_slider_value in {"0", "false", "no", "off"}
         # 自动/人工模式判定优先级：
+        #   0) 强制人工标记文件 data/manual_slider_mode（存在即生效，优先级最高 ——
+        #      它是最"新"、最本地的一次人工动作，压过容器级的环境变量）
         #   1) 环境变量显式指定（XY_ENABLE_AUTO_SLIDER=1 强制自动 / =0 强制人工）
         #   2) VNC 有客户端连接 -> 人工（有人在电脑前可手动拖滑块）
         #   3) 其余情况 -> 自动
         # 说明：人工介入必须满足「VNC 已接通」先决条件；VNC 未接通时即使
         # 被指定为人工模式，也会在 run() 里转成 manual_required_vnc_wait，
         # 由外层等待接入，不会打开浏览器对平台发起多余请求。
+        forced_manual = is_manual_slider_forced()
         manual_reason = ""
         vnc_connected = False
-        if not explicit_auto:
+        # 已被标记文件强制人工时不必再探测 VNC（判据已经确定）
+        if not explicit_auto and not forced_manual:
             vnc_connected = note_vnc_connection_state()
             if not vnc_connected and was_vnc_recently_connected(300):
                 # VNC 刚断开（抖动/重连中）：仍按人工接管处理，避免验证页被自动关掉
@@ -1062,7 +1098,10 @@ class XianyuSliderStealth:
                     "仍按人工接管模式处理，避免验证窗口被自动处理关掉"
                 )
 
-        if explicit_manual:
+        if forced_manual:
+            self.auto_slider_enabled = False
+            manual_reason = "存在强制人工接管标记文件 %s" % manual_slider_marker_path()
+        elif explicit_manual:
             self.auto_slider_enabled = False
             manual_reason = "环境变量 XY_ENABLE_AUTO_SLIDER=0"
         elif explicit_auto:

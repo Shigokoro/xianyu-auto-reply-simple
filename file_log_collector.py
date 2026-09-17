@@ -12,6 +12,15 @@ from datetime import datetime
 from typing import List, Dict, Optional
 from pathlib import Path
 
+# ★ 2026-09-17 修（根因）：日志一律走**绝对路径**落到 logs/ 目录。
+#   原实现用相对路径 "realtime.log"，落到进程 CWD —— 容器里 CWD 就是 /app，也就是
+#   **代码目录**的 bind mount；loguru 又配了 rotation="10 MB"，实测一天就在代码目录里
+#   轮转出 ~60 MB 的 realtime.<时间戳>.log。那些文件已移入 backups/cleanup-20260917/。
+_PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
+_LOG_DIR = os.path.join(_PROJECT_ROOT, "logs")
+_REALTIME_LOG = os.path.join(_LOG_DIR, "realtime.log")
+
+
 class FileLogCollector:
     """基于文件监控的日志收集器"""
     
@@ -31,21 +40,20 @@ class FileLogCollector:
         """设置文件监控"""
         # 查找日志文件
         possible_files = [
-            "xianyu.log",
-            "app.log", 
-            "system.log",
-            "logs/xianyu.log",
-            "logs/app.log"
+            os.path.join(_LOG_DIR, "xianyu.log"),
+            os.path.join(_LOG_DIR, "app.log"),
+            os.path.join(_LOG_DIR, "system.log"),
+            _REALTIME_LOG,
         ]
-        
+
         for file_path in possible_files:
             if os.path.exists(file_path):
                 self.log_file = file_path
                 break
-        
+
         if not self.log_file:
-            # 如果没有找到现有文件，创建一个新的
-            self.log_file = "realtime.log"
+            # 没找到既有文件就新建 —— 落在 logs/ 下，不放代码目录
+            self.log_file = _REALTIME_LOG
             
         # 设置loguru输出到文件
         self.setup_loguru_file_output()
@@ -59,8 +67,8 @@ class FileLogCollector:
         try:
             from loguru import logger
             
-            # 确保logs目录存在
-            logs_dir = Path("logs")
+            # 确保 logs 目录存在（绝对路径，见文件头说明）
+            logs_dir = Path(_LOG_DIR)
             logs_dir.mkdir(parents=True, exist_ok=True)
             
             # 添加实时日志文件输出（用于Web界面实时监控）
@@ -76,7 +84,7 @@ class FileLogCollector:
             
             # 添加按日期轮转的日志文件输出到logs目录
             logger.add(
-                "logs/xianyu_{time:YYYY-MM-DD}.log",
+                os.path.join(_LOG_DIR, "xianyu_{time:YYYY-MM-DD}.log"),
                 format="{time:YYYY-MM-DD HH:mm:ss.SSS} | {level: <8} | {name}:{function}:{line} - {message}",
                 level="INFO",
                 rotation="00:00",  # 每天午夜轮转

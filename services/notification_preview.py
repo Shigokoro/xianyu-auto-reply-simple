@@ -11,12 +11,11 @@
   否则占位符不会被替换，操作者会在飞书/Bark 里收到字面量 {account_id}。
   这条以前只能靠人肉比对两个列表。
 
-★ 如实记录一个**本次未修改**的不一致（留给用户决策）：
-  DB 的 notification_templates 有 **8** 种类型（多一个 account_paused，真实发送路径
-  XianyuAutoAsync.send_account_paused_notification 正在用它），但
-  SUPPORTED_NOTIFICATION_TEMPLATE_TYPES 只列了 **7** 种 —— 于是
-  GET/PUT /notification-templates/account_paused 与带 account_paused 的测试发送都会被 400 拒绝。
-  本模块的 test_data 里**原样保留**了 account_paused 条目，上层一旦放行即可直接用。
+★ 那个不一致已于 2026-09-17 修掉（用户批准）：account_paused 已补进
+  SUPPORTED_NOTIFICATION_TEMPLATE_TYPES（第 8 种），与建表 CHECK 约束
+  （db_manager.py:922 里本来就有它）和真实发送路径
+  （XianyuAutoAsync.send_account_paused_notification）对齐。
+  本模块的 test_data 里本来就备好了它的条目，无需改动。
 """
 import re
 from typing import Any, Dict, Iterable, List, Mapping

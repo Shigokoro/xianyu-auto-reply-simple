@@ -18,6 +18,11 @@ import aiohttp
 from loguru import logger
 
 
+# ★ 2026-09-17：补上 'account_paused'（第 8 种）。
+#   事实依据：db_manager.py:922 的建表 CHECK 约束里**就有**它（8 种），
+#   XianyuAutoAsync.send_account_paused_notification()（:1216/:1226/:1241）真实在用它，
+#   services/notification_preview.py 也早已备好它的测试数据 —— 只有这份白名单漏了，
+#   导致 GET/PUT /notification-templates/account_paused 与它的测试发送都被 400 拒。
 SUPPORTED_NOTIFICATION_TEMPLATE_TYPES = (
     'message',
     'token_refresh',
@@ -26,6 +31,7 @@ SUPPORTED_NOTIFICATION_TEMPLATE_TYPES = (
     'face_verify',
     'password_login_success',
     'cookie_refresh_success',
+    'account_paused',
 )
 
 

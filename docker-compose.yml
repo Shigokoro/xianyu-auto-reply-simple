@@ -82,6 +82,15 @@ services:
       - TOKEN_REFRESH_INTERVAL=${TOKEN_REFRESH_INTERVAL:-3600}
       - TOKEN_RETRY_INTERVAL=${TOKEN_RETRY_INTERVAL:-300}
       - MESSAGE_EXPIRE_TIME=${MESSAGE_EXPIRE_TIME:-300000}
+    # ★ 2026-09-17 新增：容器 stdout 日志轮转。
+    #   原来用默认的 json-file 驱动、且**没有 max-size**（宿主也没有 /etc/docker/daemon.json），
+    #   stdout 日志无限增长地堆在系统卷上（实测约 30 MB/天）。
+    #   ⚠️ 本项**要重建容器才生效**（docker compose up -d），不是改文件即生效。
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8090/health"]
       interval: 30s

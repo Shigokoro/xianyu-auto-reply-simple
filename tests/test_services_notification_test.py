@@ -92,17 +92,17 @@ class TestInvariants(unittest.TestCase):
             checked += 1
         self.assertGreater(checked, 0, "没有拿到任何默认模板，断言等于没跑")
 
-    def test_account_paused_has_data_though_not_supported(self):
-        """如实记录已知不一致：account_paused 真实在用但不在白名单里。
+    def test_account_paused_is_now_supported(self):
+        """account_paused 已放行（2026-09-17，用户批准）。
 
-        本用例**不**断言它应当受支持（那是行为变更，需用户决策），
-        只钉住"数据已经备好，一旦上层放行即可直接用"。
+        原来这里是 assertNotIn + 注释「若已放行，请连同本用例一起更新」—— 现在正是那时候。
+        事实依据：db_manager.py:922 的建表 CHECK 里就有它、XianyuAutoAsync 的真实发送路径在用它。
         """
         if not HAVE_DISPATCHER:
             self.skipTest("notification_dispatcher 依赖不可用")
         self.assertIn("account_paused", self.data, "account_paused 的测试数据不应被顺手删掉")
-        self.assertNotIn("account_paused", SUPPORTED_NOTIFICATION_TEMPLATE_TYPES,
-                         "这条不一致仍在（若已放行，请连同本用例一起更新）")
+        self.assertIn("account_paused", SUPPORTED_NOTIFICATION_TEMPLATE_TYPES,
+                      "account_paused 应在白名单里（与建表 CHECK 约束保持一致）")
 
 
 if __name__ == "__main__":

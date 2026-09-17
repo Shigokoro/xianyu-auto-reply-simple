@@ -8106,6 +8106,14 @@ class XianyuLive:
     @staticmethod
     def _is_manual_slider_takeover_active() -> bool:
         """当前是否处于人工滑块接管模式（与 XianyuSliderStealth 的判定保持一致）。"""
+        # 0) 强制人工标记文件 data/manual_slider_mode —— 优先级最高，存在即生效。
+        #    ★ 2026-09-17 实现：此前该标记只写在文档与两个 .bat 里，代码从不读它。
+        try:
+            from kernel.slider_stealth import is_manual_slider_forced
+            if is_manual_slider_forced():
+                return True
+        except Exception:
+            pass
         raw = (os.environ.get('XY_ENABLE_AUTO_SLIDER', '') or '').strip().lower()
         if raw in {'1', 'true', 'yes', 'on'}:
             return False

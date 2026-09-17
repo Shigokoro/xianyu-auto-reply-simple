@@ -59,7 +59,11 @@ def main():
         if t == "message" and st != 200:
             fails.append("message 模板读不到")
         if t == "account_paused":
-            print("   ↑ 已知不一致的活证据：库里**有**这个模板，但接口按白名单拒绝它")
+            # ★ 2026-09-17：account_paused 已补进 SUPPORTED_NOTIFICATION_TEMPLATE_TYPES，
+            #   这条路由现在**应当**返回 200（原先这里打印的是"已知不一致的活证据"）。
+            if st != 200:
+                fails.append("account_paused 模板读不到（白名单应已放行）")
+            print("   ↑ 已放行：库、建表 CHECK 约束与白名单现在一致（2026-09-17 修）")
 
     st, body = call("POST", "/notification-templates/test", token=tok,
                     body={"template_type": "nope", "template": "x"})

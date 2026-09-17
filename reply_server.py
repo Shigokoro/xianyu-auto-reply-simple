@@ -10287,6 +10287,16 @@ async def upload_database_backup(admin_user: Dict[str, Any] = Depends(require_ad
         return backup_upload.upload_ok(backup_current_path, len(test_users))
 
     except HTTPException:
+        # ★ 2026-09-17 修：原先这里直接 raise、不清理临时文件 —— 而上面的「缺表」分支
+        #   （missing_tables 那条）抛的正是 HTTPException，于是 temp_backup_*.db
+        #   永久残留在进程 CWD（容器里就是 /app 这个代码目录 bind）。
+        #   注意：不能放进上面的验证 try 的 finally —— 该文件在成功路径还要 shutil.move
+        #   去替换数据库；这里只在**异常退出**时清。
+        if 'temp_file_path' in locals() and os.path.exists(temp_file_path):
+            try:
+                os.remove(temp_file_path)
+            except OSError:
+                pass
         raise
     except Exception as e:
         log_with_user('error', f"上传数据库备份失败: {str(e)}", admin_user)

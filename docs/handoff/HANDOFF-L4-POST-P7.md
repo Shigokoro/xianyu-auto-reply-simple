@@ -137,17 +137,28 @@ B-2/B-3/B-4 三个 UI 改进完成、C3 已走 16 段、三页逐功能识图已
    `HTTPException(400)`，会绕过清理，在容器工作目录（= 绑定的部署目录）留下
    `temp_backup_*.db`。触发条件：上传一个能打开但缺 users/cookies 表的 .db（含空文件）。
    权限是 admin-only，危害是磁盘垃圾 + 目录污染，不是提权。修法（一行）：把删除挪到
-   `finally`/兜底 `except Exception` 里再 re-raise。**等你拍板再动。**
+   `finally`/兜底 `except Exception` 里再 re-raise。
+
+★ **2026-09-17 已修（用户批准）**：清理加在 `except HTTPException` 那一支 —— **不能**放进上面
+验证 try 的 `finally`，因为该文件在**成功路径**还要 `shutil.move` 去替换数据库。
+守卫见 `tests/test_backup_upload_cleanup.py`（含「成功路径仍要 move」的阳性对照）。
 
 ★ **发现上报（第 13 段，未擅自修改）**：测试通知的 Bark 那一支用
    `urllib.parse.quote(template)`，而 quote 的默认 `safe='/'` —— 正文里的 **/** 不会被编码，
    路径会多出一级（`测试通知/a/b` 而不是 `测试通知/a%2Fb`），Bark 侧大概率 404 或把多余那级
-   当参数。修法一行（`quote(tpl, safe='')`），但会改变线上行为，故只在测试里把**现状**钉住
-   （将来有人改 safe='' 时那条用例会红，提醒来看这条上报）。
+   当参数。修法一行（`quote(tpl, safe='')`），但会改变线上行为，故当时只在测试里把**现状**钉住。
 
-★ **仍未处理（等用户拍板）**：account_paused 不在 SUPPORTED_NOTIFICATION_TEMPLATE_TYPES 里，
-但 DB 有该模板且真实发送路径在用 → 面板列得出、打不开/存不了/测不了；C2 剩余 3 族是否扩工厂；
-面板菜单可见性；品牌图标是否换用备选方案（cand_b_xy / cand_c_l4 / cand_d_reply_check）。
+★ **2026-09-17 已修（用户批准）**：改为 `quote(tpl, safe='')`。那条「双跑对拍」用例已按 §8 同步：
+含 `/` 的用例移出对拍（它原本把 bug 钉住了），新增 `test_bark_url_encodes_slash_in_template`
+钉住修复后的行为（正文里不得再有 `/`、且须含 `%2F`）。
+
+★ **2026-09-17 更新**：
+- `account_paused` —— **已放行**（用户批准）。依据：`db_manager.py:922` 的建表 CHECK 约束里本来就有它
+  （共 8 种），`XianyuAutoAsync.send_account_paused_notification()` 真实在用，`services/notification_preview.py`
+  也早已备好它的测试数据 —— 只有白名单漏了它。已补为第 8 种，并同步 `tests/test_services_notification_test.py`。
+- 品牌图标 —— **已决策并落地**：用自绘的小鱼（= 本仓 `1f430d7` 那张），并恢复「有意变更须同步
+  `BRAND_ICON_MD5`」的守卫，见 `tools/brand_icon_meta.py`。备选方案不再需要。
+- 仍**未处理**：C2 剩余 3 族是否扩工厂；面板菜单可见性。
 
 ## 4. 待办
 1. **⑤ 账号「言情诗心」恢复启用 + SC3 真机推送**（需要用户）。
@@ -226,11 +237,12 @@ B-2/B-3/B-4 三个 UI 改进完成、C3 已走 16 段、三页逐功能识图已
 - **九条链路核查全 PASS** · `healthy` · `/health` 200 · 部署源对账 PASS
 - 镜像 `5c51ad2150c8`（含到 C3 第 16 段那笔），容器已 `compose up -d --no-build` 重建到该镜像
 
-★ **仍等你拍板的三项**（都不在目标清单里，属「发现的问题」，按『生产变更须用户确认』未擅自修）：
-1. `POST /admin/backup/upload` 的「缺表」分支会泄漏 `temp_backup_*.db`（修法一行）。
-2. Bark 那支用 `quote(template)` 的默认 `safe='/'`，正文含 `/` 时不转义、路径多一级（修法一行）。
-3. `account_paused` 不在 `SUPPORTED_NOTIFICATION_TEMPLATE_TYPES` 里 —— 库里有该模板、真实发送路径在用，
-   面板却列得出、打不开/存不了/测不了。
+★ **当时等你拍板的三项 —— 2026-09-17 已全部修掉**（用户批准；都不在目标清单里，属「发现的问题」）：
+1. `POST /admin/backup/upload` 的「缺表」分支泄漏 `temp_backup_*.db` —— **已修**（清理挪到
+   `except HTTPException` 分支）+ 守卫 `tests/test_backup_upload_cleanup.py`。
+2. Bark 的 `quote(template)` 默认 `safe='/'` —— **已修**（`safe=''`）+ 对拍用例同步更新。
+3. `account_paused` 不在 `SUPPORTED_NOTIFICATION_TEMPLATE_TYPES` 里 —— **已放行**（补为第 8 种，
+   与 `db_manager.py:922` 的建表 CHECK 约束对齐）。
 
 ★ **唯一未完成项**：⑤ 账号「言情诗心」恢复启用 + SC3 真机推送，**阻塞在用户凭据**
 （需要 `sctp` SendKey + uid + 能出外网的环境）。工具已就绪：`tools/sc3_push_check.py`。

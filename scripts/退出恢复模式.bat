@@ -1,11 +1,14 @@
 @echo off
 chcp 65001 >nul
-echo 退出人工接管模式，二选一：
-echo   1. 断开 VNC 客户端 —— 人工接管的判据之一是「有 VNC 客户端连接」；
-echo   2. 若你用过 XY_ENABLE_AUTO_SLIDER=0，把它改回 1 并重启容器。
-echo.
-REM ★ 2026-09-17 订正：原脚本删除 data\manual_slider_mode 标记文件 —— 那是**空操作**，
-REM   代码里没有任何地方读它（核实：XianyuAutoAsync.py:8107）。已移除该动作。
-REM   原先失败分支里打印的 Z:\_NAS\_config\xianyu-auto-reply-fix\... 也是改名前的旧路径。
-echo.
+set "DATADIR=Z:\_NAS\_config\xianyu-auto-reply-simple-data\data"
+set "MARKER=%DATADIR%\manual_slider_mode"
+del /q "%MARKER%" >nul 2>&1
+if not exist "%MARKER%" (
+    echo [OK] 已删除强制人工接管标记，系统回到自动模式。
+    echo      注意：若此时仍有 VNC 客户端连着，仍会按人工接管处理 —— 那是另一条判据
+    echo      （有 VNC 连接 / 最近 5 分钟内连过）。要彻底回自动，请一并断开 VNC。
+) else (
+    echo [失败] 标记文件删除失败。请确认 Z: 盘已映射，或手动删除：
+    echo   %MARKER%
+)
 pause

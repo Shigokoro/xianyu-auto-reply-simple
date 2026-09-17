@@ -77,10 +77,14 @@
 3. **容器 stdout 日志无轮转**：`json-file` 驱动且无 `max-size`/`max-file`，宿主也没有 `/etc/docker/daemon.json`。日志落在**系统卷**上（约 30 MB/天）。建议给 compose 加 logging 配置。
 4. **心跳等例行事件用 WARNING 打**：全天 925 条，既埋真警告也让日文件涨到 5.2 MB/天。建议降 DEBUG。
 5. **测试日志污染生产日志**：用例跑在生产容器里，测试的 ERROR 会写进当天日志（约 7,500 行/天）。建议测试期用独立的 `LOG_DIR`。
-6. **三项已上报、待用户拍板**（都不在已完成清单里，按「生产变更须确认」未擅自修）：
-   - `POST /admin/backup/upload` 的「缺表」分支会**泄漏** `temp_backup_*.db`（修法一行）
-   - Bark 那支 `urllib.parse.quote(template)` 默认 `safe='/'`，正文含 `/` 时不转义、路径多一级（修法一行）
-   - `account_paused` 不在 `SUPPORTED_NOTIFICATION_TEMPLATE_TYPES` 里 —— 库里有该模板、真实发送路径在用，面板却列得出但打不开/存不了/测不了
+6. ~~三项已上报、待用户拍板~~ → **2026-09-17 已全部修掉**（用户批准）：
+   - `POST /admin/backup/upload` 的「缺表」分支泄漏 `temp_backup_*.db` —— 已修（清理挪到
+     `except HTTPException` 分支；守卫 `tests/test_backup_upload_cleanup.py`）
+   - Bark 的 `quote(template)` 默认 `safe='/'` —— 已修（`safe=''`；对拍用例按 §8 同步更新）
+   - `account_paused` 不在白名单 —— 已放行（补为第 8 种，与建表 CHECK 约束对齐）
+   - 同时修掉的运行期问题：日志写进**代码目录**（`file_log_collector.py` 用相对路径
+     `realtime.log`，一天轮转出 ~60 MB → 已改绝对路径落 `logs/`）、容器 stdout 无轮转
+     （compose 加 `logging` max-size 10m×5）、两处 `_vis` 临时产物（其一 HTTP 可达）。
 7. **SC3 真机推送验收**：需用户提供 `sctp` SendKey + uid + 能出外网的环境。工具 `tools/sc3_push_check.py` 已就绪（HTTP 层与业务层**分开判定**，不把 HTTP 200 当业务成功）。
 
 ## 第七步：已知陷阱（写代码时会撞上的）
