@@ -142,31 +142,21 @@ class TestPayloads(unittest.TestCase):
             self.assertEqual(ns.bark_url(srv, key, tpl), original_bark_url(srv, key, tpl),
                              repr((srv, key, tpl)))
 
-    def test_bark_url_encodes_slash_in_template(self):
-        """★ 2026-09-17 修：quote 默认 safe='/'，正文里的 / 不会被编码，
-        Bark 会把正文当成多级路径切开。这里钉住修复后的行为。"""
-        url = ns.bark_url('https://api.day.app', 'K', '多行\n/斜杠 空格')
-        self.assertTrue(url.startswith('https://api.day.app/K/测试通知/'), url)
-        body = url.split('/测试通知/', 1)[1]
-        self.assertNotIn('/', body, '正文里的 / 必须被百分号编码，否则 Bark 会当成多级路径')
-        self.assertIn('%2F', body)
 
-    def test_bark_url_does_not_escape_slash(self):
-        """★★ 发现上报（未擅自修改）：urllib.parse.quote 的默认 safe='/'，
-        所以正文里的 / **不会**被编码 —— 原实现就是这么写的。
+    def test_bark_url_now_escapes_slash(self):
+        """★ 2026-09-17 已修（用户批准）：quote 显式 safe=''，正文里的 / 会被编码。
 
-        后果：正文含 / 时 Bark 路径多出一级（『测试通知/a/b』而不是『测试通知/a%2Fb』），
-        Bark 会把多余的那级当成参数或返回 404。修法是一行（quote(tpl, safe='')），
-        但那会改变线上行为，按「纯函数抽取不改行为」的规矩留在这里由用户拍板。
-
-        本用例把**现状**钉住：将来有人改 safe='' 时，这里会红，提醒去看这条上报。
+        历史：这条用例原名 test_bark_url_does_not_escape_slash，作用是**把当时的现状钉住**
+        —— 原实现 quote(tpl) 用默认 safe='/'，正文含 / 时 Bark 路径会多出一级
+        （『测试通知/a/b』而不是『测试通知/a%2Fb』），Bark 会把多余那级当参数或返回 404。
+        用户批准后改成 safe=''，本用例随之翻转，改为断言修复后的行为。
         """
         got = ns.bark_url('https://h', 'K', 'a/b')
-        self.assertIn('/测试通知/a/b', got, '现状：/ 未被转义（quote 默认 safe 含 /）')
-        self.assertNotIn('a%2Fb', got)
-        # 有区分度：safe='' 才会得到 %2F，而那正是需要用户拍板的那个改动
+        self.assertIn('/测试通知/a%2Fb', got, '修复后：/ 必须被编码成 %2F')
+        self.assertNotIn('/测试通知/a/b', got)
+        # 区分度：safe='' 才会得到 %2F —— 与默认行为明显不同
         import urllib.parse
-        self.assertIn('a%2Fb', urllib.parse.quote('a/b', safe=''))
+        self.assertEqual(urllib.parse.quote('a/b', safe=''), 'a%2Fb')
         self.assertNotEqual(urllib.parse.quote('a/b'), urllib.parse.quote('a/b', safe=''))
 
     def test_bark_url_escapes_non_ascii_and_space(self):
