@@ -35,7 +35,7 @@
 # 推送（逐文件 ssh 写入 + md5 校验）—— 新增的 tests/ 与 tools/ 也必须推
 & '.\tools\push.ps1' -Files 'reply_server.py','tests/test_xxx.py'
 
-# 四道门禁：容器可用 / VNC 可用 / 部署源一致 / AST 契约 / 运行时路由表 / 容器全量用例 / 残留 {}
+# 门禁：容器可用 / VNC 可用 / 部署源一致 / AST 契约 / 运行时路由表 / 容器全量用例 / 残留 {}
 & '.\tools\gate.ps1'
 ```
 
@@ -94,7 +94,7 @@
 - 日志里出现过**非 ASCII 连字符**的测试账号名 —— 用字符串标记过滤会漏，别只信 ASCII 标记。
 - 写内容进 Python/JS 文件时，别让**反引号、美元花括号、ASCII 双引号**破坏外层模板 —— 用数组 join 或占位符拼接。
 - 本机 PowerShell **不支持 heredoc**：多行 commit message 先写文件再 `git commit -F <文件>`。
-- 容器内跑用例：`docker exec -w /app -e DB_PATH=/tmp/l4-test.db xianyu-auto-reply-simple python3 -m unittest <模块>`（库必须先拷到 `/tmp` 副本，用例永不碰生产库）
+- 容器内跑用例：`docker exec -w /app -e DB_PATH=/tmp/l4-test.db -e XY_LOG_DIR=/tmp/l4-test-logs xianyu-auto-reply-simple python3 -m unittest <模块>`（库先拷 `/tmp` 副本，用例永不碰生产库；`XY_LOG_DIR` 让测试日志也别写进生产日志 —— 2026-09-17 加）
 
 --- 提示词结束 ---
 

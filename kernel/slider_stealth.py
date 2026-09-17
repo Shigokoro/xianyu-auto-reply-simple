@@ -1055,6 +1055,54 @@ def is_manual_slider_forced() -> bool:
         return False
 
 
+# ---------------------------------------------------------------- 日志与调试快照目录
+# ★ 2026-09-17：统一走绝对路径，并支持 XY_LOG_DIR 覆盖。
+#   原实现用相对路径 "logs/slider_debug"，随进程 CWD 漂移 —— 容器里 CWD=/app（代码目录 bind）。
+#   XY_LOG_DIR 的用途之一：跑测试时指到 /tmp，别污染生产日志。
+_LOG_DIR = (os.environ.get("XY_LOG_DIR", "") or "").strip() or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs")
+_SLIDER_DEBUG_DIR = os.path.join(_LOG_DIR, "slider_debug")
+
+# slider_debug 保留策略（2026-09-17 新增）。
+# 每次滑块尝试写 4 个文件，而此前**没有任何自动清理** —— 实测堆到 9,285 文件 / 1.3 GB。
+# 两条硬上限（文件数 / 总字节），超出就按 mtime 从旧到新删。可用环境变量调。
+SLIDER_DEBUG_MAX_FILES = int(os.environ.get("XY_SLIDER_DEBUG_MAX_FILES", "400") or 400)
+SLIDER_DEBUG_MAX_BYTES = int(
+    os.environ.get("XY_SLIDER_DEBUG_MAX_BYTES", str(200 * 1024 * 1024)) or (200 * 1024 * 1024))
+
+
+def prune_slider_debug(debug_dir: Optional[str] = None) -> int:
+    """把 slider_debug 目录收敛到上限内（按 mtime 从旧到新删）。返回删除的文件数。"""
+    target = debug_dir or _SLIDER_DEBUG_DIR
+    try:
+        entries = []
+        for root, _dirs, files in os.walk(target):
+            for name in files:
+                full = os.path.join(root, name)
+                try:
+                    entries.append((os.path.getmtime(full), os.path.getsize(full), full))
+                except OSError:
+                    pass
+        if not entries:
+            return 0
+        entries.sort()  # 最旧在前
+        total = sum(size for _t, size, _p in entries)
+        idx = 0
+        removed = 0
+        while idx < len(entries) and (len(entries) - idx > SLIDER_DEBUG_MAX_FILES
+                                      or total > SLIDER_DEBUG_MAX_BYTES):
+            try:
+                os.remove(entries[idx][2])
+                total -= entries[idx][1]
+                removed += 1
+            except OSError:
+                pass
+            idx += 1
+        return removed
+    except Exception:
+        return 0
+
+
 class XianyuSliderStealth:
     _verification_notification_lock = threading.Lock()
     _verification_notification_cache: Dict[Tuple[str, str, str], float] = {}
@@ -3350,8 +3398,10 @@ class XianyuSliderStealth:
     def _save_debug_snapshot(self, reason: str, search_target=None):
         """保存失败现场，方便比对页面状态和风控返回。"""
         try:
-            debug_dir = os.path.join("logs", "slider_debug")
+            debug_dir = _SLIDER_DEBUG_DIR
             os.makedirs(debug_dir, exist_ok=True)
+            # ★ 先收敛再写入：此前无任何清理机制，实测堆到 9,285 文件 / 1.3 GB
+            prune_slider_debug(debug_dir)
 
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
             safe_reason = "".join(

@@ -22,7 +22,9 @@ def log_captcha_event(cookie_id: str, event_type: str, success: bool = None, det
     """简单记录滑块验证事件到txt文件"""
     try:
         import os
-        log_dir = 'logs'
+        # ★ 2026-09-17：绝对路径 + 支持 XY_LOG_DIR（原为相对路径 'logs'，随进程 CWD 漂移）
+        log_dir = (os.environ.get('XY_LOG_DIR', '') or '').strip() or os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'logs')
         os.makedirs(log_dir, exist_ok=True)
         log_file = os.path.join(log_dir, 'captcha_verification.txt')
 

@@ -263,7 +263,9 @@ def log_captcha_event(cookie_id: str, event_type: str, success: bool = None, det
         details: 详细信息
     """
     try:
-        log_dir = 'logs'
+        # ★ 2026-09-17：绝对路径 + 支持 XY_LOG_DIR（原为相对路径 'logs'，随进程 CWD 漂移）
+        log_dir = (os.environ.get('XY_LOG_DIR', '') or '').strip() or os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), 'logs')
         os.makedirs(log_dir, exist_ok=True)
         log_file = os.path.join(log_dir, 'captcha_verification.txt')
 
@@ -14123,7 +14125,7 @@ class XianyuLive:
         except Exception:
             pass
         self.heartbeat_task = None
-        logger.warning(f"【{self.cookie_id}】已暂停心跳任务（引用已清理）")
+        logger.info(f"【{self.cookie_id}】已暂停心跳任务（引用已清理）")
         return True
 
     async def ensure_heartbeat(self, ws=None):
@@ -14185,7 +14187,7 @@ class XianyuLive:
             self.pending_heartbeat_mids.append(heartbeat_mid)
             await asyncio.wait_for(ws.send(json.dumps(msg)), timeout=2.0)
             self.last_heartbeat_time = time.time()
-            logger.warning(f"【{self.cookie_id}】心跳包已发送 [ID:{heartbeat_mid}]")
+            logger.debug(f"【{self.cookie_id}】心跳包已发送 [ID:{heartbeat_mid}]")
         except asyncio.TimeoutError:
             raise ConnectionError("心跳发送超时，WebSocket可能已断开")
         except asyncio.CancelledError:
@@ -14208,7 +14210,7 @@ class XianyuLive:
 
                     # 检查WebSocket连接状态
                     if ws.closed:
-                        logger.warning(f"【{self.cookie_id}】WebSocket连接已关闭，停止心跳循环")
+                        logger.info(f"【{self.cookie_id}】WebSocket连接已关闭，停止心跳循环")
                         break
 
                     await self.send_heartbeat(ws)
@@ -14268,7 +14270,7 @@ class XianyuLive:
                 self.pending_heartbeat_mids.remove(response_mid)
             except ValueError:
                 pass
-            logger.warning(f"【{self.cookie_id}】心跳响应正常 [ID:{response_mid}]")
+            logger.debug(f"【{self.cookie_id}】心跳响应正常 [ID:{response_mid}]")
             return True
         except Exception as e:
             logger.error(f"处理心跳响应出错: {self._safe_str(e)}")
@@ -14600,7 +14602,7 @@ class XianyuLive:
                 # ★ C-06：只做"确保有且只有一个心跳"，不无条件覆盖引用。
                 #   若刷新期间主循环已经重连并建好了绑新 ws 的心跳，这里不会再造一个孤儿。
                 if heartbeat_was_running:
-                    logger.warning(f"【{self.cookie_id}】重新启动心跳任务")
+                    logger.info(f"【{self.cookie_id}】重新启动心跳任务")
                     await self.ensure_heartbeat()
 
                 if success:
@@ -17982,7 +17984,8 @@ class XianyuLive:
                             self._reset_stream_activity_state(self.last_successful_connection)
 
                             # 记录后台任务启动前的状态
-                            logger.warning(f"【{self.cookie_id}】准备启动后台任务 - 当前状态: heartbeat={self.heartbeat_task}, token_refresh={self.token_refresh_task}, cleanup={self.cleanup_task}, cookie_refresh={self.cookie_refresh_task}, stream_watchdog={self.stream_watchdog_task}")
+                            # 例行启动信息，不是告警（2026-09-17 由 warning 降为 info）
+                            logger.info(f"【{self.cookie_id}】准备启动后台任务 - 当前状态: heartbeat={self.heartbeat_task}, token_refresh={self.token_refresh_task}, cleanup={self.cleanup_task}, cookie_refresh={self.cookie_refresh_task}, stream_watchdog={self.stream_watchdog_task}")
                             
                             # 启动心跳任务（依赖WebSocket，每次重连都需要重启）
                             # ★ C-06：心跳任务只能从这个入口创建 ——

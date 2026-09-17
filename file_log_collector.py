@@ -17,7 +17,9 @@ from pathlib import Path
 #   **代码目录**的 bind mount；loguru 又配了 rotation="10 MB"，实测一天就在代码目录里
 #   轮转出 ~60 MB 的 realtime.<时间戳>.log。那些文件已移入 backups/cleanup-20260917/。
 _PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
-_LOG_DIR = os.path.join(_PROJECT_ROOT, "logs")
+# XY_LOG_DIR 可覆盖日志目录。用途之一：跑测试套件时指到 /tmp，避免测试日志污染生产日志
+# （用例跑在生产容器里，测试的 ERROR 原本会写进当天那本日志 —— 实测约 7,500 行/天）。
+_LOG_DIR = (os.environ.get("XY_LOG_DIR", "") or "").strip() or os.path.join(_PROJECT_ROOT, "logs")
 _REALTIME_LOG = os.path.join(_LOG_DIR, "realtime.log")
 
 
