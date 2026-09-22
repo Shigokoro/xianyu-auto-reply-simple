@@ -113,6 +113,11 @@
 - 容器 stdout 有轮转（`logging` json-file，max-size 10m × max-file 5）
 - 备份区只剩 `…-data/backups/upstream-xianyu-auto-reply-fix-7b9eabb.bundle`（3.9 MB，
   **上游 git 历史的唯一副本，别删**）
+- **2026-09-23 修 F10「收货后自动评价失效」**：`_recover_recent_missing_orders` 只补录"本地没有的单"，
+  已存在的单不看平台状态 → 本地永久停在 `shipped`，而自动补评价只认 `completed`
+  （只读取证：平台待评价 6 单 / 本地可做 0 单）。已修 + 7 例回归，
+  详见 `docs/handoff/HANDOFF-L4-POST-P7.md` §7。
+  ★ 未解决：WS「评价提醒 / 确认收货」实时链路 8 天 0 次（根因未证实）；巡检只扫最近 10 单。
 - 常用工具：`tools/gate.ps1` `push.ps1` `api_contract.py` `deploy_reconcile.py` `check_residue.py`
   `log_scan.py`（日志体检）`logs_prune.py`（清旧日志与滑块快照，**默认干跑**，加 `--apply` 才删）
   `path_recon.py` `account_status_check.py` `sc3_push_check.py` 与各组 `c3_*_link_check.py`
@@ -164,6 +169,16 @@
   `Expected ',' got ident`。做法：把带反引号的内容（markdown / 代码片段 / 替换对）写成
   **独立文件**，脚本只做「读文件 + 拼接」；或改用数组 join。
 - 内容里带反斜杠的，一律优先写成文件，别用字符串字面量拼。
+
+**Docker 镜像（构建残留）**
+- 每次 `docker compose up -d --build` 都会留下一条**无标签镜像链**：
+  `docker images -f dangling=true` 只显示**链顶**，删掉链顶会把父层"提升"成新的无标签镜像 ——
+  看着就像"删不掉"（实测：删 1 个，计数仍是 15）。
+- 正解是**整链清理**：`docker image prune -f`。2026-09-23 实测一次回收 **21.13 GB**
+  （镜像 25 → 10、dangling 15 → 0），8 个容器全程没动。
+- ★ **别用 `-a`**：那会连 `python:3.11-slim-bookworm`（Dockerfile 的 FROM 基础镜像）一起删掉。
+- `docker images -a` 里的 162 条大多是**当前镜像的祖先层**，它们本来就不该删（删了必报
+  "image has dependent child images"）—— 判断依据看 `--format={{.Parent}}` 的链。
 
 **git / 文件**
 - `git show --name-only` 对非 ASCII 路径输出**八进制转义** → 必须 `git -c core.quotepath=false`，

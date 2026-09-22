@@ -5775,6 +5775,29 @@ class XianyuLive:
                             f"order_id={order_id}, status={incoming_status or 'unknown'}"
                         )
                         recovered_count += 1
+                else:
+                    # ★ F10：平台状态要写回**已存在**的订单。
+                    #   旧行为只补录"本地没有的单"，已存在的单即便平台侧已经是「交易成功」
+                    #   也一律丢弃 —— 本地于是永久停在 shipped；而自动补评价
+                    #   （db_manager.get_pending_auto_comment_orders）只认 order_status='completed'，
+                    #   结果是买家收货后自动评价永不触发，只有手动路径能动
+                    #   （手动读的是平台「待评价列表」，不看本地状态）。
+                    #   生产实证（2026-09-23 只读取证）：平台待评价 6 单，本地状态
+                    #   shipped×5 / refunding×1，自动补评价一轮都没跑起来。
+                    #   合并规则交给 resolve_external_order_status（拒绝降级、拒绝未知状态），
+                    #   所以只有"确实需要纠正"时才写库。
+                    merged_status = self._resolve_external_order_status(
+                        existing_order.get('order_status'),
+                        incoming_status,
+                        source='recent_order_watchdog',
+                    )
+                    if merged_status and merged_status != current_status:
+                        if self._save_recent_order_candidate(candidate):
+                            logger.warning(
+                                f"【{self.cookie_id}】近期订单巡检纠正订单状态: "
+                                f"order_id={order_id}, {current_status or 'missing'} -> {merged_status}"
+                            )
+                            recovered_count += 1
 
                 if should_refresh_detail:
                     await self.fetch_order_detail_info(

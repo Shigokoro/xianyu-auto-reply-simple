@@ -51,6 +51,10 @@ ALLOW = {
         "这是该文件**改名前的旧名**，文档正是在记录它被 .gitignore 静默吃掉的那次事故（现为 notification_preview.py）",
     "utils/item_publisher.py":
         "文档原话就是「已不存在」——它随 item-publish 下线（f0bbc6c）被删除，这里是有意写出来的反例",
+    "tools/l4_gate.ps1":
+        "改名前的旧工具名（现为 tools/gate.ps1）；HANDOFF-PROMPT 那一段正是在记录 2026-09-17 的改名清理",
+    "tools/l4_push.ps1":
+        "改名前的旧工具名（现为 tools/push.ps1）；同上一行，属「记录已消失的路径」而非活引用",
 }
 
 LINK_RE = re.compile(r"\]\(([^)#:]+?)(?:#[^)]*)?\)")

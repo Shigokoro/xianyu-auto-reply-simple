@@ -252,3 +252,45 @@ B-2/B-3/B-4 三个 UI 改进完成、C3 已走 16 段、三页逐功能识图已
 
 ★ **唯一未完成项**：⑤ 账号「言情诗心」恢复启用 + SC3 真机推送，**阻塞在用户凭据**
 （需要 `sctp` SendKey + uid + 能出外网的环境）。工具已就绪：`tools/sc3_push_check.py`。
+
+## 7. 2026-09-23：修「收货后自动评价失效」（F10）
+
+**症状（用户报）**：商品收货之后的自动评价失效了，手动式可以。
+
+**取证（全部只读、可复现）**：
+
+- **本地库**：`completed` 且 `is_rated=0` 的订单 **0 条**（`completed` 22 条全部已评价、`shipped` 24 条）；
+  自动补评价的取数条件就是 `order_status='completed' AND COALESCE(is_rated,0)=0`
+  （`db_manager.get_pending_auto_comment_orders`）→ **没有可做的单，一轮都没跑起来**。
+- **平台侧**：只读调用 `fetch_merchant_rate_list`（手动按钮的数据源）→ **平台待评价 6 单**；
+  逐单与本地对比：`shipped`×5 / `refunding`×1，**没有一条是 completed**。
+  原文里 `finishTime=2026-09-22 13:10:43`（平台侧交易早已完成）。
+- **8 天日志**：`检测到评价提醒消息` / `快给ta一个评价吧` / `确认收货` / `交易成功` /
+  `系统消息状态候选` **全部 0 次** —— WebSocket 那条实时链路这段时间一次都没被触发。
+
+**根因（代码级，不是猜的）**：`_recover_recent_missing_orders`（每 900 秒一轮，实测 8 天 643 次、
+末次 2026-09-23 04:07 `scanned=10 candidates=10`，链路本身是好的）里，
+`_save_recent_order_candidate` 写在 `if not existing_order:` **里面** ——
+**本地已有的单，连平台状态都不看一眼**。
+于是本地状态永久停在 `shipped`：详情页解析常年 `unknown`（8 天 22 次），
+而兜底 `_platform_status_fallback` 只在 `fetch_order_detail_info` 内部被调用，
+没有任何自动链路会对 `shipped` 的单调它（`_get_stale_unsettled_orders` 只覆盖
+`processing` / `pending_payment`）。
+**手动能动**是因为 `/api/auto-comment/batch-rate` 读的是平台「待评价列表」，压根不看本地状态。
+
+**修复**：`XianyuAutoAsync.py` 的 `_recover_recent_missing_orders` 增加 else 分支 ——
+已存在的单走 `_resolve_external_order_status` 合并（拒绝降级、拒绝未知状态），
+只在确实需要纠正时才写库；写库仍复用 `_save_recent_order_candidate`，
+`platform_completed_at` 一起落库（自动补评价的 10 天回溯窗口用的就是它）。
+回归：`tests/test_domain_recent_watchdog_status.py`（7 例，含阴性对照：
+平台 `pending_ship` 不得把本地 `shipped` 降级；补录漏单的老路径不得被改坏）。
+
+**门禁**：AST 契约一致 · 运行时 206/206 · 容器全量 **722 用例全过** · 残留 `{}`。
+
+**顺带修的**：`tests/test_doc_references.py` 的 `ALLOW` 补了 2 条**改名前的旧工具名**
+（本文档与提示词在记录那次改名清理时有意写出来的），门禁由红转绿。
+
+**仍未解决 / 已知边界**（登记在 `docs/BACKLOG.md` 的 B-6）：
+① WS「评价提醒 / 确认收货」实时链路 8 天 0 次命中，**根因未证实**；
+② 巡检只扫**最近 10 单**，更早的订单不会被纠正；
+③ 订单详情页解析持续 `unknown` 的根因未查。
