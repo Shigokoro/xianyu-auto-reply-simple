@@ -117,7 +117,9 @@
   已存在的单不看平台状态 → 本地永久停在 `shipped`，而自动补评价只认 `completed`
   （只读取证：平台待评价 6 单 / 本地可做 0 单）。已修 + 7 例回归，
   详见 `docs/handoff/HANDOFF-L4-POST-P7.md` §7。
-  ★ 未解决：WS「评价提醒 / 确认收货」实时链路 8 天 0 次（根因未证实）；巡检只扫最近 10 单。
+  ★ 上线实跑（04:35 重启后）：巡检纠正 4 单 → 04:40 自动补评价 `success:4 failed:0`，
+  平台待评价 6 单 → 3 单（1 单退款单按规则不降级 + 2 单延迟收货）。
+  ★ 窗口同日 10 → 30 单（延迟收货实证）；未解决：WS「评价提醒 / 确认收货」实时链路 8 天 0 次（根因未证实）。
 - 常用工具：`tools/gate.ps1` `push.ps1` `api_contract.py` `deploy_reconcile.py` `check_residue.py`
   `log_scan.py`（日志体检）`logs_prune.py`（清旧日志与滑块快照，**默认干跑**，加 `--apply` 才删）
   `path_recon.py` `account_status_check.py` `sc3_push_check.py` 与各组 `c3_*_link_check.py`

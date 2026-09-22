@@ -5730,11 +5730,17 @@ class XianyuLive:
         logger.warning(f"【{self.cookie_id}】订单接口兜底未在前 {safe_limit} 笔订单中找到 {target_order_id}")
         return None, None
 
-    async def _recover_recent_missing_orders(self, max_orders: int = 10) -> int:
+    async def _recover_recent_missing_orders(self, max_orders: int = 30) -> int:
         from db_manager import db_manager
         from utils.order_history_sync import OrderHistoryPageFetcher, OrderHistorySyncError, normalize_order_history_status
 
-        safe_limit = max(1, min(int(max_orders or 10), 30))
+        # ★ F10 补：窗口从 10 提到 30。
+        #   实证（2026-09-23）：买家**延迟几天**才确认收货时，下单那一刻排在前 10 的单
+        #   早已被新单挤出窗口 —— 实测 3316403354001065352（09-16 下单 / 09-21 完成）与
+        #   5127403178871316542（09-10 下单 / 09-20 完成）就是这样一直停在 shipped、
+        #   自动补评价永远看不到它们。30 单在同一浏览器会话里只多翻 1 页（页大小 20），
+        #   成本可忽略；合并规则不变（仍拒绝降级与未知状态）。
+        safe_limit = max(1, min(int(max_orders or 30), 30))
         disabled_until = getattr(self, '_recent_order_watchdog_disabled_until', 0)
         if disabled_until and time.time() < disabled_until:
             remaining_minutes = int((disabled_until - time.time()) / 60)
@@ -14409,13 +14415,15 @@ class XianyuLive:
                     except Exception as order_recovery_e:
                         logger.error(f"【{self.cookie_id}】补偿刷新超时订单时出错: {self._safe_str(order_recovery_e)}")
 
-                    # 近期订单巡检：补偿 WebSocket 漏消息导致的“平台有订单、本地没入库”。
-                    # 只扫描少量最新订单，且只有详情确认待发货时才推进自动发货。
+                    # 近期订单巡检：补偿 WebSocket 漏消息导致的“平台有订单、本地没入库”，
+                    # 并把平台状态写回已存在的单（★ F10）。窗口 30 单 —— 买家延迟几天收货时，
+                    # 10 单窗口会把那单挤出去（实证见 _recover_recent_missing_orders 的注释）。
+                    # 只有详情确认待发货时才推进自动发货。
                     try:
                         last_recent_order_recovery = getattr(self, '_last_recent_order_recovery_time', 0)
                         current_time = time.time()
                         if current_time - last_recent_order_recovery > 900:
-                            recent_recovered_count = await self._recover_recent_missing_orders(max_orders=10)
+                            recent_recovered_count = await self._recover_recent_missing_orders(max_orders=30)
                             if recent_recovered_count > 0:
                                 logger.warning(
                                     f"【{self.cookie_id}】近期订单巡检补偿完成，处理 {recent_recovered_count} 个订单"

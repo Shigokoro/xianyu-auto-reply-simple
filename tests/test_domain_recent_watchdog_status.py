@@ -135,6 +135,25 @@ def _candidate(order_id: str, platform_status: str, **overrides) -> dict:
 class TestRecentWatchdogStatusContract(unittest.TestCase):
     """源码级守卫：补录分支不许被替换掉，纠正分支必须走合并规则。"""
 
+    @classmethod
+    def setUpClass(cls):
+        with open(APP, "r", encoding="utf-8") as fh:
+            cls.raw = fh.read()
+
+    def test_scan_window_covers_delayed_receipts(self):
+        """★ 实证：买家**延迟几天**才确认收货时，10 单窗口会把那单挤出去。
+
+        2026-09-23 实测两单（09-16 下单 / 09-21 完成、09-10 下单 / 09-20 完成）
+        一直停在 shipped，自动补评价永远看不到 → 窗口不得低于 30。
+        """
+        signature = re.search(
+            r"async def _recover_recent_missing_orders\(self, max_orders: int = (\d+)\)", self.raw)
+        self.assertIsNotNone(signature, "找不到巡检函数签名")
+        self.assertGreaterEqual(int(signature.group(1)), 30, "巡检窗口默认值至少 30 单")
+        call = re.search(r"_recover_recent_missing_orders\(max_orders=(\d+)\)", self.raw)
+        self.assertIsNotNone(call, "找不到常驻调用点")
+        self.assertGreaterEqual(int(call.group(1)), 30, "常驻调用点的窗口至少 30 单")
+
     def test_missing_order_branch_survives(self):
         body = watchdog_body()
         self.assertIn("if not existing_order:", body, "补录漏单的分支必须保留")

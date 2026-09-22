@@ -252,11 +252,15 @@ cookie 不同步」（例如 `self.cookies_str` 与 aiohttp session 自带 cooki
   收货当天比对。**别凭猜测改匹配表** —— 匹配表（`order_status_handler._match_system_status_from_text`）
   里的文案是从上游继承的，改它需要真实原文作依据。
 
-### 2. 近期订单巡检只扫最近 10 单
+### 2. 近期订单巡检的窗口（10 → 30 已改，边界仍在）
 
-- `_recover_recent_missing_orders(max_orders=10)`：更早的订单不会被纠正状态。
-  好在自动补评价的回溯窗口是 10 天（`AUTO_RATE_TASK_LOOKBACK_DAYS`），
-  正常节奏下两者大致对齐；但**积压场景**（例如又停跑几天）会漏。
-- 现在的兜底手段是手动跑面板的「历史订单同步」（`POST /api/orders/history-sync`，
+- **已改（2026-09-23，用户批准）**：窗口 10 → **30 单**
+  （`_recover_recent_missing_orders` 的默认值与常驻调用点；守卫在
+  `tests/test_domain_recent_watchdog_status.py` 的窗口断言里）。触发实证：
+  `3316403354001065352`（09-16 下单 / 09-21 完成）与 `5127403178871316542`
+  （09-10 下单 / 09-20 完成）——买家延迟几天收货，10 单窗口把那单挤了出去。
+- **边界仍在**：更早的订单（超出 30 单）不会被纠正；自动补评价的回溯窗口是 10 天
+  （`AUTO_RATE_TASK_LOOKBACK_DAYS`），正常节奏下两者大致对齐，**积压场景**（停跑几天）会漏。
+  兜底手段是手动跑面板的「历史订单同步」（`POST /api/orders/history-sync`，
   它会把平台状态写回已存在的单）。**要不要做成常驻任务，待用户拍板** ——
   代价是周期性起无头浏览器抓订单列表。
