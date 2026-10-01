@@ -8107,32 +8107,27 @@ class XianyuLive:
 
     @staticmethod
     def _get_local_token_browser_identity() -> Tuple[str, str]:
-        """让 Token 请求头与随后处理验证的本机浏览器版本保持一致。"""
-        full_version = '139.0.0.0'
-        browser_family = 'chrome'
+        """Token 请求头必须与"过验证的那个浏览器"同源（★ 2026-10-01 修复）。
+
+        实测旧行为：本仓有三套互不相同的身份 —— token 请求写死 Chrome/139、
+        有头滑块浏览器画像 Chrome/120、引擎真实身份 Chromium/147。
+        阿里风控把 x5sec 与 UA / sec-ch-ua 绑定，这种"指纹分裂"正是上游 issue
+        （23Star/xianyu-super-butler#62）判定的"验证通过后仍被 FAIL_SYS_USER_VALIDATE 拒"的成因。
+        现在与滑块浏览器共用唯一真源 utils/browser_identity：
+        本机真浏览器 > 容器内 Playwright 引擎真实版本 > 兜底常量。
+        """
+        from utils.browser_identity import resolve_browser_identity
+
+        local_info = {}
         try:
             from kernel.slider_stealth import XianyuSliderStealth
             detector = XianyuSliderStealth.__new__(XianyuSliderStealth)
-            info = detector._detect_local_browser_info() or {}
-            detected_version = str(info.get('version') or '').strip()
-            if re.fullmatch(r'\d+\.\d+\.\d+\.\d+', detected_version):
-                full_version = detected_version
-                browser_family = str(info.get('family') or 'chrome').lower()
+            local_info = detector._detect_local_browser_info() or {}
         except Exception as identity_error:
-            logger.debug(f"读取本机浏览器版本失败，使用兼容 UA: {identity_error}")
+            logger.debug(f"读取本机浏览器版本失败，改用引擎版本: {identity_error}")
 
-        major_version = full_version.split('.', 1)[0]
-        edge_suffix = f' Edg/{full_version}' if browser_family == 'edge' else ''
-        user_agent = (
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
-            f'(KHTML, like Gecko) Chrome/{full_version} Safari/537.36{edge_suffix}'
-        )
-        brand_name = 'Microsoft Edge' if browser_family == 'edge' else 'Google Chrome'
-        sec_ch_ua = (
-            f'"{brand_name}";v="{major_version}", "Chromium";v="{major_version}", '
-            '"Not_A Brand";v="24"'
-        )
-        return user_agent, sec_ch_ua
+        identity = resolve_browser_identity(local_info)
+        return identity["userAgent"], identity["secChUa"]
 
     @staticmethod
     def _is_manual_slider_takeover_active() -> bool:

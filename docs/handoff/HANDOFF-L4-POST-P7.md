@@ -308,3 +308,33 @@ B-2/B-3/B-4 三个 UI 改进完成、C3 已走 16 段、三页逐功能识图已
 ③ 订单详情页解析持续 `unknown` 的根因未查；
 ④ 合并规则**故意**不把 `refunding` 降级成 `completed`（`5127276639043007328` 即此类：
 平台已交易成功但本地在退款流程里）—— 这是安全性设计，不是缺陷。
+
+## 8. 2026-10-01：浏览器身份同源（UA / Client Hints）—— 修"指纹分裂"
+
+**症状**：账号卡在风控 —— `mtop.taobao.idlemessage.pc.login.token` 持续返回
+`FAIL_SYS_USER_VALIDATE`；人工过完滑块仍拿不到 token；连续两轮后进 30 分钟人工验证冷却。
+
+**已查明（本机实测，非推测）**：本仓有**三套互不相同**的浏览器身份 ——
+① Python token 请求写死 `Chrome/139`（容器内 `_detect_local_browser_info()` 返回 `{}`）；
+② 有头（VNC）滑块浏览器画像 `Chrome/120`；③ 引擎真实身份 `Chromium/147.0.7727.15`。
+且 `_apply_headless_network_fingerprint` **只在无头时**下发 Client Hints。
+上游 issue `23Star/xianyu-super-butler#62` 把这种"指纹分裂"判为
+「验证通过后仍被 FAIL_SYS_USER_VALIDATE 拒」的成因。
+
+- 新增唯一真源 `utils/browser_identity.py`：版本解析 = 本机真浏览器 > Playwright 引擎
+  （`chrome --version`，实测输出形如 `Google Chrome for Testing 147.0.7727.15`）> 兜底常量。
+- 三处全部改取真源：`_apply_runtime_browser_profile` / `_build_client_hint_profile` /
+  `XianyuAutoAsync._get_local_token_browser_identity`。
+- CDP `Network.setUserAgentOverride(userAgentMetadata)` 改为**有头 + 无头都下发**
+  （协议原文：userAgentMetadata "To be sent in Sec-CH-UA-* headers and returned in navigator.userAgentData"）。
+- **实测（容器内）**：token 请求与浏览器画像的 UA / sec-ch-ua **逐字相同**：
+  `Chrome/147.0.7727.15` + `"Not.A/Brand";v="8", "Chromium";v="147", "Google Chrome";v="147"`；
+  对照实验另证：CDP 覆盖后 **JS `navigator.userAgentData` 与 HTTP `sec-ch-ua` 同时变化**，
+  无头下的 `HeadlessChrome` 品牌也随之消失。
+- 回归：`tests/test_browser_identity.py`（13 例，含核心不变量"token 身份 == 浏览器身份"与两条结构守卫）。
+- 门禁：**736 用例全过** · 7 项全绿。
+
+**★ 未完成**：**容器尚未重启** —— 代码是 bind 挂载，运行中的进程仍是旧代码，此项**未生效**。
+
+**上游增量评估**：`docs/handoff/UPSTREAM-DELTA-2026-10-01.md` —— 其中两条**未跟进且高度可疑**
+（x5 挑战标记残留、验证失败判据假阳性），证据与适用性判断都已写明，**待拍板是否实装**。

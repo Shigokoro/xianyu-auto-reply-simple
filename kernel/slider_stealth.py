@@ -2359,46 +2359,32 @@ class XianyuSliderStealth:
             logger.debug(f"【{self.pure_user_id}】密码登录滑块运行时加固未命中可执行目标")
 
     def _apply_runtime_browser_profile(self, browser_features: Dict[str, Any]) -> Dict[str, Any]:
+        """把"运行时真实浏览器身份"落到画像上（★ 单一真源）。
+
+        ★ 2026-10-01 修复：容器内探测不到本机浏览器时，旧实现会退化成**画像里写死的
+        Chrome/120**，而引擎其实是 Chromium/147 —— UA 与 Client Hints 互相矛盾
+        （失败快照实测：UA=Chrome/120、navigator.userAgentData.brands=Chromium/147）。
+        现在统一走 utils/browser_identity.resolve_browser_identity 解析：
+        本机真浏览器 > Playwright 引擎真实版本 > 兜底常量。
+        """
+        from utils.browser_identity import resolve_browser_identity
+
         features = dict(browser_features)
 
         if os.name == 'nt':
             features['platform'] = 'Win32'
             features['timezone_id'] = 'Asia/Shanghai'
 
-        local_browser_info = getattr(self, "local_browser_info", None) or {}
-        full_version = str(local_browser_info.get("version") or "").strip()
-        major_version = str(local_browser_info.get("major_version") or "").strip()
-        if not full_version:
-            ua_match = re.search(r"Chrome/(\d+\.\d+\.\d+\.\d+)", str(features.get("user_agent") or ""))
-            if ua_match:
-                full_version = ua_match.group(1)
-                major_version = full_version.split(".", 1)[0]
-
-        if not full_version:
-            return features
-
-        browser_family = self._get_browser_family()
-        if browser_family == "edge":
-            features['user_agent'] = (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                f"(KHTML, like Gecko) Chrome/{full_version} Safari/537.36 Edg/{full_version}"
-            )
-            features['profile_id'] = (
-                f"win_edge_{major_version}_{features.get('viewport_width', 1600)}x"
-                f"{features.get('viewport_height', 900)}"
-            )
-        else:
-            features['user_agent'] = (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                f"(KHTML, like Gecko) Chrome/{full_version} Safari/537.36"
-            )
-            features['profile_id'] = (
-                f"win_chrome_{major_version}_{features.get('viewport_width', 1600)}x"
-                f"{features.get('viewport_height', 900)}"
-            )
-
-        features['browser_version'] = full_version
-        features['browser_major_version'] = major_version
+        identity = resolve_browser_identity(getattr(self, "local_browser_info", None) or {})
+        family = "edge" if identity.get("family") == "edge" else "chrome"
+        features['user_agent'] = identity["userAgent"]
+        features['profile_id'] = (
+            f"win_{family}_{identity['majorVersion']}_{features.get('viewport_width', 1600)}x"
+            f"{features.get('viewport_height', 900)}"
+        )
+        features['browser_version'] = identity["fullVersion"]
+        features['browser_major_version'] = identity["majorVersion"]
+        features['browser_identity_source'] = identity.get("source") or "unknown"
         return features
 
     def _warmup_slider_context(self, target_url: Optional[str] = None):
@@ -7065,62 +7051,19 @@ class XianyuSliderStealth:
             return t
     
     def _build_client_hint_profile(self, browser_features: Dict[str, Any]) -> Dict[str, Any]:
-        user_agent = str(browser_features.get("user_agent") or "")
-        version_match = re.search(r"Chrome/(\d+(?:\.\d+){0,3})", user_agent)
-        full_version = version_match.group(1) if version_match else "118.0.0.0"
-        major_version = full_version.split(".", 1)[0]
+        """Client Hints 画像 —— 实现已收归 utils/browser_identity（★ 单一真源）。
 
-        browser_family = self._get_browser_family()
-        brands = [{"brand": "Not.A/Brand", "version": "8"}]
-        full_version_list = [{"brand": "Not.A/Brand", "version": "8.0.0.0"}]
-        sec_ch_ua_parts = ['"Not.A/Brand";v="8"']
+        旧实现把这份构造写死在 kernel 里，Python 侧（token 请求）另外写了一份，
+        两处版本一漂移就出现"指纹分裂"（成因与实测见 utils/browser_identity 模块头部）。
+        """
+        from utils.browser_identity import build_client_hint_profile as _build_hints
 
-        if browser_family == "edge":
-            brands.extend([
-                {"brand": "Chromium", "version": major_version},
-                {"brand": "Microsoft Edge", "version": major_version},
-            ])
-            full_version_list.extend([
-                {"brand": "Chromium", "version": full_version},
-                {"brand": "Microsoft Edge", "version": full_version},
-            ])
-            sec_ch_ua_parts.extend([
-                f'"Chromium";v="{major_version}"',
-                f'"Microsoft Edge";v="{major_version}"',
-            ])
-        else:
-            brands.extend([
-                {"brand": "Chromium", "version": major_version},
-                {"brand": "Google Chrome", "version": major_version},
-            ])
-            full_version_list.extend([
-                {"brand": "Chromium", "version": full_version},
-                {"brand": "Google Chrome", "version": full_version},
-            ])
-            sec_ch_ua_parts.extend([
-                f'"Chromium";v="{major_version}"',
-                f'"Google Chrome";v="{major_version}"',
-            ])
-
-        sec_ch_ua = ", ".join(sec_ch_ua_parts)
-
-        return {
-            "userAgent": user_agent,
-            "fullVersion": full_version,
-            "majorVersion": major_version,
-            "brands": brands,
-            "fullVersionList": full_version_list,
-            "secChUa": sec_ch_ua,
-            "secChUaMobile": "?1" if browser_features.get("is_mobile") else "?0",
-            "secChUaPlatform": f'"{browser_features.get("platform") or "Windows"}"',
-            "platform": browser_features.get("platform") or "Windows",
-            "platformVersion": "10.0.0",
-            "architecture": "x86",
-            "bitness": "64",
-            "mobile": bool(browser_features.get("is_mobile")),
-            "model": "",
-            "wow64": False,
-        }
+        return _build_hints(
+            str(browser_features.get("user_agent") or ""),
+            family=self._get_browser_family(),
+            is_mobile=bool(browser_features.get("is_mobile")),
+            platform=str(browser_features.get("platform") or "Windows"),
+        )
 
     def _build_headless_extra_headers(self, browser_features: Dict[str, Any]) -> Dict[str, str]:
         hints = self._build_client_hint_profile(browser_features)
@@ -7131,7 +7074,17 @@ class XianyuSliderStealth:
         }
 
     def _apply_headless_network_fingerprint(self, page, browser_features: Dict[str, Any]):
-        if not self.headless or not self.context or not page:
+        """把 UA + Client Hints 下发到页面 —— **有头与无头都要下发**。
+
+        ★ 2026-10-01 修复：旧实现以 `not self.headless` 直接早退，于是**有头（VNC）链路**
+        完全没有 Client Hints 覆盖：浏览器以"UA 写 Chrome/120、Client Hints 说
+        Chromium/147"的分裂身份去过滑块；无头链路虽然覆盖了，却会暴露 HeadlessChrome 品牌。
+        协议依据：CDP `Network.setUserAgentOverride` 的 `userAgentMetadata` ——
+        "To be sent in Sec-CH-UA-* headers and returned in navigator.userAgentData"。
+        容器内对照实验（headless=True/False 各一次）证明：覆盖后 HTTP sec-ch-ua 与
+        JS navigator.userAgentData 完全一致，且身份版本 = 引擎真实版本。
+        """
+        if not self.context or not page:
             return
 
         try:
@@ -7158,9 +7111,12 @@ class XianyuSliderStealth:
                     },
                 },
             )
-            logger.info(f"【{self.pure_user_id}】已应用无头浏览器 UA/Client-Hints 网络层伪装")
+            logger.info(
+                f"【{self.pure_user_id}】已下发浏览器身份（有头/无头统一）: "
+                f"Chrome/{hints['fullVersion']} · {hints['secChUa']}"
+            )
         except Exception as e:
-            logger.warning(f"【{self.pure_user_id}】应用无头网络层指纹伪装失败: {e}")
+            logger.warning(f"【{self.pure_user_id}】下发浏览器身份失败: {e}")
 
     def _get_stealth_script(self, browser_features):
         """获取更接近真实桌面 Chrome 的反检测脚本。"""
