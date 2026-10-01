@@ -338,3 +338,48 @@ B-2/B-3/B-4 三个 UI 改进完成、C3 已走 16 段、三页逐功能识图已
 
 **上游增量评估**：`docs/handoff/UPSTREAM-DELTA-2026-10-01.md` —— 其中两条**未跟进且高度可疑**
 （x5 挑战标记残留、验证失败判据假阳性），证据与适用性判断都已写明，**待拍板是否实装**。
+
+## 9. 2026-10-01（同日追加）：按上游评估实装 2.1 / 2.2 / 2.3
+
+用户拍板"跟进这三条"，逐条实装并各自带回归：
+
+### 2.1 x5 挑战标记残留 —— `services/captcha_cookies.py`（新）
+
+- 依据：上游 `23Star f45b58fa` —— `x5sec` 是通行证，`x5secdata/x5sectag/x5step` 是
+  "这道验证还没做完"的挑战标记，两者并存时平台继续判 `FAIL_SYS_USER_VALIDATE`。
+- 本仓实测：`protected_merge_cookie_dicts` 会保留旧 `x5secdata`（日志原文
+  「保留旧Cookie字段 (8个): …, x5secdata」）；线上 Cookie 三者并存。
+- 改动：滑块成功路径在"确实拿到新的 `x5sec`"之后清掉残留挑战标记（**x5sec 永不删**）。
+- 回归：`tests/test_services_captcha_cookies.py`（7 例，含"没拿到 x5sec 就不许清"的阳性对照）。
+
+### 2.2 验证失败判据假阳性 —— `kernel/slider_stealth.check_verification_failure`
+
+- 本仓实测：当日 13 次"验证失败"判定里 **10 次**来自 `.captcha-tips`（滑块自己的提示容器）；
+  另 3 次关键词命中读的是**整页 HTML**（可能命中 SDK 的 JS 字符串表）。
+- 改动：① 关键词只比对**渲染后可见文本**（`inner_text`）；② 删掉 `.captcha-tips` 与
+  `[class*='retry'/'fail'/'error']` 这类过宽/正常态选择器；③ 关键词只留完整短语（去掉"请重试"）。
+- 回归：`tests/test_slider_failure_attribution.py`（7 例：JS 字符串不算失败 / 可见失败短语仍要判失败 /
+  `.captcha-tips` 不算失败 / 明确失败态仍判失败 + AST 结构守卫）。
+
+### 2.3 反检测脚本有效性 —— `kernel/slider_stealth._get_stealth_script`
+
+实测到的是**与上游不同类**的故障：脚本把核心对象换成了缺方法的普通对象。
+
+- 证据链：pageerror 完整栈 → 定位到阿里 tracker 源码原文
+  （`var a = navigator.connection || …; a.addEventListener("change", s)`，列 7630）
+  → 我们伪造的 `navigator.connection` 是普通对象 → 页面 init 中断（full 3/3 复现，对照与 lite 均无）。
+- 同批处置：
+  ① 删 `navigator.connection` 伪造（真 NetworkInformation 取值正常）；
+  ② 删 `document.fonts` 伪造（FontFaceSet 是 EventTarget）；
+  ③ 删 `permissions.query(notifications)` 伪造 —— 实测它返回的 `state="default"`
+     **不是合法 PermissionState**（合法只有 granted/denied/prompt，真值 `prompt`），且同样丢了
+     EventTarget 契约；连它为打掩护的 `Function.prototype.toString` 补丁一并删除；
+  ④ lite 脚本补上 `webdriver → undefined`（实测此前为 true）；
+  ⑤ **删除 328 行死代码**：`_get_stealth_script` 此前有**两份定义**（后者覆盖前者），
+     我据此改错了地方（改到被覆盖的那份，改动静默失效）→ 已删并从用例上钉死"同名定义只能一份"。
+- 回归：`tests/test_stealth_script_hardening.py`（6 例：同名定义唯一 / 不得伪造核心对象 /
+  lite 必须隐藏 webdriver / 两份脚本都要过 `node --check`）。
+- 复测：注入 full 脚本后与"不注入"的对照行为**完全一致**（3/3），且覆写仍生效
+  （`navigator.webdriver=false`、`hardwareConcurrency=8`、`languages=zh-CN,zh,en`）。
+
+**★ 未完成**：以上 2.1/2.2/2.3 与第 8 节的身份修复一样，**需要重启容器才生效**。

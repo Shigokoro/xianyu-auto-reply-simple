@@ -9131,6 +9131,25 @@ class XianyuLive:
                         account_switched=account_switched,
                     )
 
+                    # ★ 2.1（2026-10-01）：x5sec 是通行证，x5secdata/x5sectag/x5step 是"这道验证
+                    #   还没做完"的挑战标记 —— 两者并存时平台继续判 FAIL_SYS_USER_VALIDATE
+                    #   （上游 23Star/xianyu-super-butler 的 f45b58fa 及其回归的判定）。
+                    #   实测本仓 protected_merge_cookie_dicts 会把旧 x5secdata 一并保留
+                    #   （日志原文：「保留旧Cookie字段 (8个): unb, …, x5secdata」），
+                    #   所以这里在"确实拿到新的 x5sec"之后清掉残留挑战标记。
+                    from services.captcha_cookies import drop_stale_captcha_challenge
+
+                    updated_cookies, dropped_challenge_fields = drop_stale_captcha_challenge(
+                        updated_cookies,
+                        has_pass_cookie=bool((x5sec_cookies or {}).get('x5sec')),
+                    )
+                    if dropped_challenge_fields:
+                        cookies_str = "; ".join([f"{k}={v}" for k, v in updated_cookies.items()])
+                        logger.warning(
+                            f"【{self.cookie_id}】已清除残留的验证挑战标记（x5sec 已取得）: "
+                            f"{', '.join(dropped_challenge_fields)}"
+                        )
+
                     if missing_required_fields:
                         logger.error(f"【{self.cookie_id}】滑块验证后的Cookie仍缺失核心字段，放弃写回数据库: {', '.join(missing_required_fields)}")
                         return None

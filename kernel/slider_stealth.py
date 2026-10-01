@@ -2199,6 +2199,10 @@ class XianyuSliderStealth:
                 defineGetter(Navigator.prototype, 'platform', () => {platform});
                 defineGetter(Navigator.prototype, 'vendor', () => {vendor});
                 defineGetter(Navigator.prototype, 'userAgent', () => {user_agent});
+                // ★ 2.3（2026-10-01）：lite 脚本此前**没有**隐藏 navigator.webdriver ——
+                //   容器内实测（有头）：注入 lite 后 navigator.webdriver 仍为 true，
+                //   而 full 脚本为 false；这里补上与登录链路内联片段一致的覆写。
+                defineGetter(Navigator.prototype, 'webdriver', () => undefined);
 
                 if (!window.chrome) {{
                     window.chrome = {{}};
@@ -6705,334 +6709,9 @@ class XianyuSliderStealth:
         }
         return self._apply_runtime_browser_profile(features)
     
-    def _get_stealth_script(self, browser_features):
-        """获取增强反检测脚本"""
-        return f"""
-            // 隐藏webdriver属性
-            Object.defineProperty(navigator, 'webdriver', {{
-                get: () => undefined,
-            }});
-            
-            // 隐藏自动化相关属性
-            delete navigator.__proto__.webdriver;
-            delete window.navigator.webdriver;
-            delete window.navigator.__proto__.webdriver;
-            
-            // 覆盖plugins - 随机化
-            const pluginCount = {browser_features['plugin_count']};
-            Object.defineProperty(navigator, 'plugins', {{
-                get: () => Array.from({{length: pluginCount}}, (_, i) => ({{
-                    name: 'Plugin' + i,
-                    description: 'Plugin ' + i
-                }})),
-            }});
-            
-            // 覆盖languages
-            Object.defineProperty(navigator, 'languages', {{
-                get: () => ['{browser_features['locale']}', 'zh', 'en'],
-            }});
-            
-            // 模拟真实的屏幕信息 - 使用 Profile 一致值
-            Object.defineProperty(screen, 'availWidth', {{ get: () => {browser_features['viewport_width']} }});
-            Object.defineProperty(screen, 'availHeight', {{ get: () => {browser_features['viewport_height'] - 40} }});
-            Object.defineProperty(screen, 'width', {{ get: () => {browser_features['viewport_width']} }});
-            Object.defineProperty(screen, 'height', {{ get: () => {browser_features['viewport_height']} }});
-            Object.defineProperty(screen, 'colorDepth', {{ get: () => {browser_features['color_depth']} }});
-            Object.defineProperty(screen, 'pixelDepth', {{ get: () => {browser_features['color_depth']} }});
-            
-            // 隐藏自动化检测 - 使用 Profile 一致的硬件信息
-            Object.defineProperty(navigator, 'hardwareConcurrency', {{ get: () => {browser_features['hardware_concurrency']} }});
-            Object.defineProperty(navigator, 'deviceMemory', {{ get: () => {browser_features['device_memory']} }});
-            
-            // 模拟真实的时区
-            Object.defineProperty(Intl.DateTimeFormat.prototype, 'resolvedOptions', {{
-                value: function() {{
-                    return {{ timeZone: '{browser_features['timezone_id']}' }};
-                }}
-            }});
-            
-            // 隐藏自动化痕迹
-            delete window.cdc_adoQpoasnfa76pfcZLmcfl_Array;
-            delete window.cdc_adoQpoasnfa76pfcZLmcfl_Promise;
-            delete window.cdc_adoQpoasnfa76pfcZLmcfl_Symbol;
-            
-            // 模拟有头模式的特征 - 使用 Profile 一致值
-            Object.defineProperty(navigator, 'maxTouchPoints', {{ get: () => {browser_features['max_touch_points']} }});
-            Object.defineProperty(navigator, 'platform', {{ get: () => '{browser_features['platform']}' }});
-            Object.defineProperty(navigator, 'vendor', {{ get: () => '{browser_features['vendor']}' }});
-            Object.defineProperty(navigator, 'vendorSub', {{ get: () => '' }});
-            Object.defineProperty(navigator, 'productSub', {{ get: () => '20030107' }});
-            
-            // 模拟真实的连接信息 - 使用 Profile 一致值
-            Object.defineProperty(navigator, 'connection', {{
-                get: () => ({{
-                    effectiveType: "{browser_features['connection_type']}",
-                    rtt: {browser_features['connection_rtt']},
-                    downlink: {browser_features['connection_downlink']}
-                }})
-            }});
-            
-            // 隐藏无头模式特征
-            Object.defineProperty(navigator, 'headless', {{ get: () => undefined }});
-            Object.defineProperty(window, 'outerHeight', {{ get: () => {browser_features['viewport_height']} }});
-            Object.defineProperty(window, 'outerWidth', {{ get: () => {browser_features['viewport_width']} }});
-            
-            // 模拟真实的媒体设备
-            Object.defineProperty(navigator, 'mediaDevices', {{
-                get: () => ({{
-                    enumerateDevices: () => Promise.resolve([])
-                }}),
-            }});
-            
-            // 隐藏自动化检测特征
-            Object.defineProperty(navigator, 'webdriver', {{ get: () => undefined }});
-            Object.defineProperty(navigator, '__webdriver_script_fn', {{ get: () => undefined }});
-            Object.defineProperty(navigator, '__webdriver_evaluate', {{ get: () => undefined }});
-            Object.defineProperty(navigator, '__webdriver_unwrapped', {{ get: () => undefined }});
-            Object.defineProperty(navigator, '__fxdriver_evaluate', {{ get: () => undefined }});
-            Object.defineProperty(navigator, '__driver_evaluate', {{ get: () => undefined }});
-            Object.defineProperty(navigator, '__webdriver_script_func', {{ get: () => undefined }});
-            
-            // 隐藏Playwright特定的对象
-            delete window.playwright;
-            delete window.__playwright;
-            delete window.__pw_manual;
-            delete window.__pw_original;
-            
-            // 模拟真实的用户代理
-            Object.defineProperty(navigator, 'userAgent', {{
-                get: () => '{browser_features['user_agent']}'
-            }});
-            
-            // 隐藏自动化相关的全局变量
-            delete window.webdriver;
-            delete window.__webdriver_script_fn;
-            delete window.__webdriver_evaluate;
-            delete window.__webdriver_unwrapped;
-            delete window.__fxdriver_evaluate;
-            delete window.__driver_evaluate;
-            delete window.__webdriver_script_func;
-            delete window._selenium;
-            delete window._phantom;
-            delete window.callPhantom;
-            delete window._phantom;
-            delete window.phantom;
-            delete window.Buffer;
-            delete window.emit;
-            delete window.spawn;
-            
-            // Canvas指纹随机化
-            const originalToDataURL = HTMLCanvasElement.prototype.toDataURL;
-            HTMLCanvasElement.prototype.toDataURL = function() {{
-                const context = this.getContext('2d');
-                if (context) {{
-                    const imageData = context.getImageData(0, 0, this.width, this.height);
-                    const data = imageData.data;
-                    for (let i = 0; i < data.length; i += 4) {{
-                        if (Math.random() < 0.001) {{
-                            data[i] = Math.floor(Math.random() * 256);
-                        }}
-                    }}
-                    context.putImageData(imageData, 0, 0);
-                }}
-                return originalToDataURL.apply(this, arguments);
-            }};
-            
-            // 音频指纹随机化
-            const originalGetChannelData = AudioBuffer.prototype.getChannelData;
-            AudioBuffer.prototype.getChannelData = function(channel) {{
-                const data = originalGetChannelData.call(this, channel);
-                for (let i = 0; i < data.length; i += 1000) {{
-                    if (Math.random() < 0.01) {{
-                        data[i] += Math.random() * 0.0001;
-                    }}
-                }}
-                return data;
-            }};
-            
-            // WebGL指纹随机化
-            const originalGetParameter = WebGLRenderingContext.prototype.getParameter;
-            WebGLRenderingContext.prototype.getParameter = function(parameter) {{
-                if (parameter === 37445) {{ // UNMASKED_VENDOR_WEBGL
-                    return 'Intel Inc.';
-                }}
-                if (parameter === 37446) {{ // UNMASKED_RENDERER_WEBGL
-                    return 'Intel Iris OpenGL Engine';
-                }}
-                return originalGetParameter.call(this, parameter);
-            }};
-            
-            // 模拟真实的鼠标事件
-            const originalAddEventListener = EventTarget.prototype.addEventListener;
-            EventTarget.prototype.addEventListener = function(type, listener, options) {{
-                if (type === 'mousedown' || type === 'mouseup' || type === 'mousemove') {{
-                    const originalListener = listener;
-                    listener = function(event) {{
-                        setTimeout(() => originalListener.call(this, event), Math.random() * 10);
-                    }};
-                }}
-                return originalAddEventListener.call(this, type, listener, options);
-            }};
-            
-            // 随机化字体检测
-            Object.defineProperty(document, 'fonts', {{
-                get: () => ({{
-                    ready: Promise.resolve(),
-                    check: () => true,
-                    load: () => Promise.resolve([])
-                }})
-            }});
-
-            // 增强鼠标移动轨迹记录
-            let mouseMovements = [];
-            let lastMouseTime = Date.now();
-            document.addEventListener('mousemove', function(e) {{
-                const now = Date.now();
-                const timeDiff = now - lastMouseTime;
-                mouseMovements.push({{
-                    x: e.clientX,
-                    y: e.clientY,
-                    time: now,
-                    timeDiff: timeDiff
-                }});
-                lastMouseTime = now;
-                // 保持最近100个移动记录
-                if (mouseMovements.length > 100) {{
-                    mouseMovements.shift();
-                }}
-            }}, true);
-
-            // 模拟真实的电池API
-            if (navigator.getBattery) {{
-                const originalGetBattery = navigator.getBattery;
-                navigator.getBattery = async function() {{
-                    const battery = await originalGetBattery.call(navigator);
-                        Object.defineProperty(battery, 'charging', {{ get: () => {str(browser_features['battery_charging']).lower()} }});
-                        Object.defineProperty(battery, 'level', {{ get: () => {browser_features['battery_level']:.2f} }});
-                    return battery;
-                }};
-            }}
-            
-            // 伪装鼠标移动加速度（反检测关键）
-            let velocityProfile = [];
-            window.addEventListener('mousemove', function(e) {{
-                const now = performance.now();
-                velocityProfile.push({{ x: e.clientX, y: e.clientY, t: now }});
-                if (velocityProfile.length > 50) velocityProfile.shift();
-            }}, true);
-            
-            // 伪装Permission API
-            const originalQuery = Permissions.prototype.query;
-            Permissions.prototype.query = function(parameters) {{
-                if (parameters.name === 'notifications') {{
-                    return Promise.resolve({{ state: '{browser_features['notification_permission']}' }});
-                }}
-                return originalQuery.apply(this, arguments);
-            }};
-            
-            // 伪装Performance API
-            const originalNow = Performance.prototype.now;
-            Performance.prototype.now = function() {{
-                return originalNow.call(this) + Math.random() * 0.1;
-            }};
-            
-            // 伪装Date API（添加微小随机偏移）
-            const OriginalDate = Date;
-            Date = function(...args) {{
-                if (args.length === 0) {{
-                    const date = new OriginalDate();
-                    const offset = Math.floor(Math.random() * 3) - 1; // -1到1毫秒
-                    return new OriginalDate(date.getTime() + offset);
-                }}
-                return new OriginalDate(...args);
-            }};
-            Date.prototype = OriginalDate.prototype;
-            Date.now = function() {{
-                return OriginalDate.now() + Math.floor(Math.random() * 3) - 1;
-            }};
-            
-            // 伪装RTCPeerConnection（WebRTC指纹）
-            if (window.RTCPeerConnection) {{
-                const originalRTC = window.RTCPeerConnection;
-                window.RTCPeerConnection = function(...args) {{
-                    const pc = new originalRTC(...args);
-                    const originalCreateOffer = pc.createOffer;
-                    pc.createOffer = function(...args) {{
-                        return originalCreateOffer.apply(this, args).then(offer => {{
-                            // 修改SDP指纹
-                            offer.sdp = offer.sdp.replace(/a=fingerprint:.*\\r\\n/g, 
-                                `a=fingerprint:sha-256 ${{Array.from({{length:64}}, ()=>Math.floor(Math.random()*16).toString(16)).join('')}}\\r\\n`);
-                            return offer;
-                        }});
-                    }};
-                    return pc;
-                }};
-            }}
-            
-            // 伪装 Notification 权限（防止被检测为自动化）
-            Object.defineProperty(Notification, 'permission', {{
-                get: function() {{
-                    return '{browser_features['notification_permission']}';
-                }}
-            }});
-
-            // 伪装 DoNotTrack
-            Object.defineProperty(navigator, 'doNotTrack', {{
-                get: function() {{
-                    return '{browser_features['do_not_track']}';
-                }}
-            }});
-            
-            // 伪装 Geolocation（添加微小延迟和误差）
-            if (navigator.geolocation) {{
-                const originalGetCurrentPosition = navigator.geolocation.getCurrentPosition;
-                navigator.geolocation.getCurrentPosition = function(success, error, options) {{
-                    const wrappedSuccess = function(position) {{
-                        // 添加微小的位置偏移（模拟真实GPS误差）
-                        const offset = Math.random() * 0.001;
-                        position.coords.latitude += offset;
-                        position.coords.longitude += offset;
-                        success(position);
-                    }};
-                    // 添加随机延迟
-                    setTimeout(() => {{
-                        originalGetCurrentPosition.call(this, wrappedSuccess, error, options);
-                    }}, Math.random() * 100);
-                }};
-            }}
-            
-            // 伪装 Clipboard API（防止检测剪贴板访问模式）
-            if (navigator.clipboard) {{
-                const originalReadText = navigator.clipboard.readText;
-                navigator.clipboard.readText = async function() {{
-                    // 添加微小延迟
-                    await new Promise(resolve => setTimeout(resolve, Math.random() * 50));
-                    return originalReadText.call(this);
-                }};
-            }}
-
-            // 🔑 伪装chrome对象（统一定义，防止检测headless）
-            window.chrome = {{
-                runtime: {{
-                    id: undefined,
-                    sendMessage: function() {{}},
-                    connect: function() {{}}
-                }},
-                loadTimes: function() {{}},
-                csi: function() {{}},
-                app: {{}}
-            }};
-
-            // 🔑 覆盖Function.prototype.toString以隐藏代理
-            const oldToString = Function.prototype.toString;
-            Function.prototype.toString = function() {{
-                if (this === navigator.permissions.query) {{
-                    return 'function query() {{ [native code] }}';
-                }}
-                return oldToString.call(this);
-            }};
-        """
-    
+    # ★ 2.3（2026-10-01）：此处原有一份 **被下方同名定义覆盖**的 _get_stealth_script 死代码
+    #   （6712-7039，328 行）。Python 里后定义覆盖先定义，所以真正生效的一直是下面那份；
+    #   保留它只会让人改错地方（本次已实际踩坑）。已删除，并加用例钉住"同名定义只能有一份"。
     def _bezier_curve(self, p0, p1, p2, p3, t):
         """三次贝塞尔曲线 - 生成更自然的轨迹"""
         return (1-t)**3 * p0 + 3*(1-t)**2*t * p1 + 3*(1-t)*t**2 * p2 + t**3 * p3
@@ -7237,13 +6916,14 @@ class XianyuSliderStealth:
                 defineGetter(screen, 'colorDepth', () => {int(browser_features['color_depth'])});
                 defineGetter(screen, 'pixelDepth', () => {int(browser_features['color_depth'])});
 
-                defineGetter(Navigator.prototype, 'connection', () => ({{
-                    effectiveType: {json.dumps(browser_features['connection_type'])},
-                    rtt: {int(browser_features['connection_rtt'])},
-                    downlink: {float(browser_features['connection_downlink'])},
-                    saveData: false
-                }}));
-
+                // ★ 2.3（2026-10-01）：**删除 navigator.connection 伪造**（此处原为
+                //   defineGetter(Navigator.prototype,'connection', …) 返回普通对象）。
+                //   NetworkInformation 本身是 EventTarget —— 阿里自家 tracker 的用法（对方源码原文）：
+                //     var a = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+                //     若 a 存在则执行 a.addEventListener("change", s)
+                //   普通对象没有该方法 → pageerror: a.addEventListener is not a function
+                //   → 页面 init 中断（实测：full 3/3 复现，对照与 lite 均无）。
+                //   Chromium 的真 NetworkInformation 取值本就正常，不需要也不该替换。
                 if (!window.chrome) {{
                     window.chrome = {{}};
                 }}
@@ -7266,20 +6946,13 @@ class XianyuSliderStealth:
                 window.chrome.csi = window.chrome.csi || (() => ({{}}));
                 window.chrome.loadTimes = window.chrome.loadTimes || (() => ({{}}));
 
-                const originalQuery = window.navigator.permissions && window.navigator.permissions.query;
-                if (originalQuery) {{
-                    window.navigator.permissions.query = (parameters) => {{
-                        const name = parameters && parameters.name;
-                        if (name === 'notifications') {{
-                            return Promise.resolve({{
-                                state: {json.dumps(browser_features['notification_permission'])},
-                                onchange: null
-                            }});
-                        }}
-                        return originalQuery(parameters);
-                    }};
-                }}
-
+                // ★ 2.3（2026-10-01）：**删除 permissions.query(notifications) 伪造**。
+                //   实测对照（容器内，g.alicdn 页面）：
+                //     真值 → state='prompt'，instanceof EventTarget=true，ctor=PermissionStatus
+                //     伪造 → state='default'（**不是合法 PermissionState**，合法值只有
+                //            granted/denied/prompt），且不是 EventTarget（无 addEventListener）
+                //   即：既返回了非法枚举值，又和 navigator.connection 一样丢掉了 EventTarget 契约。
+                //   真值 prompt 与本画像本来就是自洽的，不需要伪造。
                 if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {{
                     navigator.mediaDevices.enumerateDevices = async () => ([
                         {{
@@ -7304,13 +6977,10 @@ class XianyuSliderStealth:
                     return originalGetParameter.call(this, parameter);
                 }};
 
-                const originalToString = Function.prototype.toString;
-                Function.prototype.toString = function() {{
-                    if (this === window.navigator.permissions.query) {{
-                        return 'function query() {{ [native code] }}';
-                    }}
-                    return originalToString.call(this);
-                }};
+                // ★ 2.3（2026-10-01）：**删除 Function.prototype.toString 补丁**。
+                //   它唯一的作用是替上面那个 permissions.query 伪造打掩护（让 toString 看起来
+                //   像 native）。伪造已删，掩护也随之失去意义；而改写 Function.prototype.toString
+                //   本身就是公认的反检测特征，留着是负资产。
 
                 delete window.playwright;
                 delete window.__playwright;
@@ -9738,41 +9408,48 @@ class XianyuSliderStealth:
             return False
     
     def check_verification_failure(self):
-        """检查验证失败提示"""
+        """检查验证失败提示 —— ★ 2.2（2026-10-01）：只认**可见文案**与**明确的失败态选择器**。
+
+        上游同类修复（23Star/xianyu-super-butler d8e87a3d）的判定：拿整页 HTML 源码匹配
+        「重试」「失败」这类单字词，"闲鱼自己的『哎哟喂，被挤爆啦，请稍后重试』和页面 JS 里的
+        任意提示都会命中"，会把**正在处理中的验证判成失败并触发风控熔断**。
+
+        本仓实测（2026-10-01 日志）：13 次"验证失败"判定里 **10 次**来自 .captcha-tips ——
+        那是滑块自己的提示容器（快照原文文本是"请按住滑块，拖动到最右边"），根本不是失败提示；
+        另 3 次关键词命中读的是整页 HTML，可能命中的是 SDK 的 JS 字符串表。
+        因此这里做三件事：
+          ① 关键词只在**渲染后的可见文本**里找（inner_text），不再匹配 HTML 源码/脚本字符串；
+          ② 删掉 .captcha-tips（正常提示）与 [class*='retry'/'fail'/'error']（过宽，正常态也会命中）；
+          ③ 关键词保留**完整短语**，去掉"请重试"这种单字词。
+        """
         try:
             logger.info(f"【{self.pure_user_id}】检查验证失败提示...")
-            
+
             # 等待一下让失败提示出现（由于调用前已经等待了，这里等待时间缩短）
             time.sleep(1.5)
 
+            # 只保留语义明确的完整短语（去掉了"请重试"这类会误命中平台限流文案的单字词）
             failure_keywords = [
-                "框体错误",
                 "验证失败，点击框体重试",
-                "点击框体重试",
-                "请重试",
+                "框体错误",
                 "验证码错误",
-                "滑动验证失败"
+                "滑动验证失败",
+            ]
+
+            # 只保留明确的失败态选择器；.captcha-tips 是**滑块自己的提示容器**，不是失败提示
+            failure_selectors = [
+                "text=验证失败，点击框体重试",
+                "text=框体错误",
+                ".errloading",
+                ".sm-btn-fail",
+                ".wrong-cross",
             ]
 
             search_targets = []
             if hasattr(self, '_detected_slider_frame') and self._detected_slider_frame is not None:
                 search_targets.append((self._detected_slider_frame, "已知Frame"))
             search_targets.append((self.page, "主页面"))
-            
-            # 检查各种可能的验证失败提示元素
-            failure_selectors = [
-                "text=验证失败，点击框体重试",
-                "text=框体错误",
-                "text=点击框体重试",
-                ".errloading",
-                ".sm-btn-fail",
-                ".wrong-cross",
-                "[class*='retry']",
-                "[class*='fail']",
-                "[class*='error']",
-                ".captcha-tips"
-            ]
-            
+
             seen_targets = set()
             for search_target, target_name in search_targets:
                 if search_target is None:
@@ -9783,15 +9460,23 @@ class XianyuSliderStealth:
                     continue
                 seen_targets.add(target_key)
 
+                # ★ 关键词只比对**渲染后的可见文本**：HTML 源码里含 SDK 的字符串表与脚本，
+                #   拿它做子串匹配必然误判（上游 d8e87a3d 的同类结论）。
+                target_content = ""
                 try:
-                    target_content = search_target.content()
-                except Exception as content_err:
-                    logger.debug(f"【{self.pure_user_id}】读取{target_name}内容失败: {content_err}")
-                    target_content = ""
+                    target_content = search_target.inner_text("body") or ""
+                except Exception as inner_err:
+                    logger.debug(f"【{self.pure_user_id}】读取{target_name}可见文本失败: {inner_err}")
+                if not target_content:
+                    try:
+                        target_content = search_target.content() or ""
+                    except Exception as content_err:
+                        logger.debug(f"【{self.pure_user_id}】读取{target_name}内容失败: {content_err}")
+                        target_content = ""
 
                 for keyword in failure_keywords:
                     if keyword and keyword in target_content:
-                        logger.info(f"【{self.pure_user_id}】{target_name}内容包含失败关键词: {keyword}")
+                        logger.info(f"【{self.pure_user_id}】{target_name}可见文案包含失败短语: {keyword}")
                         self.last_verification_feedback = {
                             "status": "failure",
                             "source": "keyword",
@@ -9812,7 +9497,7 @@ class XianyuSliderStealth:
                                 element_text = element.text_content()
                             except Exception:
                                 pass
-                            
+
                             logger.info(f"【{self.pure_user_id}】在{target_name}找到验证失败提示: {selector}, 文本: {element_text}")
                             self.last_verification_feedback = {
                                 "status": "failure",
@@ -9830,10 +9515,11 @@ class XianyuSliderStealth:
 
             logger.info(f"【{self.pure_user_id}】未找到验证失败提示，可能验证成功了")
             return False
-                
+
         except Exception as e:
             logger.error(f"【{self.pure_user_id}】检查验证失败时出错: {e}")
             return False
+                
     
     def _analyze_failure(self, attempt: int, slide_distance: float, trajectory_data: dict):
         """分析失败原因并记录"""
