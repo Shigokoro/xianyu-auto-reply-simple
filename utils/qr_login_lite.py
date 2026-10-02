@@ -31,8 +31,13 @@ from urllib.parse import quote
 import requests
 from loguru import logger
 
+from utils.browser_identity import resolve_browser_identity
 from utils.build_cookies import UA, _MTOP_HEADERS, build_initial_session
 from kernel.xianyu_utils import generate_device_id
+
+# ★ 2026-10-02 复审收口（F-1 补漏）：轻量扫码登录同样以账号身份对平台发请求，
+#   UA / sec-ch-ua 一律取唯一真源（此前写死 147.0.0.0 且品牌顺序与真源相反）。
+_IDENTITY = resolve_browser_identity()
 
 
 _PASSPORT_HEADERS = {
@@ -40,7 +45,7 @@ _PASSPORT_HEADERS = {
     "Accept": "application/json, text/plain, */*",
     "Accept-Language": "en,zh-CN;q=0.9,zh;q=0.8,zh-TW;q=0.7,ja;q=0.6",
     "Accept-Encoding": "gzip, deflate, br, zstd",
-    "sec-ch-ua": '"Google Chrome";v="147", "Not.A/Brand";v="8", "Chromium";v="147"',
+    "sec-ch-ua": _IDENTITY["secChUa"],
     "sec-ch-ua-mobile": "?0",
     "sec-ch-ua-platform": '"Windows"',
     "sec-fetch-dest": "empty",

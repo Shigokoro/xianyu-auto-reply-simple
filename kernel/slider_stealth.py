@@ -154,6 +154,11 @@ def probe_cookie_verification_from_cookie(
         raise ValueError("Cookie 缺少 unb 或 _m_h5_tk，无法获取最新 verification_url")
 
     session = requests.Session()
+    # ★ 2026-10-02 复审收口（F-1 补漏）：本函数请求的就是 token 端点
+    #   （下方 api=mtop.taobao.idlemessage.pc.login.token），原先写死 Chrome/133 身份，
+    #   与 token 请求 / 滑块浏览器的 147 分裂 —— 必须取唯一真源。
+    from utils.browser_identity import resolve_browser_identity as _resolve_identity
+    _identity = _resolve_identity()
     session.headers.update({
         "accept": "application/json",
         "accept-language": "zh-CN,zh;q=0.9",
@@ -162,17 +167,13 @@ def probe_cookie_verification_from_cookie(
         "pragma": "no-cache",
         "priority": "u=1, i",
         "referer": "https://www.goofish.com/",
-        "sec-ch-ua": '"Not(A:Brand";v="99", "Google Chrome";v="133", "Chromium";v="133"',
-        "sec-ch-ua-mobile": "?0",
-        "sec-ch-ua-platform": '"Windows"',
+        "sec-ch-ua": _identity.get("secChUa") or "",
+        "sec-ch-ua-mobile": _identity.get("secChUaMobile") or "?0",
+        "sec-ch-ua-platform": _identity.get("secChUaPlatform") or '"Windows"',
         "sec-fetch-dest": "empty",
         "sec-fetch-mode": "cors",
         "sec-fetch-site": "same-site",
-        "user-agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/133.0.0.0 Safari/537.36"
-        ),
+        "user-agent": _identity.get("userAgent") or "",
     })
     session.cookies.update(cookies)
 

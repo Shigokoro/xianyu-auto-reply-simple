@@ -53,6 +53,29 @@ class TestStaticAssetVersion(unittest.TestCase):
         for ref in refs:
             self.assertIn('?v=', ref, 'JS 资源都应带缓存串: %s' % ref)
 
+    def test_no_stale_cache_buster_on_any_static_page(self):
+        """★ 2026-10-02 复审补漏：939214c 只改了 index.html，login.html 还停在 1.1.0。
+
+        今日无功能影响（favicon 自 58ff710 未变），但下次换图标 + 升版本时，
+        登录页会命中旧缓存 —— 与 tests/test_static_asset_version.py 头部记录的事故同型。
+        """
+        version = self.version.lstrip('v')
+        static_dir = os.path.join(ROOT, 'static')
+        offenders = []
+        pages = 0
+        for name in sorted(os.listdir(static_dir)):
+            if not name.endswith('.html'):
+                continue
+            pages += 1
+            with io.open(os.path.join(static_dir, name), 'r', encoding='utf-8') as fh:
+                text = fh.read()
+            for matched in re.finditer(r'\?v=([0-9A-Za-z._-]+)', text):
+                if matched.group(1) != version:
+                    offenders.append('%s -> %s（应为 %s）' % (name, matched.group(0), version))
+        self.assertGreater(pages, 0, '没扫到任何 static/*.html，扫描逻辑有问题')
+        self.assertEqual(offenders, [],
+                         '★ 静态页上的缓存串与 version.txt 不一致（升级后会命中旧缓存）: %s' % offenders)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

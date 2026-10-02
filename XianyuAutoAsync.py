@@ -8090,6 +8090,8 @@ class XianyuLive:
             params['sign'] = generate_sign(params['t'], token, data_val)
 
             headers = DEFAULT_HEADERS.copy()
+            from utils.browser_identity import apply_browser_identity as _apply_identity
+            _apply_identity(headers)
             headers['content-type'] = 'application/x-www-form-urlencoded'
             headers['cookie'] = self.cookies_str
 
@@ -16383,6 +16385,8 @@ class XianyuLive:
         if not self.session:
             # 创建带有cookies和headers的session
             headers = DEFAULT_HEADERS.copy()
+            from utils.browser_identity import apply_browser_identity as _apply_identity
+            _apply_identity(headers)
 
             proxy_url = self._get_proxy_url()
             connector = None
@@ -16465,6 +16469,8 @@ class XianyuLive:
             params.update({k: v for k, v in extra_params.items() if v is not None})
 
         headers = DEFAULT_HEADERS.copy()
+        from utils.browser_identity import apply_browser_identity as _apply_identity
+        _apply_identity(headers)   # ★ 2026-10-02 复审收口：通用 mtop 也统一到真源
         headers['content-type'] = 'application/x-www-form-urlencoded'
         headers['cookie'] = self.cookies_str
 

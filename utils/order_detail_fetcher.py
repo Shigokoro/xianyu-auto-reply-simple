@@ -15,7 +15,7 @@ import json
 from threading import Lock
 from collections import defaultdict
 from kernel.time_utils import parse_local_datetime_text_to_db_utc
-from utils.browser_identity import resolve_user_agent
+from utils.browser_identity import resolve_browser_identity, resolve_user_agent
 
 # 修复Docker环境中的asyncio事件循环策略问题
 if sys.platform.startswith('linux') or os.getenv('DOCKER_ENV'):
@@ -103,7 +103,9 @@ class OrderDetailFetcher:
             "cache-control": "no-cache",
             "pragma": "no-cache",
             "priority": "u=0, i",
-            "sec-ch-ua": "\"Not)A;Brand\";v=\"8\", \"Chromium\";v=\"138\", \"Google Chrome\";v=\"138\"",
+            # ★ 2026-10-02 复审收口：必须与下面 new_context 的 user_agent 同源，
+            #   否则同一请求里 UA=147、sec-ch-ua=138 自相矛盾（改动前两者同为 138，自洽）。
+            "sec-ch-ua": resolve_browser_identity()["secChUa"],
             "sec-ch-ua-mobile": "?0",
             "sec-ch-ua-platform": "\"Windows\"",
             "sec-fetch-dest": "document",

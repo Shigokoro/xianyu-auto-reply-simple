@@ -299,3 +299,38 @@ def resolve_browser_identity(local_info: Optional[Dict[str, Any]] = None) -> Dic
     profile = build_client_hint_profile(user_agent, family=family)
     profile.update({"family": family, "source": source})
     return profile
+
+
+def apply_browser_identity(
+    headers: Optional[Dict[str, Any]] = None,
+    local_info: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """把唯一真源的 UA / Client Hints 写进一份请求头字典（就地修改并返回）。
+
+    ★ 2026-10-02 复审收口（F-1 补漏）：本仓仍有若干路径直接复制 global_config.yml 的
+    DEFAULT_HEADERS（会话创建 / 轻量会话保活 / 通用 mtop）。那份配置写死 Chrome/133，
+    而 token 请求与滑块浏览器已是 Chrome/147 —— 同一账号在平台侧同时呈现两套身份，
+    正是上游 issue #62 判定的"验证通过却被 FAIL_SYS_USER_VALIDATE 拒"的那类成因。
+    凡"以账号身份直接对平台发请求"的头，都必须经过这里收口。
+
+    Args:
+        headers: 待覆写的请求头字典；None 时新建。大小写不敏感地覆盖同名键。
+        local_info: `_detect_local_browser_info()` 的结果（可空）。
+
+    Returns:
+        同一个字典对象（已写入 user-agent / sec-ch-ua* 的真源值）。
+    """
+    target = headers if isinstance(headers, dict) else {}
+    identity = resolve_browser_identity(local_info)
+    canonical = {
+        'user-agent': identity.get('userAgent') or resolve_user_agent(local_info),
+        'sec-ch-ua': identity.get('secChUa') or '',
+        'sec-ch-ua-mobile': identity.get('secChUaMobile') or '?0',
+        'sec-ch-ua-platform': identity.get('secChUaPlatform') or '"Windows"',
+    }
+    for key in list(target.keys()):
+        if str(key).strip().lower() in canonical:
+            del target[key]
+    target.update(canonical)
+    return target
+

@@ -16,7 +16,9 @@
 
 这里把**可共享且语义已一致**的部分收敛成纯函数（解析 / 规整 / 序列化 / 空值语义）；
 各自的副作用（unb→设备指纹、session 头同步、fetcher 赋值）仍留在调用方，
-但**不变量由 tests/test_cookie_state_single_source.py 的等价矩阵钉住**。
+但**不变量由 tests/test_cookie_chain_fixes.py 的 TestCookieStateSingleSource 钉住**。
+★ 2026-10-02 订正：此处原写 tests/test_cookie_state_single_source.py —— 该文件**从来不存在**，
+属 DESIGN-REQUIREMENTS 第 0 条点名的"自述会过期"假引用。
 """
 from typing import Any, Dict, Optional, Tuple
 

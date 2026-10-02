@@ -278,5 +278,175 @@ class TestEngineVersionFallback(unittest.TestCase):
         self.assertEqual(bi._load_cached_engine_version(), '')
 
 
+# ==========================================================================
+# 2026-10-02 三方独立复审（架构 / 安全 / 验收）后的守卫升级
+#
+# 旧守卫的三个盲区（复审实测，不是推测）：
+#   1) 文件名单只有 7 个业务文件 —— kernel/*、utils/build_cookies.py、
+#      utils/qr_login_lite.py 全在名单外；
+#   2) 正则只认 Chrome/1xx.0.0.0 这种占位形态 —— 真实四段版本
+#      （如 147.0.7727.15）与 Client Hints 的 ;v="138" 都照不到；
+#   3) 只有"不存在"断言、没有阳性对照 —— 名单写错时守卫会假绿。
+# 现在改成"全仓扫 + 逐条写明理由的行级豁免 + 阳性/阴性对照"。
+# ==========================================================================
+
+UA_ANY_RE = re.compile(r'Chrome/\d+\.\d+\.\d+\.\d+')
+CH_LITERAL_RE = re.compile(r'v="\d{2,3}"')
+
+# 扫描范围：仓库根的 .py + 这 8 个源码目录。**刻意不扫** data/ logs/
+# browser_data/ trajectory_history/ uploads/ backups/（生产数据，且是 bind 挂载）、
+# docs/（文档里必然出现历史版本号）、tests/（夹具）。
+SCAN_DIRS = ('api', 'conn', 'domain', 'kernel', 'modules', 'services', 'store', 'utils')
+SCAN_SKIP_DIRNAMES = {'__pycache__', '.git'}
+
+
+def _read_text(path):
+    with io.open(path, 'r', encoding='utf-8', errors='ignore') as fh:
+        return fh.read()
+
+
+def iter_scan_files():
+    """产出 (仓库相对路径, 文本)。只扫源码，绝不进生产数据目录。"""
+    for name in sorted(os.listdir(ROOT)):
+        full = os.path.join(ROOT, name)
+        if os.path.isfile(full) and name.endswith('.py'):
+            yield name, _read_text(full)
+    for dirname in SCAN_DIRS:
+        base = os.path.join(ROOT, dirname)
+        if not os.path.isdir(base):
+            continue
+        for dirpath, dirnames, filenames in os.walk(base):
+            dirnames[:] = [d for d in dirnames if d not in SCAN_SKIP_DIRNAMES]
+            for filename in sorted(filenames):
+                if not filename.endswith('.py'):
+                    continue
+                full = os.path.join(dirpath, filename)
+                rel = os.path.relpath(full, ROOT).replace(os.sep, '/')
+                yield rel, _read_text(full)
+
+
+def is_identity_literal_exempt(rel, line):
+    """行级豁免 —— 每条都必须能说出理由。"""
+    # (1) 唯一真源模块自身的模块文档会引用历史版本号（"原先写死 Chrome/120"）
+    if rel == 'utils/browser_identity.py':
+        return True
+    # (2) WS /reg 的钉钉 IM 客户端 ua —— 不是浏览器身份，刻意保留（见模块头部）
+    if rel == 'XianyuAutoAsync.py' and '"ua"' in line:
+        return True
+    # (3) 滑块画像池 browser_profiles（下划线形态的 user_agent 键）：多画像机制，
+    #     profile_id 与持久化目录绑定，刻意不并入真源（见 browser_identity 模块头部）。
+    #     只豁免下划线形态；请求头形态（user-agent / sec-ch-ua）一律不豁免。
+    if rel == 'kernel/slider_stealth.py' and re.search(r"""['"]user_agent['"]\s*:""", line):
+        return True
+    return False
+
+
+def find_identity_literals(rel, text):
+    """返回该文件里**未被豁免**的写死身份字面量位置清单。"""
+    offenders = []
+    for idx, line in enumerate(text.splitlines(), 1):
+        if not (UA_ANY_RE.search(line) or CH_LITERAL_RE.search(line)):
+            continue
+        if is_identity_literal_exempt(rel, line):
+            continue
+        offenders.append('%s:%d' % (rel, idx))
+    return offenders
+
+
+class TestBrowserIdentityRepoWideGuard(unittest.TestCase):
+    """F-1 补漏：全仓（源码范围）不得再出现写死的浏览器身份。"""
+
+    def test_no_hardcoded_identity_anywhere_in_source(self):
+        offenders = []
+        for rel, text in iter_scan_files():
+            offenders.extend(find_identity_literals(rel, text))
+        self.assertEqual(
+            offenders, [],
+            '这些位置又写死了浏览器身份（UA 或 sec-ch-ua），请改用 '
+            'utils.browser_identity 的真源（apply_browser_identity / resolve_user_agent）: %s'
+            % offenders)
+
+    def test_scanner_positive_control(self):
+        """阳性对照：守卫必须能抓到两种形态（旧正则两种都抓不到）。"""
+        ua_sample = 'headers = {"user-agent": "Mozilla/5.0 ... Chrome/138.0.0.0 Safari/537.36"}'
+        ch_sample = 'headers = {"sec-ch-ua": "Chromium";v="138"}'
+        self.assertEqual(find_identity_literals('utils/order_detail_fetcher.py', ua_sample),
+                         ['utils/order_detail_fetcher.py:1'],
+                         '阳性对照失败：守卫抓不到四段真实版本号的 UA')
+        self.assertEqual(find_identity_literals('utils/order_detail_fetcher.py', ch_sample),
+                         ['utils/order_detail_fetcher.py:1'],
+                         '阳性对照失败：守卫抓不到 Client Hints 的版本形态')
+
+    def test_scanner_negative_control(self):
+        """阴性对照：走真源的写法一个都不许报。"""
+        clean = ("headers['user-agent'] = resolve_user_agent()\n"
+                 "headers['sec-ch-ua'] = resolve_browser_identity()['secChUa']\n"
+                 "target['sec-ch-ua-mobile'] = identity.get('secChUaMobile')\n")
+        self.assertEqual(find_identity_literals('utils/order_detail_fetcher.py', clean), [])
+
+    def test_default_headers_consumers_apply_identity(self):
+        """DEFAULT_HEADERS（global_config.yml 写死 133）的三处消费点必须收口到真源。"""
+        src = read('XianyuAutoAsync.py')
+        copies = src.count('DEFAULT_HEADERS.copy()')
+        applied = src.count('_apply_identity(headers)')
+        self.assertEqual(copies, 3,
+                         'DEFAULT_HEADERS.copy() 的消费点数目变了（现为 %d），请同步本用例' % copies)
+        self.assertEqual(
+            applied, copies,
+            '有 %d 处 DEFAULT_HEADERS 没走 apply_browser_identity —— 会话创建 / 轻量保活 / '
+            '通用 mtop 会继续发 Chrome/133，与 token 请求的 147 分裂' % (copies - applied))
+
+    def test_probe_function_uses_identity_source(self):
+        """打 token 端点的探针函数不得再自带一套身份。"""
+        src = read('kernel/slider_stealth.py')
+        idx = src.find('def probe_cookie_verification_from_cookie')
+        self.assertGreater(idx, 0)
+        body = src[idx: idx + 3000]
+        self.assertIn('resolve_browser_identity', body,
+                      'probe_cookie_verification_from_cookie 必须取唯一真源（它请求的是 token 端点）')
+        self.assertEqual(find_identity_literals('kernel/slider_stealth.py', body), [],
+                         '探针函数体内不得残留写死的浏览器身份')
+
+    def test_business_modules_have_no_literal_identity(self):
+        for rel in ('utils/order_detail_fetcher.py', 'utils/build_cookies.py',
+                    'kernel/slider_fallback.py', 'utils/qr_login_lite.py'):
+            self.assertEqual(find_identity_literals(rel, read(rel)), [],
+                             '%s 仍有写死的浏览器身份' % rel)
+
+
+class TestNoPlaintextSessionSecrets(unittest.TestCase):
+    """密钥卫生：被跟踪的源码里不得出现真实会话凭据长串。
+
+    背景（2026-10-02 安全复审）：kernel/slider_fallback.py 曾有一行注释掉的
+    真实 Cookie（unb / x5sec / x5secdata / x5sectag / tfstk / sgcookie / _m_h5_tk …），
+    属"清理时漏掉的那一处"。删掉工作树里的行不等于凭据没泄露过，所以要有守卫。
+    """
+
+    SECRET_RE = re.compile(
+        r'(?:x5sec|tfstk|sgcookie|_m_h5_tk|cookie2|havana_lgc2_77)'
+        r'\s*=\s*[A-Za-z0-9%+/_=.-]{16,}'
+    )
+
+    def test_no_plaintext_session_secrets_in_source(self):
+        offenders = []
+        for rel, text in iter_scan_files():
+            for idx, line in enumerate(text.splitlines(), 1):
+                if self.SECRET_RE.search(line):
+                    offenders.append('%s:%d' % (rel, idx))
+        self.assertEqual(offenders, [],
+                         '源码里出现了真实会话凭据（应整行删除，而不是注释掉）: %s' % offenders)
+
+    def test_secret_scanner_positive_control(self):
+        sample = "ck = 'unb=2219383264998; tfstk=gBHndQwERtyuiopASDFGH12345; x5sec=7b22aa11bb'"
+        self.assertTrue(self.SECRET_RE.search(sample),
+                        '阳性对照失败：守卫认不出真实凭据形态')
+
+    def test_secret_scanner_negative_control(self):
+        clean = ("cookies = {'unb': '1', 'x5sec': 'PASS', 'tfstk': 'TEST-token'}\n"
+                 "logger.info('已清除残留的验证挑战标记: x5sectag')\n")
+        self.assertIsNone(self.SECRET_RE.search(clean),
+                          '阴性对照失败：正常代码不该被误报')
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
