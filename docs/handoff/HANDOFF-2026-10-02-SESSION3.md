@@ -1,0 +1,99 @@
+# 交接提示词 — xianyu-auto-reply-simple（2026-10-02 第四棒 · P0 / A4 / 尝试次数自适应之后）
+
+本文件只交接**未修的部分**与新会话必须知道的坐标/坑。数字都是当时实测，以现场复跑为准。
+
+## 0. 第一件事（顺序不要换）
+
+1. 读 `docs/DESIGN-REQUIREMENTS.md` —— 唯一真源。第 0 条：结论必须能指出出处，禁止猜测；第 1 条：改生产先经用户确认（只读取证不用）。
+2. 读 `docs/恢复指引.md` —— 自动/人工判定的正确流程。
+3. 跑门禁订基线：`& '.\tools\gate.ps1'` → 期望 **836 用例全过 · 7 项全绿**。
+   ★ 若最近一笔提交只改了 `docs/`，「部署源一致」会显示 **SKIP** —— 跳过 ≠ 通过（本棒实测过这个形态，见 §5-7）。不是 836/7 就先修基线。
+4. 若报 Z: 不存在：`net use Z: \\10.0.0.1\sda1 /user:root asd12345610 /y`
+
+## 1. 环境坐标（照抄）
+
+| 项 | 值 |
+|---|---|
+| 本地仓库 | `G:\AI\dsh_projectWorkArea\xianyu-auto-reply-simple`（纯本地 git，master，无 remote） |
+| 本棒提交 | `1c7be50`(P0) · `8d8ea5a`(尝试次数自适应) · `ed2b8ad`(A4) · 本文件所在 docs 提交 |
+| 运行时 | `ed2b8ad`；容器 2026-10-02 **16:26:40 +08** 重启，healthy、/health 200、Traceback 0 |
+| NAS 代码目录 | `/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple`（bind 到容器 /app） |
+| NAS 数据目录 | `/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple-data/` |
+| 容器内路径 | `/app/data`（库/密钥）与 `/app/trajectory_history`（画像与轨迹）**是两处**，别混（§5-3） |
+| 本机挂载 | Z: = `\\10.0.0.1\sda1` → 日志 `Z:\_NAS\_config\xianyu-auto-reply-simple-data\logs\` |
+| 容器 | xianyu-auto-reply-simple · host 网络 8090(面板) / 8092(VNC) |
+| 面板 | http://10.0.0.1:8090 · admin / asd12345610xy |
+| 远端唯一入口 | `& 'C:\Users\Shigokoro\dsh-work\rsh.ps1' -Cmd '<单行命令>' -TimeoutSec N`（远端命令只用单引号；PS 侧用双引号包，内层单引号） |
+
+只有两条命令需要记：
+
+```powershell
+# 推送（逐文件 + md5）。★ -Files 是 [string[]]，必须写成数组
+& '.\tools\push.ps1' -Files @('XianyuAutoAsync.py','tests/test_xxx.py')
+# 门禁（跑在**部署目录**的代码上）
+& '.\tools\gate.ps1'
+```
+
+铁律（沿用 + 本棒补两条）：门禁跑部署目录 ⇒ 改了「用例会读到的文件」必须先 push 再 gate；门禁与容器重启不可并行；测试数据一律 TEST- 前缀、跑完 `tools/check_residue.py` 必须 `{}`；临时探针写容器 /tmp，绝不写进 `/app/data` 或 `/app/trajectory_history`；**探针要么只读、要么显式把 XY_TRAJECTORY_DIR 指到 /tmp**（否则会把生产画像文件重写掉）。
+
+## 2. 本棒做了什么（3 笔代码 + 1 笔文档，已推送 + 已重启生效）
+
+| commit | 内容 |
+|---|---|
+| `1c7be50` | **P0 滑块画像自相矛盾收口**：画像池改按**对外呈现的平台**过滤（新增 `utils/browser_identity.pool_platform_tag()`），`_apply_runtime_browser_profile` 不再按宿主 OS 分支、无条件按真源落 platform，并加运行时矛盾日志（`detect_identity_conflict()`）；守卫 = 画像池下标 0..5 全覆盖的行为级用例 + AST 精确断言 + 阳性/阴性对照 |
+| `8d8ea5a` | **尝试次数按成功率自适应**（用户指板）：成功率过低时每轮自动尝试 3 → 1 次（`XY_SLIDER_LOW_SUCCESS_MAX_RETRIES`，默认 1）；判定收口到 `_low_success_verdict()`（原先内联在 `__init__`、结果只写不读），`solve_slider` 的唯一收口点改走 `effective_max_retries()`；只降次数、不停链路 |
+| `ed2b8ad` | **A4 收口**：x5 挑战标记清理下沉到**写库层**——`services/captcha_cookies.drop_challenge_when_fresh_pass()` 成为差量规则唯一实现，`db_manager.save_cookie` / `update_cookie_account_info` 落库前调用 `_clean_challenge_before_write()`；覆盖 reply_server 9 处直写 + utils/* 若干处 |
+
+生产实证（每条都能复现）：
+
+* **P0**：修前快照 `logs/slider_debug/言情诗心_hard_block_page_20261002_142902_451396.json` 与 15:21 的 `run_failed` 快照都是 `userAgent=…Windows NT 10.0…Chrome/147` + `platform=MacIntel` + 窗口 2560x1440（mac 画像的窗口）。修后容器内只读探针：`pool_platform_tag=Win32`、`profile_id=win_chrome_147_1920x1200`、`platform=Win32`、`device_scale_factor=1.0`、`conflict_detector=''`，持久画像自动重建为 `profile_index=2`（mod 4 = 2，与预期一致）。
+* **尝试次数**：只读探针读生产历史 → `low_success_verdict=(True, 10, 0, 0.25)`、`retry_cap=1`、`effective_max_retries(3)=1`、`(4)=1`。
+* **A4**：新增 10 条守卫（差量规则 4 + 临时库真实往返 4 + AST 结构 2），都在 `tests/test_services_captcha_cookies.py`；题量演进 815 → 821(P0) → 826(尝试次数) → 836(A4)。
+
+## 3. 未修清单（按优先级）
+
+### P2 · 守卫覆盖与豁免过宽（本轮未动）
+身份/凭据扫描只扫 `.py`（`utils/gen_tfstk.js`、`global_config.yml` 只能靠单独用例钉）；豁免 `'"ua"' in line` 整行生效、`utils/browser_identity.py` **整文件**豁免（见 `tests/test_cookie_chain_fixes.py` 的 `is_identity_literal_exempt`）。待做：扩到 `.js/.yml/.json` + 逐条理由白名单 + 阳性对照。
+
+### P3 · 其它记账（本轮未动 + 本轮新增）
+1. CDP「慢成功被误判挂死」竞态；`_build_headless_extra_headers` 死代码（可作 CDP 失败兜底）。
+2. 上游三项未实装：`362938fa` 时间轴 deadline 驱动 / `b490495c` 重试收敛 / `b82a6a0c` 人工与自动争槽位。
+3. 人工成功不写轨迹历史（学习器拿不到对照）。
+4. ★ **本棒新增**：修好画像后，`_use_headless_stable_profile()`（要求 `profile_id` 以 `win_chrome_147_1600x900` 开头）在「无头 + docker + playwright」配置下**首次变为可达** ⇒ `_should_prefer_docker_conservative_profile` 那条分支会真正生效。当前生产是有头（VNC/Xvfb）故不受影响，但**换无头配置前要先确认这是否是想要的**。
+
+## 4. 判据仍未闭合（别粉饰）
+
+* **自动滑块是否因指纹修复而提升通过率：未证实**。最后一次自动成功仍是 **2026-08-29 02:49:40**；200 条失败记录 `final_left_px` **200/200 = 258.0**，失败码 151 种（含 HQ2p2）。机械到位、判失败在平台侧——剩下的变量是环境指纹与账号处罚状态，本棒只修掉了**已证实的**自相矛盾，效果要等下次真跑滑块才知道。
+* **账号仍在处罚期**：无 token、每 60 秒退避重试鉴权（16:20 实测日志「退避倒计时进行中」）。VNC 人工是当前唯一能过滑块的路径。
+* **人工链路已修但未在「真成功」场景复测**：判据 = 最短驻留（`XY_MANUAL_MIN_DWELL_SECONDS`，默认 60s）+ 新通行凭据（tfstk/x5sec/`_m_h5_tk` 值变化）。
+* **账号凭据**：明文会话 Cookie 仍在 git 历史（工作树那份已在 `7c87366` 删除；仓库无 remote ⇒ 泄露面目前仅本机磁盘）。**用户 2026-10-02 拍板：暂不处理，仅记录风险**。
+* **「自动优先」的代价**：尝试次数已按成功率收敛（3 → 1），但**处罚页命中频次**未复测（账号当前拿不到 token，样本会失真）。
+
+## 5. 本棒新踩的坑（都实测）
+
+1. **结构守卫别断言「恰好一处」**：P0 我写「画像池过滤恰好一处」的守卫时，自己的实现有两处（主过滤 + Win32 兜底）⇒ 门禁当场红。改为「至少一处来自真源 + 任何一处都不得依赖 os.name」，且用 **AST 精确取**（不按文本窗口）。数量断言必须与实现对照过再写。
+2. **对既有语义的期望值要先读实现**：`effective_max_retries(0)` 我按「只试 1 次」写用例，实际沿用旧语义 `int(max_retries or 3)` = 3 ⇒ 用例红（代码对、断言错）。两处红都是**我的断言**错，不是生产代码错——这正是守卫该有的样子。
+3. **容器内轨迹目录是 `/app/trajectory_history`**，不是 `/app/data/trajectory_history`：探针写错路径 → 读到 `(0,0)` 的假结果。**先确认测得对不对，再下结论**（工作区 AGENTS §2）。
+4. **`ssh_put.py` 必须用 `python ssh_put.py ...` 调用**：写成 `& '...\ssh_put.py'` 会报 `Cannot run a document in the middle of a pipeline`，而**容器里仍是上一次的探针文件** ⇒ 你会看到上一次的结果（很隐蔽，本棒中招一次）。上传后先确认文件大小/mtime 再跑。
+5. **commit message 别用 `Out-File -Encoding utf8`**：PS 5.1 会写 BOM，subject 首字节变 `EF BB BF`。用 `[IO.File]::WriteAllText($path, $msg, (New-Object System.Text.UTF8Encoding($false)))`。
+6. **`run_code` 里 ask_user_question 有 120s 默认期限**：问题还没答完程序就被判超时（我第一轮就踩了）。问复杂问题时**显式传 `timeoutMs`**（最大 600000）。
+7. **门禁跑完生产 trajectory 的 mtime 不应变化**（本棒复验：未变，隔离生效）。另外「部署源一致」在 docs-only 提交上显示 SKIP —— **跳过 ≠ 通过**。
+
+## 6. 专家 / 工具可用性
+
+* 专家团 `team-technical`（native 模式）：上一棒实测有效；入口 `get_expert_team('team-technical')` → `summon_expert_team(...)` → **必须 wait_agent**（native 返回的只是启动确认）。派工时把"基线 commit"写进去。
+* 委托式取证（subagent）适合"全量取证"类任务。
+* 本棒未用专家团（改动都有 firsthand 证据），**不构成对它有效性的否证**。
+
+## 7. 需要用户拍板的事（开工前先问）
+
+1. **P2 是否做**（守卫扩到 .js/.yml/.json + 逐条理由白名单 + 阳性对照）。
+2. **`_use_headless_stable_profile` 变可达**后是否要显式钉住/写进文档（仅无头+docker 配置命中）。
+3. **账号凭据**：已按"暂不处理、仅记录风险"记录；若改主意要重登/改密，需用户本人在手机侧操作。
+4. **P3 项优先级**（CDP 慢成功竞态 / 人工成功写轨迹历史 / 上游三项）。
+
+## 8. 会话自检
+
+* 本棒会话日志约 1 MB 量级；生产日志已 >4.7MB（`xianyu_2026-10-02.log`），**不要整份读**，用 `Select-String` + `-Tail`。
+* 本棒跑了 5 轮门禁（815 → 821 红 → 821 绿 → 826 → 836 用例），每轮约 2 分钟；改动前先想清楚要跑哪几轮。
+* 最后一轮门禁（`ed2b8ad`，836 用例 / 7 项全绿）之后只改过 `docs/`，运行时文件未再变动。
