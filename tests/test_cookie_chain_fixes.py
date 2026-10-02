@@ -106,10 +106,29 @@ class TestCaptchaChallengeCleanup(unittest.TestCase):
             stub,
             cookies_dict={'unb': '1', 'x5sec': 'PASS', 'x5secdata': 'CH', 'x5sectag': 'TG'},
             source='TEST-f2',
+            fresh_pass_cookie=True,
         )
         self.assertIn('x5sec=', stub.cookies_str)
-        self.assertNotIn('x5secdata', stub.cookies_str, '★ 有 x5sec 时必须清掉挑战标记')
+        self.assertNotIn('x5secdata', stub.cookies_str, '★ 确知新取得 x5sec 时必须清掉挑战标记')
         self.assertNotIn('x5sectag', stub.cookies_str)
+
+    def test_keeps_challenge_when_not_freshly_obtained(self):
+        """★ SEC-2 fail-safe（2026-10-02 安全评审 A1）：默认不得清挑战标记。
+
+        判据曾从"确实拿到新 x5sec"退化成"jar 里存在 x5sec"，而 x5sec 永不删
+        （services/captcha_cookies 只清 x5secdata/x5sectag/x5step）⇒ 账号历史上过一次
+        滑块之后，平台**新下发**的 x5secdata 会在任意写库路径上被删掉并落库
+        （内存与库同时失去挑战上下文，重启也回不来）。
+        """
+        live_cls, stub = self._stub()
+        live_cls._set_runtime_cookie_state(
+            stub,
+            cookies_dict={'unb': '1', 'x5sec': 'OLD', 'x5secdata': 'NEW', 'x5sectag': 'TG'},
+            source='TEST-f2-not-fresh',
+        )
+        self.assertIn('x5secdata', stub.cookies_str,
+                      '★ 未确知新取得 x5sec 时必须保留平台下发的挑战标记')
+        self.assertIn('x5sectag', stub.cookies_str)
 
     def test_keeps_challenge_without_pass_cookie(self):
         """阴性对照：没有 x5sec 时一个都不许删（否则会把"正在验证"的状态抹掉）。"""
@@ -441,6 +460,18 @@ class TestBrowserIdentityRepoWideGuard(unittest.TestCase):
         self.assertEqual(find_identity_literals('kernel/slider_stealth.py', body), [],
                          '探针函数体内不得残留写死的浏览器身份')
 
+    def test_tfstk_js_takes_ua_from_env(self):
+        """★ A3b：node 补环境的 UA 必须可由调用方注入（.py 扫描器扫不到 .js）。"""
+        js = read('utils/gen_tfstk.js')
+        self.assertIn('process.env.XY_TFSTK_UA', js,
+                      '补环境 UA 必须支持注入，否则同一条扫码链路里 JS 指纹与 HTTP 头分裂')
+        self.assertIn('userAgent: TFSTK_UA', js)
+
+    def test_build_cookies_injects_identity_ua(self):
+        src = read('utils/build_cookies.py')
+        self.assertIn("env['XY_TFSTK_UA'] = UA", src,
+                      '★ build_cookies 必须把唯一真源 UA 注入 node 补环境')
+
     def test_business_modules_have_no_literal_identity(self):
         for rel in ('utils/order_detail_fetcher.py', 'utils/build_cookies.py',
                     'kernel/slider_fallback.py', 'utils/qr_login_lite.py'):
@@ -471,7 +502,7 @@ class TestNoPlaintextSessionSecrets(unittest.TestCase):
                          '源码里出现了真实会话凭据（应整行删除，而不是注释掉）: %s' % offenders)
 
     def test_secret_scanner_positive_control(self):
-        sample = "ck = 'unb=2219383264998; tfstk=gBHndQwERtyuiopASDFGH12345; x5sec=7b22aa11bb'"
+        sample = "ck = 'unb=TEST0000000001; tfstk=gBHndQwERtyuiopASDFGH12345; x5sec=7b22aa11bb'"
         self.assertTrue(self.SECRET_RE.search(sample),
                         '阳性对照失败：守卫认不出真实凭据形态')
 

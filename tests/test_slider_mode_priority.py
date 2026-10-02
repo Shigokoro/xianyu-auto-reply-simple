@@ -14,7 +14,9 @@
 """
 import io
 import os
+import re
 import sys
+import threading
 import time
 import unittest
 
@@ -128,13 +130,39 @@ class TestManualChainNoFalsePositive(unittest.TestCase):
 class TestSlotAndProxyHardening(unittest.TestCase):
     """U-2b（CDP 挂死回收槽位）与 SEC-4（代理失败不直连）。"""
 
-    def test_cdp_timeout_releases_slot_and_kills_browser(self):
+    def test_cdp_send_runs_on_calling_thread(self):
+        """★ A1（架构评审必修）：CDP send **必须**在调用线程执行。
+
+        本模块用的是 Playwright **sync** API；第一版 _cdp_send_bounded 把 send 放进
+        新 daemon 线程求超时，跨线程必抛 "Cannot switch to a different thread"
+        （同仓 10130-10134 记录过同型事故）⇒ CDP Client Hints 覆盖静默失效，
+        等于把 10-01 的"身份同源"修复合掉。
+        """
         from kernel.slider_stealth import XianyuSliderStealth
+
+        seen = {}
 
         class _Session:
             def send(self, method, params=None):
-                time.sleep(30)  # 模拟挂死的 CDP 调用
-                return {}
+                seen['tid'] = threading.get_ident()
+                return 'ok'
+
+        class _Stub:
+            pure_user_id = 'TEST-cdp-thread'
+
+            def _force_kill_browser_process_tree(self, reason=''):
+                raise AssertionError('不该走到 kill（send 没有超时）')
+
+            def _release_concurrency_slot(self, reason=''):
+                raise AssertionError('不该走到释放槽位（send 没有超时）')
+
+        result = XianyuSliderStealth._cdp_send_bounded(_Stub(), _Session(), 'Network.enable', timeout=5)
+        self.assertEqual(result, 'ok')
+        self.assertEqual(seen.get('tid'), threading.get_ident(),
+                         '★ CDP send 必须在调用线程执行（跨线程会抛 Cannot switch to a different thread）')
+
+    def test_cdp_timeout_releases_slot_and_kills_browser(self):
+        from kernel.slider_stealth import XianyuSliderStealth
 
         class _Stub:
             pure_user_id = 'TEST-cdp-timeout'
@@ -142,9 +170,11 @@ class TestSlotAndProxyHardening(unittest.TestCase):
             def __init__(self):
                 self.killed = []
                 self.released = []
+                self.unblock = threading.Event()
 
             def _force_kill_browser_process_tree(self, reason=''):
                 self.killed.append(reason)
+                self.unblock.set()  # 进程被杀 ⇒ 阻塞中的 send 立刻抛错（真实行为）
                 return True
 
             def _release_concurrency_slot(self, reason=''):
@@ -152,10 +182,42 @@ class TestSlotAndProxyHardening(unittest.TestCase):
                 return True
 
         stub = _Stub()
-        with self.assertRaises(TimeoutError):
+
+        class _Session:
+            def send(self, method, params=None):
+                stub.unblock.wait(5)
+                raise RuntimeError('target closed')
+
+        with self.assertRaises(Exception):
             XianyuSliderStealth._cdp_send_bounded(stub, _Session(), 'Network.getAllCookies', timeout=1)
         self.assertEqual(len(stub.killed), 1, '★ CDP 超时必须回收浏览器进程树')
         self.assertEqual(len(stub.released), 1, '★ CDP 超时必须释放并发槽位（否则并发=1 时全局堵死）')
+
+    def test_ws_proxy_failure_paths_raise_by_default(self):
+        """★ SEC-4 守卫（安全评审 A2）：只测谓词不够 —— 把 raise 删掉用例照样绿。
+
+        三个出口都必须：先问 _allow_direct_ws_fallback()，fail-closed 分支里真的 raise。
+        出口 = ImportError（缺 python-socks）/ 连接异常 / 代理配置不完整。
+        """
+        src = read('XianyuAutoAsync.py')
+        idx = src.find('async def _create_websocket_connection')
+        self.assertGreater(idx, 0)
+        body = src[idx: idx + 7000]
+        positions = [m.start() for m in re.finditer(r'if not self\._allow_direct_ws_fallback\(\):', body)]
+        self.assertEqual(len(positions), 3,
+                         '三个代理失败出口都必须先问谓词（实际 %d 处）' % len(positions))
+        for pos in positions:
+            self.assertIn('raise', body[pos: pos + 700],
+                          '★ fail-closed 分支里必须 raise（删掉 raise 就是 fail-open，真实 IP 出网）')
+
+    def test_websocket_headers_use_identity_source(self):
+        """★ A3a：WS 握手 UA 必须取唯一真源（global_config.yml 里仍是 Chrome/133）。"""
+        src = read('XianyuAutoAsync.py')
+        idx = src.find('def _build_websocket_headers')
+        self.assertGreater(idx, 0)
+        body = src[idx: idx + 900]
+        self.assertIn('resolve_user_agent', body,
+                      'WS 握手 UA 必须取 utils.browser_identity 真源，避免同进程 HTTP/WS 身份分裂')
 
     def test_cdp_fast_path_returns_value(self):
         from kernel.slider_stealth import XianyuSliderStealth

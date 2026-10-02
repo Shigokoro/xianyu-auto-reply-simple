@@ -7,6 +7,7 @@
 
 import argparse
 import json
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -48,7 +49,14 @@ def _gen_tfstk(timeout: int = 15) -> str:
     if not script.exists():
         return ''
     try:
-        out = subprocess.check_output(['node', str(script)], timeout=timeout, stderr=subprocess.PIPE)
+        # ★ 2026-10-02 复审修复（A3b）：把唯一真源 UA 注入 node 补环境。
+        #   否则同一条扫码登录链路里 JS 环境指纹（写死 147.0.0.0）与 HTTP 头
+        #   （真源 147.0.7727.15）不一致 —— 引擎升级后分裂还会扩大。
+        env = dict(os.environ)
+        env['XY_TFSTK_UA'] = UA
+        out = subprocess.check_output(
+            ['node', str(script)], timeout=timeout, stderr=subprocess.PIPE, env=env
+        )
         return out.decode().strip()
     except Exception:
         return ''

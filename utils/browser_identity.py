@@ -56,7 +56,19 @@ _VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)\.(\d+)$")
 #   写成 `(?:Chromium|Chrome)\s+\d` 会一条都匹配不到（2026-10-01 实测踩过）。
 _CHROMIUM_VERSION_RE = re.compile(r"(\d+\.\d+\.\d+\.\d+)")
 
-_engine_version_cache: Dict[str, Optional[str]] = {}
+_engine_version_cache: Dict[str, Any] = {}
+# 身份降级 ERROR 的节流表：探测持续失败时，热路径（apply_browser_identity 挂在 3 个 mtop
+# 调用点上）会逐请求打 ERROR，把真错误刷掉。同一 source 每 TTL 只打一次。
+_identity_error_logged_at: Dict[str, float] = {}
+
+
+def _log_identity_degraded_once(source: str, message: str) -> None:
+    now = time.monotonic()
+    last = _identity_error_logged_at.get(source)
+    if isinstance(last, float) and (now - last) < _ENGINE_PROBE_FAILURE_TTL_SECONDS:
+        return
+    _identity_error_logged_at[source] = now
+    logger.error(message)
 
 # ★ B8 折中（2026-10-02 复审自查）：探测失败**不永久缓存**（否则本进程永不自愈），
 #   但也**不能每请求都重试** —— resolve_user_agent 在多个热路径被逐请求调用，
@@ -313,17 +325,19 @@ def resolve_browser_identity(local_info: Optional[Dict[str, Any]] = None) -> Dic
         version = _load_cached_engine_version()
         if version:
             source = "cached_engine"
-            logger.error(
+            _log_identity_degraded_once(
+                "cached_engine",
                 f"浏览器引擎版本探测失败，改用上次成功探测值 {version}（source=cached_engine）；"
-                f"若该值与真实引擎不符，会出现指纹分裂，请检查 PLAYWRIGHT_BROWSERS_PATH 与 chromium 可执行权限"
+                f"若该值与真实引擎不符，会出现指纹分裂，请检查 PLAYWRIGHT_BROWSERS_PATH 与 chromium 可执行权限",
             )
     if not version:
         version = FALLBACK_VERSION
         source = "fallback"
         # ★ 落到写死常量是**最后手段**：这时 HTTP 身份与滑块浏览器很可能不一致，必须显式告警。
-        logger.error(
+        _log_identity_degraded_once(
+            "fallback",
             f"浏览器版本探测与缓存都不可用，使用兜底版本 {FALLBACK_VERSION}（source=fallback）——"
-            f"该值与真实引擎不一致会造成指纹分裂，请尽快修复探测链路"
+            f"该值与真实引擎不一致会造成指纹分裂，请尽快修复探测链路",
         )
 
     user_agent = build_user_agent(version, family)

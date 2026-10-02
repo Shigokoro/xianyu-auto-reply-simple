@@ -257,9 +257,13 @@ const fakeLoc = {
   assign(){}, replace(){}, reload(){},
 };
 
+// ★ 2026-10-02 复审修复（A3b）：UA 由调用方经 XY_TFSTK_UA 注入唯一真源值；
+//   未注入时退回下面这份历史默认值（保持脚本可独立运行）。
+const TFSTK_UA = process.env.XY_TFSTK_UA || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36';
+
 const fakeNav = {
-  userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36',
-  appCodeName: 'Mozilla', appName: 'Netscape', appVersion: '5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36',
+  userAgent: TFSTK_UA,
+  appCodeName: 'Mozilla', appName: 'Netscape', appVersion: TFSTK_UA.replace('Mozilla/', ''),
   platform: 'Win32', vendor: 'Google Inc.', vendorSub: '', product: 'Gecko', productSub: '20030107',
   language: 'zh-CN', languages: ['zh-CN','zh','en'],
   cookieEnabled: true, doNotTrack: null, onLine: true,

@@ -2988,7 +2988,8 @@ class XianyuSliderStealth:
     def _recent_slider_success_stats(self, window_seconds: int = 24 * 3600):
         """统计近 24 小时自动滑块的失败/成功次数，返回 (fail_count, success_count)。
 
-        用于「成功率过低时默认转人工介入」判定。
+        用于「成功率过低」的**告警与记账**（2026-10-02 订正：不再据此停自动链路，
+        真人工接管只由 auto_slider_enabled 决定，见 manual_takeover_intended()）。
         """
         now = time.time()
         fail_count = 0
@@ -4010,22 +4011,18 @@ class XianyuSliderStealth:
         一旦挂住，连 close_browser() 都不会被调用 —— 20 秒进程树看门狗建在
         close_browser **内部**，而并发槽位也只由 close_browser 释放。
         U-3 把并发压到 1 之后，一个卡死会堵住**所有账号**（上游 2ba57b43 同类问题）。
+
+        ★ 同日架构复审再修（A1，**必修**）：本函数第一版把 session.send 放进**新 daemon 线程**
+        求超时 —— 但本模块用的是 Playwright **sync** API，跨线程调用必抛
+        "Cannot switch to a different thread"（同仓 10130-10134 记录过同型事故），
+        结果是"零保护 + CDP Client Hints 覆盖静默失效"，反而把 10-01 的身份同源修复合掉。
+        现在：send 在**调用线程**执行；watchdog 用 threading.Timer，到点直接回收浏览器进程树
+        + 释放并发槽位（进程被杀会立刻打断阻塞中的 send，异常再由调用方兜底）。
         """
-        outcome: Dict[str, Any] = {}
+        watchdog = {"fired": False}
 
-        def _worker():
-            try:
-                if params is None:
-                    outcome['value'] = session.send(method)
-                else:
-                    outcome['value'] = session.send(method, params)
-            except Exception as exc:  # noqa: BLE001 - 原样上抛给调用方
-                outcome['error'] = exc
-
-        worker = threading.Thread(target=_worker, daemon=True)
-        worker.start()
-        worker.join(timeout=max(1.0, float(timeout)))
-        if worker.is_alive():
+        def _on_timeout():
+            watchdog["fired"] = True
             logger.error(
                 f"【{self.pure_user_id}】CDP 调用 {method} 超过 {timeout:.0f}s 未返回，判定挂死："
                 f"回收浏览器进程树并释放并发槽位"
@@ -4038,10 +4035,17 @@ class XianyuSliderStealth:
                 self._release_concurrency_slot(f"cdp_timeout:{method}")
             except Exception as slot_err:
                 logger.warning(f"【{self.pure_user_id}】CDP 超时释放槽位失败: {slot_err}")
+
+        timer = threading.Timer(max(1.0, float(timeout)), _on_timeout)
+        timer.daemon = True
+        timer.start()
+        try:
+            result = session.send(method) if params is None else session.send(method, params)
+        finally:
+            timer.cancel()
+        if watchdog["fired"]:
             raise TimeoutError(f"CDP {method} 超过 {timeout:.0f}s 未返回（已回收浏览器与槽位）")
-        if 'error' in outcome:
-            raise outcome['error']
-        return outcome.get('value')
+        return result
 
     def _snapshot_context_cookies_via_cdp_raw(self, context=None, page=None):
         """通过 CDP 抓取 Chromium 原始 Cookie 列表（含 name/value/domain）。"""
@@ -13185,7 +13189,10 @@ class XianyuSliderStealth:
         # 但返回值仍为 False —— 外层按"未确认成功"处理，不谎报成功。
         try:
             _final_cookies = self._snapshot_context_cookies(self.context, page=self.page) or {}
-            if any(_final_cookies.get(key) != _entry_pass.get(key) for key in _pass_keys):
+            # ★ 复审修复（A2）：入口快照不可用时 _entry_pass == {}，这里的"变化"会退化成
+            #   "键存在 ⇒ 恒真"，把旧凭据当新凭据（假日志 + 把未变化的 jar 写进
+            #   _manual_success_cookies，下游会读成"本轮已通过"）。
+            if _entry_snapshot_ok and any(_final_cookies.get(key) != _entry_pass.get(key) for key in _pass_keys):
                 self._manual_success_cookies = _final_cookies
                 logger.warning(
                     f"【{self.pure_user_id}】{reason}：等待超时，但期间出现过新的通行凭据，已保留 Cookie 快照"
@@ -13277,7 +13284,7 @@ class XianyuSliderStealth:
         self._post_recovery_cookies = None
         self._manual_success_cookies = None
         try:
-            # 人工介入先决条件：任何人工模式（VNC/环境变量/低成功率转人工）都必须
+            # 人工介入先决条件：任何人工模式（VNC 在场 / 强制标记 / 环境变量）都必须
             # 以 VNC 已接通为前提。未接通时不打开浏览器、不对平台发起任何请求，
             # 直接交回外层，由外层发送通知并等待 VNC 接入后再重新发起验证。
             # ★ 2026-10-02 订正：判据只认 auto_slider_enabled（= 标记文件 / 环境变量 /

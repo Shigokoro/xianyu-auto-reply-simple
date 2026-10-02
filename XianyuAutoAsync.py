@@ -7529,7 +7529,7 @@ class XianyuLive:
         cookies_str: Optional[str] = None,
         cookies_dict: Optional[Dict[str, Any]] = None,
         source: str = "runtime_update",
-        fresh_pass_cookie: Optional[bool] = None,
+        fresh_pass_cookie: bool = False,
     ) -> bool:
         # ★ 2026-10-02 复审修复（F-4 收敛不彻底）：主入口也走唯一真源 ——
         #   原先内联的 trans_cookies("") 在空输入时抛 ValueError，而 services/cookie_state
@@ -7550,16 +7550,16 @@ class XianyuLive:
         try:
             from services.captcha_cookies import drop_stale_captcha_challenge
 
-            # ★ 2026-10-02 复审修复（SEC-2 判据退化）：
-            #   原判据是"jar 里存在 x5sec"，而 x5sec 永不删 ⇒ 账号历史上过一次滑块之后，
-            #   **任何**写库路径都会满足条件 —— 平台刚下发的新挑战标记（Set-Cookie: x5secdata）
-            #   会在同一轮里被删掉并落库。现在由调用方显式告知"本次是否真的新取得 x5sec"
-            #   （fresh_pass_cookie）；未传时保持旧行为（None）。
-            has_pass_cookie = (
-                bool(normalized_cookies.get('x5sec'))
-                if fresh_pass_cookie is None
-                else bool(fresh_pass_cookie)
-            )
+            # ★ 2026-10-02 复审修复（SEC-2 判据退化 → **fail-safe 默认值**）：
+            #   默认 False = "本次没有确知新取得 x5sec" ⇒ 不清挑战标记。
+            #   判据曾从"确实拿到新的 x5sec"退化成"jar 里存在 x5sec"，而 x5sec 永不删
+            #   （services/captcha_cookies 的清理名单只有 x5secdata/x5sectag/x5step），
+            #   于是账号历史上过一次滑块之后，**任何**写库路径都会把平台新下发的
+            #   x5secdata/x5sectag 删掉并落库（内存与库同时失去挑战上下文，重启也回不来）。
+            #   确知新取得的路径（滑块成功）本来就在 2.1 里单独清过一次
+            #   （见 XianyuAutoAsync._handle_captcha_verification），不依赖这里。
+            #   全仓唯一的显式传参在 _apply_response_cookie_updates：fresh_pass_cookie=('x5sec' in updates)。
+            has_pass_cookie = bool(fresh_pass_cookie)
             normalized_cookies, dropped_challenge = drop_stale_captcha_challenge(
                 normalized_cookies,
                 has_pass_cookie=has_pass_cookie,
@@ -7592,7 +7592,7 @@ class XianyuLive:
         cookies_str: Optional[str] = None,
         cookies_dict: Optional[Dict[str, Any]] = None,
         source: str = "runtime_update",
-        fresh_pass_cookie: Optional[bool] = None,
+        fresh_pass_cookie: bool = False,
     ) -> bool:
         changed = self._set_runtime_cookie_state(
             cookies_str=cookies_str,
@@ -7658,6 +7658,15 @@ class XianyuLive:
     def _build_websocket_headers(self) -> Dict[str, str]:
         headers = WEBSOCKET_HEADERS.copy()
         headers['Cookie'] = self.cookies_str
+        # ★ 2026-10-02 复审修复（A3a）：global_config.yml 的 WEBSOCKET_HEADERS 仍写死
+        #   Chrome/133，而同一进程的 HTTP 身份已是真源 147 —— 主 IM 握手与
+        #   list_all_conversations 都用这里。只覆写 UA（WS 握手不需要 Client Hints）。
+        try:
+            from utils.browser_identity import resolve_user_agent
+
+            headers['User-Agent'] = resolve_user_agent()
+        except Exception as ua_err:
+            logger.warning(f"【{self.cookie_id}】WS 头 UA 取真源失败，沿用配置值: {ua_err}")
         return headers
 
     def _mark_slider_success_recovery(self, cookies_str: str = ""):
@@ -16299,7 +16308,22 @@ class XianyuLive:
         # 检查是否需要使用代理
         proxy_url = self._get_proxy_url()
         proxy_sock = None
-        
+
+        # ★ 2026-10-02 复审修复（SEC-4 同类漏网）：代理类型配了但 host/port 缺失时
+        #   _get_proxy_url() 返回 None，旧代码会**静默直连**、用真实 IP 出网且不留任何日志。
+        _configured_proxy_type = str(self.proxy_config.get('proxy_type') or 'none').strip().lower()
+        if _configured_proxy_type not in ('none', '', 'null') and not proxy_url:
+            if not self._allow_direct_ws_fallback():
+                raise RuntimeError(
+                    f"代理配置不完整（proxy_type={_configured_proxy_type} 但 host/port 缺失），"
+                    f"按不直连处理，避免用真实 IP 出网"
+                    f"（确需直连请设 XY_WS_ALLOW_DIRECT_FALLBACK=1）"
+                )
+            logger.error(
+                f"【{self.cookie_id}】代理配置不完整（proxy_type={_configured_proxy_type}），"
+                f"XY_WS_ALLOW_DIRECT_FALLBACK=1 已显式允许，回退为直连"
+            )
+
         if proxy_url:
             proxy_type = self.proxy_config.get('proxy_type', 'none')
             logger.info(f"【{self.cookie_id}】WebSocket将通过代理连接: {proxy_type}://{self.proxy_config.get('proxy_host')}:{self.proxy_config.get('proxy_port')}")
