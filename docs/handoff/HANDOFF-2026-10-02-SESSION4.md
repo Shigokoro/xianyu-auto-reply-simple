@@ -20,7 +20,7 @@
 | 本地仓库 | `G:\AI\dsh_projectWorkArea\xianyu-auto-reply-simple`（纯本地 git，master，无 remote） |
 | 本棒提交 | `4b83469`（frame 判定 + 换段态 + 死选择器）· `c20131a`（x5 软通过收口 + 身份脚本下沉 context + VNC 提前结束退避） |
 | 上一棒提交 | `4b2b6ed`(docs) `3de289f`(baxia 探针) `7f446c3`(P2+P3) `ed2b8ad`(A4) `8d8ea5a`(尝试次数) `1c7be50`(P0) |
-| ★ 运行时 | 容器 2026-10-02 **17:40 重启**，已生效到 `4b83469`（frame 判定 + 换段态在生产实测过，见 §9-1）；`c20131a` 已 push + 提交但**未重启 ⇒ 尚未生效**（重启须先经用户确认，见 §9-4） |
+| ★ 运行时 | 容器 2026-10-02 **18:10 重启**，已生效到 `c20131a`（含 `4b83469`）；重启后 healthy、/health 200、Traceback 0、账号在线（18:12:52 Cookie 验证通过、WebSocket 持续收消息）。第一批改动（frame 判定 + 换段态）已在 17:40 那代生产实测过，见 §9.2 |
 | 容器 | xianyu-auto-reply-simple · 2026-10-02 17:40 +08 重启 · healthy · /health 200 · Traceback 0 · host 网络 8090(面板) 8092(VNC) |
 | NAS 代码 / 数据 | `/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple`（→ /app）· `…-data/`（data、logs、trajectory_history） |
 | 容器内路径 | `/app/data`（库/密钥）与 `/app/trajectory_history`（画像/轨迹）**是两处** |
@@ -161,7 +161,11 @@
 
 ### 9.4 待用户拍板
 
-1. **是否重启容器让 `c20131a` 生效**（已 push + 提交，未重启）。重启后建议复看：软通过分支是否还会出现、探测页 `navigator.platform` 是否已是 Win32、VNC 接通时倒计时是否立刻 break。
+1. ~~是否重启容器让 `c20131a` 生效~~ **【已于 2026-10-02 18:10 重启，用户拍板】**。
+   重启后待复看（**尚未拿到任何一条**——重启后账号一直在线，没有触发验证/退避）：
+   · 软通过分支是否还会出现（新口径应打「平台未新签发」）；
+   · 探测页 `navigator.platform` 是否已是 Win32（身份脚本下沉 context 是否奏效）；
+   · VNC 接通时倒计时是否立刻 break 并打出「提前结束退避」。
 2. **首拖 187/0 是否立项**（自动成功率天花板，见 §3-4）。用户已拍板**暂不动**重试收敛红线。
 3. 仍未实装：上游三项（`362938fa` / `b490495c` / `b82a6a0c`）；`static/` 是否纳入身份扫描。
 
