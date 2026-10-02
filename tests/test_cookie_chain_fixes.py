@@ -18,6 +18,7 @@ import io
 import os
 import re
 import sys
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -227,6 +228,54 @@ class TestSecretDecryptFailsLoudly(unittest.TestCase):
                               '★ 解密失败必须返回 None（账号不可用），不能返回密文')
         finally:
             db._decrypt_secret = original
+
+
+class TestEngineVersionFallback(unittest.TestCase):
+    """U-1：引擎版本探测失败时必须用**上次成功值**，而不是写死的旧常量。
+
+    否则会出现"token 请求说 Chrome/139、滑块浏览器实际是 147"的分裂 ——
+    上游 bde458ac 花 22 处改动消灭、issue #62 判定为"验证通过却被拒"的那类成因。
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        os.environ['XY_BROWSER_VERSION_CACHE'] = os.path.join(self._tmp.name, 'ver')
+
+    def tearDown(self):
+        os.environ.pop('XY_BROWSER_VERSION_CACHE', None)
+        self._tmp.cleanup()
+
+    def test_cache_roundtrip(self):
+        from utils import browser_identity as bi
+
+        bi._remember_engine_version('147.0.7727.15')
+        self.assertEqual(bi._load_cached_engine_version(), '147.0.7727.15')
+
+    def test_failed_detection_uses_cache_not_constant(self):
+        from utils import browser_identity as bi
+
+        bi._remember_engine_version('147.0.7727.15')
+        original = bi.detect_engine_version
+        bi.detect_engine_version = lambda force=False: ''
+        bi._engine_version_cache.clear()
+        try:
+            identity = bi.resolve_browser_identity({})
+        finally:
+            bi.detect_engine_version = original
+            bi._engine_version_cache.clear()
+
+        self.assertEqual(identity['source'], 'cached_engine',
+                         '★ 探测失败应回落到上次成功值，而不是 fallback 常量')
+        self.assertIn('147.0.7727.15', identity['userAgent'])
+        self.assertNotIn(bi.FALLBACK_VERSION, identity['userAgent'],
+                         '★ 不允许悄悄退回写死的旧版本（那正是指纹分裂）')
+
+    def test_invalid_cache_is_ignored(self):
+        from utils import browser_identity as bi
+
+        with io.open(os.environ['XY_BROWSER_VERSION_CACHE'], 'w', encoding='utf-8') as fh:
+            fh.write('not-a-version')
+        self.assertEqual(bi._load_cached_engine_version(), '')
 
 
 if __name__ == '__main__':

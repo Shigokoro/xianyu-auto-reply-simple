@@ -115,7 +115,45 @@ def detect_engine_version(force: bool = False) -> str:
             logger.debug(f"读取 chromium 版本失败: {candidate} - {exc}")
             continue
     _engine_version_cache["value"] = version or None
+    if version:
+        _remember_engine_version(version)
     return version
+
+
+def engine_version_cache_path() -> str:
+    """上次成功探测到的引擎版本落盘位置（可用 XY_BROWSER_VERSION_CACHE 覆盖）。
+
+    放在 browser_data/ 下（bind 挂载、跨重启持久），只写一个 4 段版本号。
+    """
+    override = str(os.environ.get("XY_BROWSER_VERSION_CACHE") or "").strip()
+    if override:
+        return override
+    return os.path.join("browser_data", ".browser_engine_version")
+
+
+def _remember_engine_version(version: str) -> None:
+    """探测成功时把版本写盘，供下次探测失败时兜底（失败只记日志，不影响主链路）。"""
+    text = normalize_version(version)
+    if not text:
+        return
+    try:
+        path = engine_version_cache_path()
+        parent = os.path.dirname(path)
+        if parent and not os.path.isdir(parent):
+            os.makedirs(parent, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"记录引擎版本失败（不影响运行）: {exc}")
+
+
+def _load_cached_engine_version() -> str:
+    """读取上次成功探测到的引擎版本；没有/不合法返回空串。"""
+    try:
+        with open(engine_version_cache_path(), "r", encoding="utf-8") as fh:
+            return normalize_version(fh.read().strip())
+    except Exception:
+        return ""
 
 
 def build_user_agent(full_version: str, family: str = "chrome") -> str:
@@ -237,9 +275,25 @@ def resolve_browser_identity(local_info: Optional[Dict[str, Any]] = None) -> Dic
         version = detect_engine_version()
         source = "playwright_engine"
     if not version:
+        # ★ U-1（2026-10-02）：探测失败时**先用上次成功探测到的版本**，而不是写死的常量。
+        #   否则会出现"token 请求说 Chrome/139、滑块浏览器实际是 147"的分裂 ——
+        #   正是上游 bde458ac 花 22 处改动去消灭、且被 issue #62 判定为
+        #   "验证通过却被 FAIL_SYS_USER_VALIDATE 拒"的那类成因。
+        version = _load_cached_engine_version()
+        if version:
+            source = "cached_engine"
+            logger.error(
+                f"浏览器引擎版本探测失败，改用上次成功探测值 {version}（source=cached_engine）；"
+                f"若该值与真实引擎不符，会出现指纹分裂，请检查 PLAYWRIGHT_BROWSERS_PATH 与 chromium 可执行权限"
+            )
+    if not version:
         version = FALLBACK_VERSION
         source = "fallback"
-        logger.warning(f"浏览器版本探测失败（本机与引擎都没探到），使用兜底版本 {FALLBACK_VERSION}")
+        # ★ 落到写死常量是**最后手段**：这时 HTTP 身份与滑块浏览器很可能不一致，必须显式告警。
+        logger.error(
+            f"浏览器版本探测与缓存都不可用，使用兜底版本 {FALLBACK_VERSION}（source=fallback）——"
+            f"该值与真实引擎不一致会造成指纹分裂，请尽快修复探测链路"
+        )
 
     user_agent = build_user_agent(version, family)
     profile = build_client_hint_profile(user_agent, family=family)

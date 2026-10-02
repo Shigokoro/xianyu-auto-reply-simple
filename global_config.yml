@@ -81,7 +81,9 @@ TOKEN_RETRY_INTERVAL: 600
 SESSION_KEEPALIVE_INTERVAL: 600  # 使用 loginuser.get 的轻量保活周期，默认10分钟
 SESSION_KEEPALIVE_RETRY_INTERVAL: 180  # 轻量保活失败后的重试间隔，默认3分钟
 SLIDER_VERIFICATION:
-  max_concurrent: 3  # 滑块验证最大并发数
+  # ★ U-3（2026-10-02）：上游 ec1168b6 把并发浏览器压到全局 1；风控期并行开浏览器
+  #   只会加重嫌疑。单账号下本值本来就等价于 1，改成 1 是为多账号场景兜底。
+  max_concurrent: 1  # 滑块验证最大并发数
   wait_timeout: 60   # 等待排队超时时间（秒）
 WEBSOCKET_HEADERS:
   Accept-Encoding: gzip, deflate, br, zstd

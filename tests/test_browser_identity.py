@@ -105,18 +105,50 @@ class TestBrowserIdentityPure(unittest.TestCase):
         self.assertEqual(identity["fullVersion"], "151.0.0.0")
         self.assertEqual(identity["source"], "local_browser")
 
-    def test_falls_back_to_engine_then_constant(self):
+    def test_resolution_order_engine_then_cache_then_constant(self):
+        """解析顺序（★ U-1，2026-10-02）：本机浏览器 > 引擎探测 > 上次成功值 > 兜底常量。
+
+        加 cached_engine 这一档的原因：兜底常量（139）与真实引擎（147）不一致时，
+        token 请求与滑块浏览器会再次分裂 —— 正是上游 bde458ac / issue #62 那类成因。
+        本用例把缓存路径指向临时目录，避免读到跑测试时写下的真实缓存。
+        """
+        import tempfile
+
         real_probe = bi.detect_engine_version
-        try:
-            bi.detect_engine_version = lambda force=False: "147.0.7727.15"
-            self.assertEqual(bi.resolve_browser_identity({})["source"], "playwright_engine")
-            self.assertEqual(bi.resolve_browser_identity({})["fullVersion"], "147.0.7727.15")
-            bi.detect_engine_version = lambda force=False: ""
-            fallback = bi.resolve_browser_identity({})
-            self.assertEqual(fallback["source"], "fallback")
-            self.assertEqual(fallback["fullVersion"], bi.FALLBACK_VERSION)
-        finally:
-            bi.detect_engine_version = real_probe
+        real_cache_env = os.environ.get("XY_BROWSER_VERSION_CACHE")
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = os.path.join(tmp, "engine_version")
+            os.environ["XY_BROWSER_VERSION_CACHE"] = cache
+            try:
+                # ① 引擎探测可用 > 缓存
+                bi.detect_engine_version = lambda force=False: "147.0.7727.15"
+                self.assertEqual(bi.resolve_browser_identity({})["source"], "playwright_engine")
+                self.assertEqual(bi.resolve_browser_identity({})["fullVersion"], "147.0.7727.15")
+
+                # ② 探测失败 + 有缓存 ⇒ 用缓存（不许悄悄退回写死常量）
+                #    注意：真实 detect_engine_version 成功时会自己落盘；这里探测被打了桩，
+                #    所以要显式写缓存来模拟"上次成功探测过"。
+                bi._remember_engine_version("147.0.7727.15")
+                bi._engine_version_cache.clear()
+                bi.detect_engine_version = lambda force=False: ""
+                cached = bi.resolve_browser_identity({})
+                self.assertEqual(cached["source"], "cached_engine")
+                self.assertEqual(cached["fullVersion"], "147.0.7727.15")
+                self.assertNotEqual(cached["fullVersion"], bi.FALLBACK_VERSION)
+
+                # ③ 探测失败 + 无缓存 ⇒ 才轮到兜底常量
+                os.remove(cache)
+                bi._engine_version_cache.clear()
+                fallback = bi.resolve_browser_identity({})
+                self.assertEqual(fallback["source"], "fallback")
+                self.assertEqual(fallback["fullVersion"], bi.FALLBACK_VERSION)
+            finally:
+                bi.detect_engine_version = real_probe
+                bi._engine_version_cache.clear()
+                if real_cache_env is None:
+                    os.environ.pop("XY_BROWSER_VERSION_CACHE", None)
+                else:
+                    os.environ["XY_BROWSER_VERSION_CACHE"] = real_cache_env
 
     def test_invalid_local_version_falls_through(self):
         real_probe = bi.detect_engine_version
