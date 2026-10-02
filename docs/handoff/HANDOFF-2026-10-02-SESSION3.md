@@ -121,7 +121,12 @@
 ## 7. 需要用户拍板的事（开工前先问）
 
 1. **账号凭据**：已按"暂不处理、仅记录风险"记录；若改主意要重登/改密，需用户本人在手机侧操作。
-2. **`_use_headless_stable_profile` 变可达**后是否要显式钉住/写进文档（仅无头 + docker 配置命中）。
+2. ~~**`_use_headless_stable_profile` 变可达**后是否要显式钉住~~　**【本棒已钉住】** 可达条件写进了
+   `_should_prefer_docker_conservative_profile` 的 docstring（5 条，逐条注明容器现状），
+   并由 `tests/test_slider_mode_priority.py::TestHeadlessStableProfileReachability` 5 条用例钉住
+   （含"容器形态下仍不可达"与"配了浏览器路径就生效"两侧对照）。
+   **仍需你拍板的只剩行为取向**：将来给账号设 `show_browser=False`（无头）时，
+   是否要让 `slider_stealth` 7641 那条 `headless_stable` 冷启动策略真生效。
 3. **上游三项**（`362938fa` 时间轴 deadline 驱动 / `b490495c` 重试收敛 / `b82a6a0c` 人工与自动争槽位）是否实装。
 4. **`static/` 是否纳入身份扫描**（当前有意排除，含 vendored 第三方库）。
 

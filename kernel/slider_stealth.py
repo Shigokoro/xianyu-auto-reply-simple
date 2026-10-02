@@ -2186,6 +2186,18 @@ class XianyuSliderStealth:
         )
 
     def _should_prefer_docker_conservative_profile(self, has_learning: bool) -> bool:
+        """是否改用 docker 保守冷启动策略。
+
+        ★ 2026-10-02（P3 记账②）把可达条件写清楚，免得下次又误判"生产不可达"：
+        需要**同时**满足 5 条 —— ① 无头；② docker 环境（本容器 DOCKER_ENV=true，成立）；
+        ③ 后端是 playwright；④ _use_headless_stable_profile()（画像落在 1600x900）；
+        ⑤ 认得浏览器来源之一：local_browser_info.source == 'project_playwright_cache'、
+        或 local_browser_info.version、或 self.executable_path。
+        容器现状：①②③ 成立，④ 取决于账号索引（画像池 4 条里 idx 3 = 1600x900），
+        ⑤ **为假**（本机浏览器探测为空、未设 XY_SLIDER_BROWSER_PATH）⇒ 本容器仍不可达；
+        但无头账号一旦配上浏览器路径，这条就会真生效（那正是"改无头前先确认"的闸）。
+        守卫：tests/test_slider_mode_priority.py::TestHeadlessStableProfileReachability
+        """
         if has_learning:
             return False
         if not (self.headless and self.is_docker_env and self.automation_backend == "playwright"):

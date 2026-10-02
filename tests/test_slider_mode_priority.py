@@ -491,5 +491,74 @@ class TestManualSuccessControlGroup(unittest.TestCase):
         self.assertEqual(calls, 3, '三处人工成功点都必须写对照记录（实际 %d 处）' % calls)
 
 
+class TestHeadlessStableProfileReachability(unittest.TestCase):
+    """★ 2026-10-02（P3 记账②）：无头稳定画像判据与其下游分支的**可达条件**。
+
+    为什么要钉住：P0 把画像池从 6 条改成 4 条后，旧索引 4/5（mac）的账号按 mod 4 重算
+    ⇒ _use_headless_stable_profile() 的取值会变；它一变，下面 4 处行为跟着变：
+      · 无头第 1 次尝试的 headless_stable 冷启动参数（slider_stealth 7641）
+      · 本地成功样本 <3 时是否拉全局样本（2877）
+      · 学习画像分组是否放宽（1741）
+      · docker 保守分支（2193 → 7514/7534/7596）
+    上一棒交接曾写它"永远为假 ⇒ 两分支生产不可达"，属**过宽**：旧池 idx 3 本来就是
+    1600x900，索引 3 的账号在无头下本来就可能为真。本类把真实条件钉住。
+    """
+
+    def _slider(self, *, headless, profile_id, docker=True, backend='playwright',
+                local_info=None, executable=None):
+        from kernel.slider_stealth import XianyuSliderStealth
+
+        slider = XianyuSliderStealth.__new__(XianyuSliderStealth)
+        slider.pure_user_id = 'TEST-headless-stable'
+        slider.headless = headless
+        slider.profile_id = profile_id
+        slider.is_docker_env = docker
+        slider.automation_backend = backend
+        slider.local_browser_info = dict(local_info or {})
+        slider.executable_path = executable
+        return slider
+
+    def test_stable_profile_requires_headless_and_1600x900(self):
+        self.assertTrue(self._slider(
+            headless=True, profile_id='win_chrome_147_1600x900')._use_headless_stable_profile())
+        self.assertFalse(self._slider(
+            headless=False, profile_id='win_chrome_147_1600x900')._use_headless_stable_profile())
+        self.assertFalse(self._slider(
+            headless=True, profile_id='win_chrome_147_1920x1200')._use_headless_stable_profile())
+        self.assertFalse(self._slider(
+            headless=True, profile_id='mac_chrome_120_pro_2560x1440')._use_headless_stable_profile())
+
+    def test_docker_conservative_unreachable_in_container_shape(self):
+        """容器现状（DOCKER_ENV=true / 无本机浏览器 / 未设 XY_SLIDER_BROWSER_PATH）：
+        第 5 条为假 ⇒ 分支仍不可达。钉住这个事实，避免被当成"已生效"。"""
+        slider = self._slider(headless=True, profile_id='win_chrome_147_1600x900')
+        self.assertFalse(slider._should_prefer_docker_conservative_profile(has_learning=False))
+        self.assertFalse(slider._should_force_docker_cold_start_conservative(1, False))
+
+    def test_docker_conservative_reachable_when_browser_path_known(self):
+        """要它生效：无头 + docker + playwright + 1600x900 且认识浏览器可执行文件。"""
+        slider = self._slider(headless=True, profile_id='win_chrome_147_1600x900',
+                              executable='/ms-playwright/chromium-1217/chrome-linux/chrome')
+        self.assertTrue(slider._should_prefer_docker_conservative_profile(has_learning=False))
+        self.assertTrue(slider._should_force_docker_cold_start_conservative(1, False))
+        self.assertFalse(slider._should_force_docker_cold_start_conservative(2, False),
+                         '只有第 1 次尝试走保守分支')
+
+    def test_local_browser_info_also_enables(self):
+        slider = self._slider(headless=True, profile_id='win_chrome_147_1600x900',
+                              local_info={'source': 'project_playwright_cache'})
+        self.assertTrue(slider._should_prefer_docker_conservative_profile(has_learning=False))
+
+    def test_has_learning_and_non_playwright_disable_it(self):
+        with_browser = dict(executable='/x/chrome')
+        self.assertFalse(self._slider(headless=True, profile_id='win_chrome_147_1600x900',
+                                      **with_browser)._should_prefer_docker_conservative_profile(
+            has_learning=True), '有学习样本时不用保守冷启动')
+        self.assertFalse(self._slider(headless=True, profile_id='win_chrome_147_1600x900',
+                                      backend='patchright',
+                                      **with_browser)._should_prefer_docker_conservative_profile(
+            has_learning=False), '非 playwright 后端不走这条')
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
