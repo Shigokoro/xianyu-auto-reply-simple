@@ -1,4 +1,4 @@
-# 交接提示词 — xianyu-auto-reply-simple（2026-10-02 第四棒 · P0 / A4 / 尝试次数自适应之后）
+# 交接提示词 — xianyu-auto-reply-simple（2026-10-02 第四棒 · P0 / A4 / 尝试次数自适应 / P2 / P3 之后）
 
 本文件只交接**未修的部分**与新会话必须知道的坐标/坑。数字都是当时实测，以现场复跑为准。
 
@@ -6,8 +6,8 @@
 
 1. 读 `docs/DESIGN-REQUIREMENTS.md` —— 唯一真源。第 0 条：结论必须能指出出处，禁止猜测；第 1 条：改生产先经用户确认（只读取证不用）。
 2. 读 `docs/恢复指引.md` —— 自动/人工判定的正确流程。
-3. 跑门禁订基线：`& '.\tools\gate.ps1'` → 期望 **836 用例全过 · 7 项全绿**。
-   ★ 若最近一笔提交只改了 `docs/`，「部署源一致」会显示 **SKIP** —— 跳过 ≠ 通过（本棒实测过这个形态，见 §5-7）。不是 836/7 就先修基线。
+3. 跑门禁订基线：`& '.\tools\gate.ps1'` → 期望 **850 用例全过 · 7 项全绿**。
+   ★ 若最近一笔提交只改了 `docs/`，「部署源一致」会显示 **SKIP** —— 跳过 ≠ 通过（本棒实测过这个形态，见 §5-7）。不是 850/7 就先修基线。
 4. 若报 Z: 不存在：`net use Z: \\10.0.0.1\sda1 /user:root asd12345610 /y`
 
 ## 1. 环境坐标（照抄）
@@ -15,8 +15,8 @@
 | 项 | 值 |
 |---|---|
 | 本地仓库 | `G:\AI\dsh_projectWorkArea\xianyu-auto-reply-simple`（纯本地 git，master，无 remote） |
-| 本棒提交 | `1c7be50`(P0) · `8d8ea5a`(尝试次数自适应) · `ed2b8ad`(A4) · 本文件所在 docs 提交 |
-| 运行时 | `ed2b8ad`；容器 2026-10-02 **16:26:40 +08** 重启，healthy、/health 200、Traceback 0 |
+| 本棒提交 | `1c7be50`(P0) · `8d8ea5a`(尝试次数自适应) · `ed2b8ad`(A4) · `7f446c3`(P2+P3) · 本文件所在 docs 提交 |
+| 运行时 | `7f446c3`；容器 2026-10-02 **16:41:26 +08** 重启（本棒第 4 次），healthy、/health 200、Traceback 0 |
 | NAS 代码目录 | `/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple`（bind 到容器 /app） |
 | NAS 数据目录 | `/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple-data/` |
 | 容器内路径 | `/app/data`（库/密钥）与 `/app/trajectory_history`（画像与轨迹）**是两处**，别混（§5-3） |
@@ -36,13 +36,14 @@
 
 铁律（沿用 + 本棒补两条）：门禁跑部署目录 ⇒ 改了「用例会读到的文件」必须先 push 再 gate；门禁与容器重启不可并行；测试数据一律 TEST- 前缀、跑完 `tools/check_residue.py` 必须 `{}`；临时探针写容器 /tmp，绝不写进 `/app/data` 或 `/app/trajectory_history`；**探针要么只读、要么显式把 XY_TRAJECTORY_DIR 指到 /tmp**（否则会把生产画像文件重写掉）。
 
-## 2. 本棒做了什么（3 笔代码 + 1 笔文档，已推送 + 已重启生效）
+## 2. 本棒做了什么（4 笔代码 + 1 笔文档，已推送 + 已重启生效）
 
 | commit | 内容 |
 |---|---|
 | `1c7be50` | **P0 滑块画像自相矛盾收口**：画像池改按**对外呈现的平台**过滤（新增 `utils/browser_identity.pool_platform_tag()`），`_apply_runtime_browser_profile` 不再按宿主 OS 分支、无条件按真源落 platform，并加运行时矛盾日志（`detect_identity_conflict()`）；守卫 = 画像池下标 0..5 全覆盖的行为级用例 + AST 精确断言 + 阳性/阴性对照 |
 | `8d8ea5a` | **尝试次数按成功率自适应**（用户指板）：成功率过低时每轮自动尝试 3 → 1 次（`XY_SLIDER_LOW_SUCCESS_MAX_RETRIES`，默认 1）；判定收口到 `_low_success_verdict()`（原先内联在 `__init__`、结果只写不读），`solve_slider` 的唯一收口点改走 `effective_max_retries()`；只降次数、不停链路 |
 | `ed2b8ad` | **A4 收口**：x5 挑战标记清理下沉到**写库层**——`services/captcha_cookies.drop_challenge_when_fresh_pass()` 成为差量规则唯一实现，`db_manager.save_cookie` / `update_cookie_account_info` 落库前调用 `_clean_challenge_before_write()`；覆盖 reply_server 9 处直写 + utils/* 若干处 |
+| `7f446c3` | **P2 守卫扩面**：身份扫描 `.py` → `.py/.js/.yml/.yaml/.json`，豁免改为逐条理由白名单（每条须被真实命中），真源模块不再整文件豁免（只豁免 AST 认定的文档行），钉钉 ua 豁免收紧为须含 `DingTalk`；**P3**：CDP 慢成功宽限（`XY_CDP_TIMEOUT_GRACE_SECONDS`，默认 2s）、删除零调用点的 `_build_headless_extra_headers`、三处人工成功点写 `manual_takeover` 对照记录（自动口径一律排除） |
 
 生产实证（每条都能复现）：
 
@@ -52,14 +53,29 @@
 
 ## 3. 未修清单（按优先级）
 
-### P2 · 守卫覆盖与豁免过宽（本轮未动）
-身份/凭据扫描只扫 `.py`（`utils/gen_tfstk.js`、`global_config.yml` 只能靠单独用例钉）；豁免 `'"ua"' in line` 整行生效、`utils/browser_identity.py` **整文件**豁免（见 `tests/test_cookie_chain_fixes.py` 的 `is_identity_literal_exempt`）。待做：扩到 `.js/.yml/.json` + 逐条理由白名单 + 阳性对照。
+### P2 · 守卫覆盖与豁免过宽　【本棒已完成】
+已做：扫描范围 `.py` → `.py/.js/.yml/.yaml/.json`（仓库根 + 8 个源码目录）；
+豁免改为 `IDENTITY_EXEMPTION_REASONS` 逐条理由白名单，并由 `test_whitelist_entries_are_all_exercised`
+钉住「每条都被真实命中」（防死规则）；两处过宽豁免收紧（`utils/browser_identity.py` 由**整文件**
+改为**仅文档行**、钉钉 ua 由 `'"ua"' in line` 收紧为须同时含 `DingTalk`）；补 `.js/.yml/.json` 阳性对照。
+**有意未做**：`static/`（含 vendored 第三方库）与 `docs/` 不纳入扫描 —— 本棒实测 `static/` 当前 0 命中，
+不纳入是选择而非遗漏（见 `iter_scan_files` 注释）。
 
-### P3 · 其它记账（本轮未动 + 本轮新增）
-1. CDP「慢成功被误判挂死」竞态；`_build_headless_extra_headers` 死代码（可作 CDP 失败兜底）。
-2. 上游三项未实装：`362938fa` 时间轴 deadline 驱动 / `b490495c` 重试收敛 / `b82a6a0c` 人工与自动争槽位。
-3. 人工成功不写轨迹历史（学习器拿不到对照）。
-4. ★ **本棒新增**：修好画像后，`_use_headless_stable_profile()`（要求 `profile_id` 以 `win_chrome_147_1600x900` 开头）在「无头 + docker + playwright」配置下**首次变为可达** ⇒ `_should_prefer_docker_conservative_profile` 那条分支会真正生效。当前生产是有头（VNC/Xvfb）故不受影响，但**换无头配置前要先确认这是否是想要的**。
+### P3 · 其它记账
+1. ~~CDP「慢成功被误判挂死」~~　**【本棒已修】** 到点先给 `XY_CDP_TIMEOUT_GRACE_SECONDS`（默认 2s）宽限窗口，
+   期间 send 返回即按慢成功处理（只告警、不回收浏览器/槽位）；`grace=0` 恢复旧行为（有对照用例）。
+2. ~~`_build_headless_extra_headers` 死代码~~　**【本棒已删】** 全仓零调用点（AST 实测）；
+   留墓碑注释 + AST 守卫防它复活成"第二处 Client Hints 下发路径"。
+   **没有**改造成"CDP 失败兜底"：那是行为变更且收益未证实（要做得走 `_build_playwright_context_options` 并补对照实验）。
+3. ~~人工成功不写轨迹历史~~　**【本棒已修，用户拍板方案 B】** 三处人工成功点（`solve_slider` 人工分支 /
+   VNC 人工等待 / 自动失败转人工）统一写 `trigger_scene='manual_takeover'` 的对照记录（不带任何轨迹参数）；
+   自动口径（自动成功率 / 学习池 / 学习压力）一律排除它，风险冷却门控**有意**保留"任何成功都算"
+   （有守卫钉住这个选择）。★ 连带效应：不排除的话，人工过一次会把自动成功率顶回去、把每轮尝试次数从 1 次放回 3 次。
+4. **上游三项未实装**：`362938fa` 时间轴 deadline 驱动 / `b490495c` 重试收敛 / `b82a6a0c` 人工与自动争槽位。
+5. ★ `_use_headless_stable_profile()`（要求 `profile_id` 以 `win_chrome_147_1600x900` 开头）在
+   「无头 + docker + playwright」配置下**首次变为可达**（P0 修好画像池之后）⇒
+   `_should_prefer_docker_conservative_profile` 那条分支会真正生效。当前生产是有头（VNC/Xvfb）故不受影响，
+   但**换无头配置前要先确认这是否是想要的**。
 
 ## 4. 判据仍未闭合（别粉饰）
 
@@ -78,6 +94,14 @@
 5. **commit message 别用 `Out-File -Encoding utf8`**：PS 5.1 会写 BOM，subject 首字节变 `EF BB BF`。用 `[IO.File]::WriteAllText($path, $msg, (New-Object System.Text.UTF8Encoding($false)))`。
 6. **`run_code` 里 ask_user_question 有 120s 默认期限**：问题还没答完程序就被判超时（我第一轮就踩了）。问复杂问题时**显式传 `timeoutMs`**（最大 600000）。
 7. **门禁跑完生产 trajectory 的 mtime 不应变化**（本棒复验：未变，隔离生效）。另外「部署源一致」在 docs-only 提交上显示 SKIP —— **跳过 ≠ 通过**。
+8. **改 `_cdp_send_bounded` 这类方法前先看用例怎么调它**：既有 3 条用例用**鸭子类型 stub** 当 `self`
+   （不继承本类），我加 `self._cdp_timeout_grace_seconds()` 当场把 5 条用例打成 AttributeError。
+   做法：取不到就退回默认值（`getattr(self, ..., None)`），别让新依赖把老契约打断。
+9. **给扫描器加 `ast.parse` 会放出既有告警**：`conn/locks.py`、`conn/session.py` 的文档里写着
+   `\``（转义无效），直接 parse 会把 DeprecationWarning 刷进门禁输出。做法：就地
+   `warnings.catch_warnings()` 静音（与判定无关），别去改那两个文件的内容。
+10. **同一段日志文案会出现多次，锚点必须带上下文**：`人工滑块验证成功` 在文件里有两处（两个不同缩进的
+    人工成功点），只拿这一行做 edit 锚点会命中错误位置。
 
 ## 6. 专家 / 工具可用性
 
@@ -87,13 +111,13 @@
 
 ## 7. 需要用户拍板的事（开工前先问）
 
-1. **P2 是否做**（守卫扩到 .js/.yml/.json + 逐条理由白名单 + 阳性对照）。
-2. **`_use_headless_stable_profile` 变可达**后是否要显式钉住/写进文档（仅无头+docker 配置命中）。
-3. **账号凭据**：已按"暂不处理、仅记录风险"记录；若改主意要重登/改密，需用户本人在手机侧操作。
-4. **P3 项优先级**（CDP 慢成功竞态 / 人工成功写轨迹历史 / 上游三项）。
+1. **账号凭据**：已按"暂不处理、仅记录风险"记录；若改主意要重登/改密，需用户本人在手机侧操作。
+2. **`_use_headless_stable_profile` 变可达**后是否要显式钉住/写进文档（仅无头 + docker 配置命中）。
+3. **上游三项**（`362938fa` 时间轴 deadline 驱动 / `b490495c` 重试收敛 / `b82a6a0c` 人工与自动争槽位）是否实装。
+4. **`static/` 是否纳入身份扫描**（当前有意排除，含 vendored 第三方库）。
 
 ## 8. 会话自检
 
-* 本棒会话日志约 1 MB 量级；生产日志已 >4.7MB（`xianyu_2026-10-02.log`），**不要整份读**，用 `Select-String` + `-Tail`。
-* 本棒跑了 5 轮门禁（815 → 821 红 → 821 绿 → 826 → 836 用例），每轮约 2 分钟；改动前先想清楚要跑哪几轮。
-* 最后一轮门禁（`ed2b8ad`，836 用例 / 7 项全绿）之后只改过 `docs/`，运行时文件未再变动。
+* 本棒会话日志约 **1.6 MB**（DSH 阈值 2 MB）；生产日志已 >4.7MB（`xianyu_2026-10-02.log`），**不要整份读**，用 `Select-String` + `-Tail`。
+* 本棒共跑 7 轮门禁（815 → 821 红 → 821 绿 → 826 → 836 → 845 → 850 用例），每轮约 2 分钟；改动前先想清楚要跑哪几轮。
+* 最后一轮门禁（`7f446c3`，850 用例 / 7 项全绿、部署源一致 PASS）之后只改过 `docs/`，运行时文件未再变动。
