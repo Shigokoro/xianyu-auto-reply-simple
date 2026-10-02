@@ -119,6 +119,31 @@ class TestManualChainNoFalsePositive(unittest.TestCase):
         self.assertIn('_is_manual_slider_takeover_active', window,
                       '只有人工接管在场时才允许置位 _manual_round_verified')
 
+    def test_manual_round_flag_is_cleared_outside_takeover_check(self):
+        """★ OPEN-2（验收评审）：标志的读取与清零必须**无条件**执行。
+
+        原先整段包在人工接管判定里：VNC 断开期间标志不被清零，用户重连后的一次假成功
+        会消费掉旧的 True ⇒ 账号提前进 30 分钟人工冷却（把操作人挡在外面）。
+        """
+        src = read('XianyuAutoAsync.py')
+        idx = src.find("_verified_last_round = bool(getattr(self, '_manual_round_verified', False))")
+        self.assertGreater(idx, 0)
+        takeover = src.find('if self._is_manual_slider_takeover_active():', idx)
+        clear = src.find('self._manual_round_verified = False', idx)
+        self.assertGreater(clear, idx, '必须清零')
+        self.assertLess(clear, takeover if takeover > 0 else len(src),
+                        '★ 清零必须发生在人工接管判定**之前**（否则 VNC 断开时会残留）')
+        self.assertIn('_manual_round_verified_at', src,
+                      '标志必须带时间戳（很久以前的成功不得算「上一轮」）')
+
+    def test_manual_wait_retries_entry_baseline(self):
+        """★ OPEN-3：入口快照失败时必须在等待循环里重试补基线（否则白占槽位到超时）。"""
+        src = read('kernel/slider_stealth.py')
+        idx = src.find('def _manual_login_wait')
+        body = src[idx: idx + 7000]
+        self.assertIn('_entry_retry_at', body, '入口基线必须可重试补齐')
+        self.assertIn('入口 Cookie 基线已补齐', body)
+
     def test_manual_round_counter_requires_verified_round(self):
         src = read('XianyuAutoAsync.py')
         self.assertIn('_manual_round_verified', src,
@@ -188,7 +213,7 @@ class TestSlotAndProxyHardening(unittest.TestCase):
                 stub.unblock.wait(5)
                 raise RuntimeError('target closed')
 
-        with self.assertRaises(Exception):
+        with self.assertRaises(TimeoutError):
             XianyuSliderStealth._cdp_send_bounded(stub, _Session(), 'Network.getAllCookies', timeout=1)
         self.assertEqual(len(stub.killed), 1, '★ CDP 超时必须回收浏览器进程树')
         self.assertEqual(len(stub.released), 1, '★ CDP 超时必须释放并发槽位（否则并发=1 时全局堵死）')

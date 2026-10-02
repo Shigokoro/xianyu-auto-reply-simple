@@ -121,14 +121,32 @@ class TestCaptchaChallengeCleanup(unittest.TestCase):
         （内存与库同时失去挑战上下文，重启也回不来）。
         """
         live_cls, stub = self._stub()
+        # 关键前置：内存里**本来就有** x5sec=OLD（账号历史上过一次滑块后的常态）
+        stub.cookies_str = 'unb=1; x5sec=OLD'
         live_cls._set_runtime_cookie_state(
             stub,
             cookies_dict={'unb': '1', 'x5sec': 'OLD', 'x5secdata': 'NEW', 'x5sectag': 'TG'},
             source='TEST-f2-not-fresh',
         )
         self.assertIn('x5secdata', stub.cookies_str,
-                      '★ 未确知新取得 x5sec 时必须保留平台下发的挑战标记')
+                      '★ x5sec 未变化（不是本次新取得）时必须保留平台下发的挑战标记')
         self.assertIn('x5sectag', stub.cookies_str)
+
+    def test_cleans_when_x5sec_value_actually_changes(self):
+        """★ OPEN-1（验收评审）：fresh 判据默认由**差量**派生 ——
+        全仓 15 个写入口只有 1 个显式传参，若默认写死 False 会把 F-2 的清理面缩到 1 条，
+        browser_cookie_refresh / qr_login_refresh / stabilize_cookie_snapshot 这些
+        确实会拿到新 x5sec 的路径就再也不会清挑战标记（退回 2.1 要修的状态）。"""
+        live_cls, stub = self._stub()
+        stub.cookies_str = 'unb=1; x5sec=OLD'
+        live_cls._set_runtime_cookie_state(
+            stub,
+            cookies_dict={'unb': '1', 'x5sec': 'NEW', 'x5secdata': 'CH', 'x5sectag': 'TG'},
+            source='TEST-f2-fresh-derived',
+        )
+        self.assertNotIn('x5secdata', stub.cookies_str,
+                         '★ x5sec 值确实变了 ⇒ 视为本次新取得，必须清掉挑战标记')
+        self.assertIn('x5sec=NEW', stub.cookies_str)
 
     def test_keeps_challenge_without_pass_cookie(self):
         """阴性对照：没有 x5sec 时一个都不许删（否则会把"正在验证"的状态抹掉）。"""

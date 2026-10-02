@@ -7529,7 +7529,7 @@ class XianyuLive:
         cookies_str: Optional[str] = None,
         cookies_dict: Optional[Dict[str, Any]] = None,
         source: str = "runtime_update",
-        fresh_pass_cookie: bool = False,
+        fresh_pass_cookie: Optional[bool] = None,
     ) -> bool:
         # ★ 2026-10-02 复审修复（F-4 收敛不彻底）：主入口也走唯一真源 ——
         #   原先内联的 trans_cookies("") 在空输入时抛 ValueError，而 services/cookie_state
@@ -7549,6 +7549,20 @@ class XianyuLive:
         #   判据与 2.1 一致：只有**同时**存在 x5sec 通行证时才清挑战标记。
         try:
             from services.captcha_cookies import drop_stale_captcha_challenge
+
+            # ★ 2026-10-02 复审修复（OPEN-1，验收评审）：fresh 判据**默认由差量派生**，
+            #   不再依赖每个调用点传参 —— 全仓 15 个写入口只有 1 个会传，
+            #   若默认 False 会把 F-2 的清理面从多条缩到 1 条（browser_cookie_refresh /
+            #   qr_login_refresh / stabilize_cookie_snapshot 这些"确实会拿到新 x5sec"的路径
+            #   会重新把 x5sec 与 x5secdata 并存 —— 正是 2.1/F-2 要修的状态）。
+            #   派生规则：与**当前内存里**的 x5sec 比对，值变化（或从无到有）才算新取得。
+            if fresh_pass_cookie is None:
+                try:
+                    _previous_pass = (trans_cookies(self.cookies_str) or {}).get('x5sec') or ''
+                except Exception:
+                    _previous_pass = ''
+                _incoming_pass = normalized_cookies.get('x5sec') or ''
+                fresh_pass_cookie = bool(_incoming_pass) and _incoming_pass != _previous_pass
 
             # ★ 2026-10-02 复审修复（SEC-2 判据退化 → **fail-safe 默认值**）：
             #   默认 False = "本次没有确知新取得 x5sec" ⇒ 不清挑战标记。
@@ -7592,7 +7606,7 @@ class XianyuLive:
         cookies_str: Optional[str] = None,
         cookies_dict: Optional[Dict[str, Any]] = None,
         source: str = "runtime_update",
-        fresh_pass_cookie: bool = False,
+        fresh_pass_cookie: Optional[bool] = None,
     ) -> bool:
         changed = self._set_runtime_cookie_state(
             cookies_str=cookies_str,
@@ -8553,12 +8567,24 @@ class XianyuLive:
                             notification_sent = True
                             return None
 
+                        # ★ OPEN-2（验收评审）：标志的**读取与清零必须无条件执行** ——
+                        #   原先整段包在人工接管判定里面，VNC 断开期间标志不会被清零；
+                        #   用户重连后的一次假成功会消费掉旧的 True，
+                        #   把账号**提前推进 30 分钟人工冷却**（与修复目标相反）。
+                        _verified_last_round = bool(getattr(self, '_manual_round_verified', False))
+                        _verified_at = float(getattr(self, '_manual_round_verified_at', 0.0) or 0.0)
+                        self._manual_round_verified = False
+                        self._manual_round_verified_at = 0.0
+                        if _verified_last_round and _verified_at and (time.time() - _verified_at) > 900:
+                            logger.warning(
+                                f"【{self.cookie_id}】上一次验证成功已是 {int(time.time() - _verified_at)} 秒前，"
+                                f"不再算「上一轮」，本轮按未验证处理"
+                            )
+                            _verified_last_round = False
+
                         # 人工接管模式下：连续多轮人工完成滑块验证后 Token 仍被拦，
                         # 说明平台风控未解除，继续弹窗只会白耗人工时间，直接进冷却。
                         if self._is_manual_slider_takeover_active():
-                            # ★ 2026-10-02 复审修复：假成功不计入人工轮次（见 _manual_round_verified）
-                            _verified_last_round = bool(getattr(self, '_manual_round_verified', False))
-                            self._manual_round_verified = False
                             if _verified_last_round:
                                 self._manual_verify_failed_rounds = int(
                                     getattr(self, '_manual_verify_failed_rounds', 0) or 0
@@ -9184,6 +9210,9 @@ class XianyuLive:
                     self._manual_round_verified = bool(self._is_manual_slider_takeover_active()) and (
                         bool((x5sec_cookies or {}).get('x5sec')) or bool((cookies or {}).get('tfstk'))
                     )
+                    # ★ OPEN-2（验收评审）：同时记时间戳 —— 标志必须会"过期"，
+                    #   否则 VNC 断开期间残留的 True 会被很久之后的一次假成功消费掉。
+                    self._manual_round_verified_at = time.time() if self._manual_round_verified else 0.0
 
                     merge_result = self.protected_merge_cookie_dicts(current_cookies_dict, cookies)
                     updated_cookies = merge_result['merged_cookies_dict']

@@ -1328,7 +1328,7 @@ class XianyuSliderStealth:
                     logger.warning(
                         f"【{self.pure_user_id}】近期自动滑块成功率过低"
                         f"（成功 {_success_count}/{_total}，阈值 {_threshold:.0%}）——"
-                        f"仅作告警与记账：自动链路继续尝试，真人工接管只在 VNC 在场时启用"
+                        f"仅作告警：自动链路继续尝试，真人工接管只在 VNC 在场时启用"
                     )
             except Exception:
                 pass
@@ -4041,6 +4041,15 @@ class XianyuSliderStealth:
         timer.start()
         try:
             result = session.send(method) if params is None else session.send(method, params)
+        except BaseException as send_err:
+            # ★ OPEN-6（验收评审）：超时场景下 send 通常被"进程被杀"打断并抛原始异常，
+            #   直接传播会让「已回收浏览器与槽位」这个契约消失、日志也对不上。
+            #   统一改抛 TimeoutError（保留因果链）。
+            if watchdog["fired"]:
+                raise TimeoutError(
+                    f"CDP {method} 超过 {timeout:.0f}s 未返回（已回收浏览器与槽位）"
+                ) from send_err
+            raise
         finally:
             timer.cancel()
         if watchdog["fired"]:
@@ -13084,12 +13093,27 @@ class XianyuSliderStealth:
                 f"（本轮不能用「新凭据」判完成，改为等满超时兜底）: {_snap_err}"
             )
         _pending_notice_at = 0.0
+        _entry_retry_at = 0.0
         logger.warning(
             f"【{self.pure_user_id}】{reason}：浏览器将保持打开 {wait_seconds} 秒，"
             f"请在 VNC 窗口中完成淘宝登录/验证（完成登录后会自动收 Cookie 并继续）"
         )
         while time.time() < deadline:
             now = time.time()
+            # ★ OPEN-3（验收评审）：入口快照失败会让本轮退化成"等满 1800 秒"、
+            #   白占浏览器与并发槽位（并发=1 时其它账号全被堵）。这里在前几轮重试补基线。
+            if not _entry_snapshot_ok and (now - _entry_retry_at) >= 10:
+                _entry_retry_at = now
+                try:
+                    _retry_cookies = self._snapshot_context_cookies(self.context, page=self.page) or {}
+                    _entry_pass = {key: _retry_cookies.get(key) for key in _pass_keys}
+                    _entry_snapshot_ok = True
+                    logger.info(
+                        f"【{self.pure_user_id}】{reason}：入口 Cookie 基线已补齐（重试成功），"
+                        f"恢复「新凭据」判据"
+                    )
+                except Exception as _retry_err:
+                    logger.debug(f"【{self.pure_user_id}】入口基线补齐重试失败: {_retry_err}")
             if now - last_progress >= 30:
                 last_progress = now
                 logger.warning(
