@@ -300,6 +300,14 @@ def trajectory_dir() -> str:
     override = str(os.environ.get('XY_TRAJECTORY_DIR') or '').strip()
     return override or 'trajectory_history'
 
+
+# 人工接管验证成功记录的 trigger_scene 取值（★ 唯一真源）。
+# · 写：solve_slider 的人工分支 + 两处「转人工等待」成功点
+#   （统一走 XianyuSliderStealth._record_manual_takeover_success）
+# · 读：_is_auto_success_sample() 用它把人工成功排除在**自动口径**之外
+#   （自动成功率、学习池）；风险冷却门控仍把任何成功都算作"近期成功"。
+MANUAL_TAKEOVER_SCENE = 'manual_takeover'
+
 # ============================================================================
 # 🏆 黄金参数配置（基于成功案例分析）
 # 分析来源：trajectory_history/*.json 成功记录
@@ -2863,6 +2871,9 @@ class XianyuSliderStealth:
                                             limit: int = 24) -> List[Dict[str, Any]]:
         """Cold-start fallback: reuse recent success samples from the same headless profile."""
         history = self._load_success_history()
+        # ★ 2026-10-02（P3 方案 B）：人工接管成功记录只作对照，**不进学习池** ——
+        #   它没有轨迹参数，混进来会污染参数学习，也会把 needed 的计数算错。
+        history = [record for record in history if self._is_auto_success_sample(record)]
         if len(history) >= 3 or not self._use_headless_stable_profile():
             return history
 
@@ -2984,6 +2995,10 @@ class XianyuSliderStealth:
             for record in success_history:
                 if not isinstance(record, dict) or not record.get("success"):
                     continue
+                if not self._is_auto_success_sample(record):
+                    # ★ P3：人工成功不能缓解"学习轨迹复用有风险"的压力判定
+                    #   （那条压力说的是**自动**轨迹参数不可靠）。
+                    continue
                 ts = record.get("timestamp")
                 if isinstance(ts, (int, float)) and now - float(ts) > window_seconds:
                     continue
@@ -3004,11 +3019,24 @@ class XianyuSliderStealth:
             logger.debug(f"【{self.pure_user_id}】统计近期滑块失败压力失败: {e}")
             return False
 
+    def _is_auto_success_sample(self, record: Optional[Dict[str, Any]]) -> bool:
+        """该成功记录是否来自**自动**链路。
+
+        ★ 2026-10-02（P3，用户拍板方案 B）：人工接管成功也写进同一份 success 历史
+        （对照用），但凡是"自动口径"的统计都必须排除它 —— 否则人工过了一次会把
+        自动成功率顶回去，连带把每轮尝试次数从 1 次放回 3 次。
+        """
+        if not isinstance(record, dict):
+            return False
+        return str(record.get('trigger_scene') or '').strip().lower() != MANUAL_TAKEOVER_SCENE
+
     def _recent_slider_success_stats(self, window_seconds: int = 24 * 3600):
         """统计近 24 小时自动滑块的失败/成功次数，返回 (fail_count, success_count)。
 
         用于「成功率过低」的**告警与记账**（2026-10-02 订正：不再据此停自动链路，
         真人工接管只由 auto_slider_enabled 决定，见 manual_takeover_intended()）。
+        ★ 同日 P3：成功侧只算**自动**样本（docstring 本来就写的是"自动滑块"）——
+        人工接管成功记录不计入。
         """
         now = time.time()
         fail_count = 0
@@ -3034,6 +3062,8 @@ class XianyuSliderStealth:
             for record in self._load_success_history():
                 if not isinstance(record, dict) or not record.get('success'):
                     continue
+                if not self._is_auto_success_sample(record):
+                    continue  # ★ P3：人工接管成功不计入自动成功率
                 ts = record.get('timestamp')
                 if not isinstance(ts, (int, float)) or now - float(ts) > window_seconds:
                     continue
@@ -3310,6 +3340,40 @@ class XianyuSliderStealth:
             "jitter": jitter,
             "steps": (step_min, step_max),
         }
+
+    def _record_manual_takeover_success(self, note: str = "") -> bool:
+        """人工接管验证成功也写一条成功记录（对照用），但**不是**可学习的自动样本。
+
+        ★ 2026-10-02（P3，用户拍板方案 B）：此前三处人工成功点都只 return/break，
+        成功历史里清一色只有自动样本 —— 没有对照就回答不了"自动到底差在哪"。
+        记录打 trigger_scene=MANUAL_TAKEOVER_SCENE，据此分流：
+          · 学习池（_get_learning_history_with_fallback）按 _is_auto_success_sample 排除；
+          · 自动成功率（_recent_slider_success_stats）同样排除；
+          · 风险冷却门控（_evaluate_slider_preflight_risk）**仍**把它算作"近期成功"
+            —— 那一条问的是"账号最近到底过没过"，人工过了就是过了（有意保留）。
+        轨迹参数一律不写：人工拖动不是机器轨迹，写成参数会污染学习池。
+        """
+        try:
+            history_dir = os.path.dirname(self.success_history_file)
+            if history_dir:
+                os.makedirs(history_dir, exist_ok=True)
+            history = self._load_success_history()
+            history.append({
+                "timestamp": time.time(),
+                "datetime": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "user_id": self.pure_user_id,
+                "trigger_scene": MANUAL_TAKEOVER_SCENE,
+                "success": True,
+                "manual_takeover": True,
+                "note": str(note or ""),
+            })
+            with open(self.success_history_file, 'w', encoding='utf-8') as f:
+                json.dump(history, f, indent=2, ensure_ascii=False)
+            logger.info(f"【{self.pure_user_id}】已保存人工接管成功记录（仅作对照，不进学习池）")
+            return True
+        except Exception as exc:
+            logger.warning(f"【{self.pure_user_id}】保存人工接管成功记录失败（不影响主链路）: {exc}")
+            return False
 
     def _save_success_record(self, trajectory_data: Dict[str, Any]):
         """保存成功记录（增强版 - 记录所有随机参数用于学习优化）"""
@@ -4068,6 +4132,18 @@ class XianyuSliderStealth:
     )
     _X5_COOKIE_PREFIX = 'x5'
 
+    def _cdp_timeout_grace_seconds(self) -> float:
+        """CDP 看门狗的"慢成功"宽限窗口（秒）；0 = 到点即回收（旧行为）。
+
+        ★ 2026-10-02（P3）：见 _cdp_send_bounded 的说明。上限 10s，避免把
+        "真挂死"的回收拖太久（并发=1 时一个卡死会堵住所有账号）。
+        """
+        try:
+            raw = os.environ.get('XY_CDP_TIMEOUT_GRACE_SECONDS', '2') or 2
+            return max(0.0, min(10.0, float(raw)))
+        except (TypeError, ValueError):
+            return 2.0
+
     def _cdp_send_bounded(self, session, method: str, params=None, timeout: float = 20.0):
         """带看门狗的 CDP 调用：挂住时放弃等待，**回收浏览器进程树与并发槽位**。
 
@@ -4085,9 +4161,29 @@ class XianyuSliderStealth:
         现在：send 在**调用线程**执行；watchdog 用 threading.Timer，到点直接回收浏览器进程树
         + 释放并发槽位（进程被杀会立刻打断阻塞中的 send，异常再由调用方兜底）。
         """
+        # ★ 兼容"鸭子类型 stub"：既有用例用最小 stub 调本函数（不继承本类），
+        #   取不到方法时退回默认值 2.0，而不是让 AttributeError 把看门狗整个打断。
+        _grace_reader = getattr(self, '_cdp_timeout_grace_seconds', None)
+        try:
+            grace = float(_grace_reader()) if callable(_grace_reader) else 2.0
+        except Exception:
+            grace = 2.0
         watchdog = {"fired": False}
+        done = threading.Event()
 
         def _on_timeout():
+            # ★ 2026-10-02（P3）：到点先给"慢成功"一个宽限窗口，再判定挂死。
+            #   旧实现到点直接回收进程树 —— 若 send 恰好在超时后极短时间内返回
+            #   （负载抖动 / GC / 首次 CDP 握手），它其实**成功了**，却已经被判挂死：
+            #   浏览器被回收、并发槽位被释放，结果只能丢弃重来。
+            #   现在到点先等 grace 秒；期间 send 返回就按"慢成功"处理（只告警、不回收）。
+            #   grace=0 时行为与旧实现完全一致（XY_CDP_TIMEOUT_GRACE_SECONDS=0）。
+            if grace > 0 and done.wait(grace):
+                logger.warning(
+                    f"【{self.pure_user_id}】CDP 调用 {method} 超过 {timeout:.0f}s 才返回"
+                    f"（慢成功，宽限 {grace:.1f}s 内完成）：不回收浏览器与槽位"
+                )
+                return
             watchdog["fired"] = True
             logger.error(
                 f"【{self.pure_user_id}】CDP 调用 {method} 超过 {timeout:.0f}s 未返回，判定挂死："
@@ -4117,6 +4213,7 @@ class XianyuSliderStealth:
                 ) from send_err
             raise
         finally:
+            done.set()  # ★ 通知看门狗"send 已返回"：宽限窗口内返回 ⇒ 按慢成功处理
             timer.cancel()
         if watchdog["fired"]:
             raise TimeoutError(f"CDP {method} 超过 {timeout:.0f}s 未返回（已回收浏览器与槽位）")
@@ -6920,14 +7017,14 @@ class XianyuSliderStealth:
             platform=str(browser_features.get("platform") or "Windows"),
         )
 
-    def _build_headless_extra_headers(self, browser_features: Dict[str, Any]) -> Dict[str, str]:
-        hints = self._build_client_hint_profile(browser_features)
-        return {
-            "sec-ch-ua": hints["secChUa"],
-            "sec-ch-ua-mobile": hints["secChUaMobile"],
-            "sec-ch-ua-platform": hints["secChUaPlatform"],
-        }
-
+    # ★ 2026-10-02（P3 记账收口）：此处原有 _build_headless_extra_headers()，
+    #   全仓**零调用点**（AST 实测），属死代码 —— 已删除。
+    #   保留它的"另一条 Client Hints 下发路径"反而是隐患：本仓的身份下发只有
+    #   _apply_headless_network_fingerprint 这一处（CDP Network.setUserAgentOverride），
+    #   多一条并行实现就会重演"两份身份"的老问题。
+    #   若将来真要做"CDP 不可用时的 HTTP 头兜底"，请走
+    #   _build_playwright_context_options 的 extra_http_headers（唯一上下文入口），
+    #   并同时补上对照实验 —— 不要在这里复活旧函数。
     def _apply_headless_network_fingerprint(self, page, browser_features: Dict[str, Any]):
         """把 UA + Client Hints 下发到页面 —— **有头与无头都要下发**。
 
@@ -9869,6 +9966,7 @@ class XianyuSliderStealth:
                             preferred_domain_suffixes=('goofish.com',),
                         )
                         logger.success(f"【{self.pure_user_id}】人工滑块验证成功")
+                        self._record_manual_takeover_success(note="manual_slider_branch")
                         return True
                 except Exception as manual_check_error:
                     logger.debug(
@@ -13628,6 +13726,7 @@ class XianyuSliderStealth:
                                     )
                                     logger.info(f"【{self.pure_user_id}】已即时保存人工验证成功Cookie")
                                     logger.success(f"【{self.pure_user_id}】人工滑块验证成功")
+                                    self._record_manual_takeover_success(note="vnc_manual_wait")
                                     break
                         except Exception as manual_check_error:
                             logger.debug(
@@ -13689,6 +13788,7 @@ class XianyuSliderStealth:
                                             preferred_domain_suffixes=('goofish.com',),
                                         )
                                         logger.success(f"【{self.pure_user_id}】人工接管后滑块验证成功")
+                                        self._record_manual_takeover_success(note="auto_failed_then_manual")
                                         break
                                 except Exception as handover_check_error:
                                     logger.debug(

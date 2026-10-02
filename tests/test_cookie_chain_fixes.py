@@ -13,9 +13,16 @@
   F-3 落库结果可见：update_config_cookies 必须返回 bool，写失败不得再谎报成功。
   F-4 四份「写内存」实现共享 services/cookie_state 的规整与序列化。
   F-5 解密失败必须显式失败：绝不再把 enc$… 当明文 Cookie/密码用。
+
+★ 2026-10-02 P2 扩面：F-1 的扫描范围从 `.py` 扩到 `.js/.yml/.yaml/.json`
+  （旧守卫对 utils/gen_tfstk.js 与 global_config.yml **完全不设防**），
+  豁免改成**逐条理由白名单**（每条都必须被真实命中，见
+  test_whitelist_entries_are_all_exercised）。
 """
+import ast
 import io
 import os
+import warnings
 import re
 import sys
 import tempfile
@@ -376,12 +383,55 @@ def _read_text(path):
         return fh.read()
 
 
+SCAN_EXTS = ('.py', '.js', '.yml', '.yaml', '.json')
+
+
+def _docstring_lines(text):
+    """返回源码里所有文档字符串占用的行号集合（AST 判定；非 .py 返回空集）。
+
+    ★ 2026-10-02（P2 收口）：`utils/browser_identity.py` 原先**整文件豁免** ——
+    只要有人在那个文件里写死一份身份（而不只是文档里引用历史版本号），守卫看不见。
+    现在只豁免文档行，代码行一律照查。
+    """
+    try:
+        with warnings.catch_warnings():
+            # conn/locks.py 与 conn/session.py 的文档里写作 \\` （历史写法，转义无效），
+            # 直接 ast.parse 会往门禁输出里刷 DeprecationWarning —— 与本次判定无关，就地静音。
+            warnings.simplefilter('ignore')
+            tree = ast.parse(text)
+    except SyntaxError:
+        return set()
+    lines = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        body = getattr(node, 'body', None) or []
+        if not body:
+            continue
+        first = body[0]
+        if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) \
+                and isinstance(first.value.value, str):
+            start = getattr(first.value, 'lineno', 0)
+            end = getattr(first.value, 'end_lineno', start) or start
+            lines.update(range(start, end + 1))
+    return lines
+
+
 def iter_scan_files():
-    """产出 (仓库相对路径, 文本)。只扫源码，绝不进生产数据目录。"""
+    """产出 (仓库相对路径, 文本, 文档行号集合)。只扫源码，绝不进生产数据目录。
+
+    ★ 2026-10-02 P2 扩面：范围 = 仓库根的 .py/.js/.yml/.yaml/.json +
+    这 8 个源码目录下的同类文件。扩面的原因（实测）：`utils/gen_tfstk.js` 与
+    `global_config.yml` 里同样可以写死身份，而旧扫描器对它们完全不设防 ——
+    只能靠两条单独用例钉，覆盖面靠人记。
+    刻意**不扫** static/（含第三方 vendored 库）与 docs/（文档必然出现历史版本号）。
+    """
     for name in sorted(os.listdir(ROOT)):
         full = os.path.join(ROOT, name)
-        if os.path.isfile(full) and name.endswith('.py'):
-            yield name, _read_text(full)
+        if not (os.path.isfile(full) and name.lower().endswith(SCAN_EXTS)):
+            continue
+        text = _read_text(full)
+        yield name, text, (_docstring_lines(text) if name.endswith('.py') else set())
     for dirname in SCAN_DIRS:
         base = os.path.join(ROOT, dirname)
         if not os.path.isdir(base):
@@ -389,36 +439,65 @@ def iter_scan_files():
         for dirpath, dirnames, filenames in os.walk(base):
             dirnames[:] = [d for d in dirnames if d not in SCAN_SKIP_DIRNAMES]
             for filename in sorted(filenames):
-                if not filename.endswith('.py'):
+                if not filename.lower().endswith(SCAN_EXTS):
                     continue
                 full = os.path.join(dirpath, filename)
                 rel = os.path.relpath(full, ROOT).replace(os.sep, '/')
-                yield rel, _read_text(full)
+                text = _read_text(full)
+                yield rel, text, (_docstring_lines(text) if filename.endswith('.py') else set())
 
 
-def is_identity_literal_exempt(rel, line):
-    """行级豁免 —— 每条都必须能说出理由。"""
-    # (1) 唯一真源模块自身的模块文档会引用历史版本号（"原先写死 Chrome/120"）
-    if rel == 'utils/browser_identity.py':
-        return True
-    # (2) WS /reg 的钉钉 IM 客户端 ua —— 不是浏览器身份，刻意保留（见模块头部）
-    if rel == 'XianyuAutoAsync.py' and '"ua"' in line:
-        return True
-    # (3) 滑块画像池 browser_profiles（下划线形态的 user_agent 键）：多画像机制，
-    #     profile_id 与持久化目录绑定，刻意不并入真源（见 browser_identity 模块头部）。
-    #     只豁免下划线形态；请求头形态（user-agent / sec-ch-ua）一律不豁免。
+# 逐条理由白名单：key = 规则标识，值 = 为什么这里可以有身份字面量。
+# ★ 每条都必须写清理由，且由 test_whitelist_entries_are_all_exercised 钉住
+#   "每条都被真实命中" —— 否则豁免会变成没人复查的死规则（旧的整文件豁免就是这么烂掉的）。
+IDENTITY_EXEMPTION_REASONS = {
+    'doc_lines': '文档字符串：仅作证据引用历史版本号，不参与运行（AST 逐行判定）',
+    'slider_profile_pool': '滑块画像池 browser_profiles（下划线 user_agent 形态）：多画像机制，'
+                           'profile_id 与持久化目录绑定，刻意不并入真源（见 browser_identity 模块头）',
+    'dingtalk_im_ua': 'WS /reg 的钉钉 IM 客户端 ua，不是浏览器身份（见 browser_identity 模块头）',
+    'config_defaults': 'global_config.yml 的 DEFAULT_HEADERS / WEBSOCKET_HEADERS 默认值：'
+                       '三处消费点与 WS 握手均已收口到真源，分别由 '
+                       'test_default_headers_consumers_apply_identity 与 '
+                       'test_websocket_headers_use_identity_source 钉住',
+    'tfstk_js_fallback': 'utils/gen_tfstk.js 的 TFSTK_UA 兜底默认值：正常运行由调用方经 '
+                         'XY_TFSTK_UA 注入真源（utils/build_cookies.py），由 '
+                         'test_tfstk_js_takes_ua_from_env 与 test_build_cookies_injects_identity_ua 钉住',
+}
+
+
+def identity_literal_exemption(rel, line, *, lineno=0, doc_lines=frozenset()):
+    """返回 (规则标识, 理由)；不豁免时返回 None。
+
+    比旧实现收紧的两处：
+      (1) 真源模块不再整文件豁免，只有文档行豁免；
+      (2) 钉钉 ua 的豁免从 `'"ua"' in line` 收紧为必须同时含 `DingTalk`。
+    """
+    if lineno and lineno in doc_lines:
+        return 'doc_lines', IDENTITY_EXEMPTION_REASONS['doc_lines']
+    if rel == 'XianyuAutoAsync.py' and '"ua"' in line and 'DingTalk' in line:
+        return 'dingtalk_im_ua', IDENTITY_EXEMPTION_REASONS['dingtalk_im_ua']
     if rel == 'kernel/slider_stealth.py' and re.search(r"""['"]user_agent['"]\s*:""", line):
-        return True
-    return False
+        return 'slider_profile_pool', IDENTITY_EXEMPTION_REASONS['slider_profile_pool']
+    if rel == 'global_config.yml':
+        return 'config_defaults', IDENTITY_EXEMPTION_REASONS['config_defaults']
+    if rel == 'utils/gen_tfstk.js' and 'TFSTK_UA' in line:
+        return 'tfstk_js_fallback', IDENTITY_EXEMPTION_REASONS['tfstk_js_fallback']
+    return None
 
 
-def find_identity_literals(rel, text):
-    """返回该文件里**未被豁免**的写死身份字面量位置清单。"""
+def find_identity_literals(rel, text, *, doc_lines=frozenset(), used_rules=None):
+    """返回该文件里**未被豁免**的写死身份字面量位置清单。
+
+    used_rules：可选 set；命中豁免时记录规则标识，供"每条豁免都被真实使用"的用例核对。
+    """
     offenders = []
     for idx, line in enumerate(text.splitlines(), 1):
         if not (UA_ANY_RE.search(line) or CH_LITERAL_RE.search(line)):
             continue
-        if is_identity_literal_exempt(rel, line):
+        exempt = identity_literal_exemption(rel, line, lineno=idx, doc_lines=doc_lines)
+        if exempt:
+            if used_rules is not None:
+                used_rules.add(exempt[0])
             continue
         offenders.append('%s:%d' % (rel, idx))
     return offenders
@@ -429,8 +508,10 @@ class TestBrowserIdentityRepoWideGuard(unittest.TestCase):
 
     def test_no_hardcoded_identity_anywhere_in_source(self):
         offenders = []
-        for rel, text in iter_scan_files():
-            offenders.extend(find_identity_literals(rel, text))
+        used = set()
+        for rel, text, doc_lines in iter_scan_files():
+            offenders.extend(find_identity_literals(rel, text, doc_lines=doc_lines,
+                                                    used_rules=used))
         self.assertEqual(
             offenders, [],
             '这些位置又写死了浏览器身份（UA 或 sec-ch-ua），请改用 '
@@ -496,6 +577,65 @@ class TestBrowserIdentityRepoWideGuard(unittest.TestCase):
             self.assertEqual(find_identity_literals(rel, read(rel)), [],
                              '%s 仍有写死的浏览器身份' % rel)
 
+    def test_scanner_covers_non_python_sources(self):
+        """★ P2 正面对照：.js / .yml / .json 里的写死身份必须能被抓到。
+
+        旧扫描器只认 .py —— utils/gen_tfstk.js 与 global_config.yml 完全不设防。
+        对照一律用**不在白名单里**的路径，证明"没报"不是被豁免掉的。
+        """
+        ua_js = 'const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/147.0.7727.15";'
+        self.assertEqual(find_identity_literals('utils/some_new_tool.js', ua_js),
+                         ['utils/some_new_tool.js:1'], '守卫抓不到 .js 里的写死身份')
+        ch_yml = 'sec-ch-ua: "Chromium";v="147"'
+        self.assertEqual(find_identity_literals('config/new_defaults.yml', ch_yml),
+                         ['config/new_defaults.yml:1'], '守卫抓不到 .yml 里的 Client Hints')
+        ua_json = '{"user-agent": "Mozilla/5.0 Chrome/147.0.7727.15"}'
+        self.assertEqual(find_identity_literals('config/some.json', ua_json),
+                         ['config/some.json:1'], '守卫抓不到 .json 里的写死身份')
+
+    def test_scanner_scope_includes_js_and_yaml(self):
+        """范围守卫：扩面后这些文件真的在扫描范围内（否则上面的对照只是空转）。"""
+        rels = {rel for rel, _text, _doc in iter_scan_files()}
+        for rel in ('utils/gen_tfstk.js', 'global_config.yml', 'kernel/slider_stealth.py'):
+            self.assertIn(rel, rels, '%s 不在扫描范围内' % rel)
+
+    def test_whitelist_entries_are_all_exercised(self):
+        """每条豁免都必须被真实命中 —— 否则就是没人复查的死规则。"""
+        used = set()
+        for rel, text, doc_lines in iter_scan_files():
+            find_identity_literals(rel, text, doc_lines=doc_lines, used_rules=used)
+        declared = set(IDENTITY_EXEMPTION_REASONS)
+        self.assertEqual(declared - used, set(),
+                         '这些豁免条目没有任何一行命中（应删除或修正）: %s' % sorted(declared - used))
+        self.assertEqual(used - declared, set(),
+                         '用了未登记的豁免规则: %s' % sorted(used - declared))
+
+    def test_whitelist_reasons_are_substantive(self):
+        for rule, reason in IDENTITY_EXEMPTION_REASONS.items():
+            self.assertGreaterEqual(len(reason), 20, '%s 的豁免理由太短，等于没写' % rule)
+
+    def test_browser_identity_exemption_is_documentation_only(self):
+        """★ 真源模块不再是整文件豁免：代码行里的身份字面量必须被抓住。"""
+        code_line = 'HARDCODED_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/147.0.7727.15"'
+        self.assertEqual(find_identity_literals('utils/browser_identity.py', code_line),
+                         ['utils/browser_identity.py:1'],
+                         '真源模块的代码行不得再被整文件豁免')
+        doc = read('utils/browser_identity.py')
+        self.assertEqual(find_identity_literals('utils/browser_identity.py', doc,
+                                                doc_lines=_docstring_lines(doc)),
+                         [], '文档行里的历史版本号引用应被豁免（否则守卫会假红）')
+
+    def test_dingtalk_exemption_requires_dingtalk(self):
+        """★ 收紧的豁免：行内含 '"ua"' 已不够，必须同时是钉钉 IM 客户端那一行。"""
+        line = '"ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/133.0.0.0"'
+        self.assertEqual(find_identity_literals('XianyuAutoAsync.py', line),
+                         ['XianyuAutoAsync.py:1'],
+                         '不含 DingTalk 的 "ua" 行不得被豁免')
+        ding = ('"ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/133.0.0.0 '
+                'DingTalk(2.1.5) OS(Windows/10)"')
+        self.assertEqual(find_identity_literals('XianyuAutoAsync.py', ding), [],
+                         '钉钉 IM 客户端那一行仍应被豁免')
+
 
 class TestNoPlaintextSessionSecrets(unittest.TestCase):
     """密钥卫生：被跟踪的源码里不得出现真实会话凭据长串。
@@ -512,7 +652,7 @@ class TestNoPlaintextSessionSecrets(unittest.TestCase):
 
     def test_no_plaintext_session_secrets_in_source(self):
         offenders = []
-        for rel, text in iter_scan_files():
+        for rel, text, _doc_lines in iter_scan_files():
             for idx, line in enumerate(text.splitlines(), 1):
                 if self.SECRET_RE.search(line):
                     offenders.append('%s:%d' % (rel, idx))

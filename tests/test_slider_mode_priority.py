@@ -279,6 +279,217 @@ class TestSlotAndProxyHardening(unittest.TestCase):
             if old is not None:
                 os.environ['XY_WS_ALLOW_DIRECT_FALLBACK'] = old
 
+    def test_cdp_slow_success_is_not_killed(self):
+        """★ P3（2026-10-02）：超过 timeout 但在宽限窗口内返回 = 慢成功，不得判挂死。
+
+        旧实现到点直接回收进程树 + 释放槽位 —— 一个其实成功的调用被丢弃、
+        浏览器被销毁只能重来（负载抖动 / GC / 首次 CDP 握手都会命中）。
+        """
+        from kernel.slider_stealth import XianyuSliderStealth
+
+        class _Stub:
+            pure_user_id = 'TEST-cdp-slow'
+
+            def __init__(self):
+                self.killed = []
+                self.released = []
+
+            def _force_kill_browser_process_tree(self, reason=''):
+                self.killed.append(reason)
+                return True
+
+            def _release_concurrency_slot(self, reason=''):
+                self.released.append(reason)
+                return True
+
+        class _Session:
+            def send(self, method, params=None):
+                # 定时器在 max(1.0, timeout)=1.0s 触发；这里 1.2s 返回 ⇒ 落在宽限窗口内
+                time.sleep(1.2)
+                return {'ok': method}
+
+        old = os.environ.get('XY_CDP_TIMEOUT_GRACE_SECONDS')
+        os.environ['XY_CDP_TIMEOUT_GRACE_SECONDS'] = '3'
+        try:
+            stub = _Stub()
+            result = XianyuSliderStealth._cdp_send_bounded(
+                stub, _Session(), 'Network.enable', timeout=0.2)
+        finally:
+            if old is None:
+                os.environ.pop('XY_CDP_TIMEOUT_GRACE_SECONDS', None)
+            else:
+                os.environ['XY_CDP_TIMEOUT_GRACE_SECONDS'] = old
+
+        self.assertEqual(result, {'ok': 'Network.enable'}, '慢成功必须返回真实结果')
+        self.assertEqual(stub.killed, [], '★ 慢成功不得回收浏览器进程树')
+        self.assertEqual(stub.released, [], '★ 慢成功不得释放并发槽位')
+
+    def test_cdp_grace_zero_restores_immediate_reclaim(self):
+        """宽限可关：XY_CDP_TIMEOUT_GRACE_SECONDS=0 时到点即回收（旧行为）。"""
+        from kernel.slider_stealth import XianyuSliderStealth
+
+        class _Stub:
+            pure_user_id = 'TEST-cdp-grace0'
+
+            def __init__(self):
+                self.killed = []
+                self.released = []
+                self.unblock = threading.Event()
+
+            def _force_kill_browser_process_tree(self, reason=''):
+                self.killed.append(reason)
+                self.unblock.set()
+                return True
+
+            def _release_concurrency_slot(self, reason=''):
+                self.released.append(reason)
+                return True
+
+        stub = _Stub()
+
+        class _Session:
+            def send(self, method, params=None):
+                stub.unblock.wait(5)
+                raise RuntimeError('target closed')
+
+        old = os.environ.get('XY_CDP_TIMEOUT_GRACE_SECONDS')
+        os.environ['XY_CDP_TIMEOUT_GRACE_SECONDS'] = '0'
+        try:
+            with self.assertRaises(TimeoutError):
+                XianyuSliderStealth._cdp_send_bounded(
+                    stub, _Session(), 'Network.getAllCookies', timeout=1)
+        finally:
+            if old is None:
+                os.environ.pop('XY_CDP_TIMEOUT_GRACE_SECONDS', None)
+            else:
+                os.environ['XY_CDP_TIMEOUT_GRACE_SECONDS'] = old
+
+        self.assertEqual(len(stub.killed), 1, '真挂死仍必须回收进程树')
+        self.assertEqual(len(stub.released), 1, '真挂死仍必须释放槽位')
+
+    def test_headless_extra_headers_dead_code_is_gone(self):
+        """★ P3：零调用点的死代码已删除 —— 不得再出现第二处 Client Hints 下发实现。
+
+        AST 断言（不看注释）：函数定义必须不存在。
+        """
+        import ast
+
+        path = os.path.join(ROOT, 'kernel', 'slider_stealth.py')
+        with io.open(path, 'r', encoding='utf-8') as fh:
+            tree = ast.parse(fh.read())
+        names = {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+        self.assertNotIn('_build_headless_extra_headers', names,
+                         '死代码已删除；身份下发只允许 _apply_headless_network_fingerprint 一处')
+
+class TestManualSuccessControlGroup(unittest.TestCase):
+    """★ P3（2026-10-02，用户拍板方案 B）：人工接管成功写对照记录，但不进自动口径。
+
+    事故面：三处人工成功点（solve_slider 人工分支 / VNC 人工等待 / 转人工等待）
+    此前都只 return/break —— 成功历史里清一色只有自动样本，学习器拿不到对照。
+    """
+
+    def _slider(self, tmpdir):
+        from kernel.slider_stealth import XianyuSliderStealth
+
+        slider = XianyuSliderStealth.__new__(XianyuSliderStealth)
+        slider.pure_user_id = 'TEST-manual-group'
+        slider.success_history_file = os.path.join(tmpdir, 'TEST-manual-group_success.json')
+        slider.failure_history_file = os.path.join(tmpdir, 'TEST-manual-group_failure.json')
+        return slider
+
+    def test_manual_record_is_written_without_trajectory_params(self):
+        import json
+        import shutil
+        import tempfile
+
+        tmp = tempfile.mkdtemp(prefix='TEST-manual-')
+        try:
+            slider = self._slider(tmp)
+            self.assertTrue(slider._record_manual_takeover_success(note='unit'))
+            with io.open(slider.success_history_file, 'r', encoding='utf-8') as fh:
+                records = json.load(fh)
+            self.assertEqual(len(records), 1)
+            rec = records[0]
+            self.assertEqual(rec['trigger_scene'], 'manual_takeover')
+            self.assertTrue(rec['success'])
+            for absent in ('distance', 'total_steps', 'random_params', 'slide_behavior'):
+                self.assertNotIn(absent, rec, '人工记录不得携带轨迹参数（会污染学习池）')
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_manual_success_not_counted_as_auto_success(self):
+        """★ 关键连带效应：人工成功若被算作自动成功，尝试次数会从 1 次放回 3 次。"""
+        import json
+        import shutil
+        import tempfile
+
+        tmp = tempfile.mkdtemp(prefix='TEST-manual-')
+        try:
+            slider = self._slider(tmp)
+            now = time.time()
+            with io.open(slider.failure_history_file, 'w', encoding='utf-8') as fh:
+                json.dump([{'timestamp': now,
+                            'verification_feedback': {'status': 'failure', 'message': '验证失败'}}] * 9, fh)
+            with io.open(slider.success_history_file, 'w', encoding='utf-8') as fh:
+                json.dump([{'timestamp': now, 'success': True, 'trigger_scene': 'manual_takeover'}], fh)
+
+            fails, successes = slider._recent_slider_success_stats()
+            self.assertEqual(fails, 9)
+            self.assertEqual(successes, 0, '★ 人工成功不得计入自动成功率')
+            is_low, _f, _s, _t = slider._low_success_verdict()
+            self.assertTrue(is_low, '判定应仍为「成功率过低」')
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_manual_success_excluded_from_learning_pool(self):
+        import json
+        import shutil
+        import tempfile
+
+        tmp = tempfile.mkdtemp(prefix='TEST-manual-')
+        try:
+            slider = self._slider(tmp)
+            slider.headless = False
+            slider.profile_id = 'win_chrome_147_1600x900'
+            now = time.time()
+            with io.open(slider.success_history_file, 'w', encoding='utf-8') as fh:
+                json.dump([
+                    {'timestamp': now - 30, 'success': True,
+                     'trigger_scene': 'token_refresh', 'distance': 258.0},
+                    {'timestamp': now - 20, 'success': True,
+                     'trigger_scene': 'token_refresh', 'distance': 258.0},
+                    {'timestamp': now - 10, 'success': True, 'trigger_scene': 'manual_takeover'},
+                ], fh)
+
+            pool = slider._get_learning_history_with_fallback(reference_distance=258.0)
+            self.assertEqual(len(pool), 2, '学习池只应含自动样本')
+            self.assertTrue(all(r.get('trigger_scene') == 'token_refresh' for r in pool))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_preflight_keeps_counting_manual_success_on_purpose(self):
+        """有意保留：风险冷却门控问的是「账号最近到底过没过」，人工过了就是过了。"""
+        src = read('kernel/slider_stealth.py')
+        idx = src.find('def _evaluate_slider_preflight_risk')
+        self.assertGreater(idx, 0)
+        body = src[idx: idx + 2600]
+        self.assertNotIn('_is_auto_success_sample', body,
+                         '★ 该门控有意统计任何成功（含人工）—— 要改先说明理由')
+
+    def test_three_manual_success_points_record_control_sample(self):
+        """结构：三处人工成功点都必须写对照记录（漏一处就没有对照）。"""
+        import ast
+
+        path = os.path.join(ROOT, 'kernel', 'slider_stealth.py')
+        with io.open(path, 'r', encoding='utf-8') as fh:
+            tree = ast.parse(fh.read())
+        calls = 0
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
+                    and node.func.attr == '_record_manual_takeover_success':
+                calls += 1
+        self.assertEqual(calls, 3, '三处人工成功点都必须写对照记录（实际 %d 处）' % calls)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
