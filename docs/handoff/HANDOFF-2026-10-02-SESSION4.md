@@ -9,7 +9,7 @@
 
 1. 读 `docs/DESIGN-REQUIREMENTS.md` —— 唯一真源。第 0 条：结论必须指出出处，禁止猜测；第 1 条：改生产先经用户确认（只读取证不用）。
 2. 读 `docs/handoff/HANDOFF-2026-10-02-SESSION4.md`（本文件）—— 先读 **§3（前提订正）** 与 **§4（判据闭合情况）**。
-3. 跑门禁订基线：`& '.\tools\gate.ps1'` → 期望 **875 用例全过 · 7 项全绿**（本棒收口时的实测值）。
+3. 跑门禁订基线：`& '.\tools\gate.ps1'` → 期望 **895 用例全过 · 7 项全绿**（本棒收口时的实测值）。
    ★ 若最近一笔提交只改了 `docs/`，「部署源一致」会显示 **SKIP** —— 跳过 ≠ 通过（本仓已实测过这个形态）。
 4. 若报 Z: 不存在：`net use Z: \\10.0.0.1\sda1 /user:root asd12345610 /y`
 
@@ -18,10 +18,10 @@
 | 项 | 值 |
 |---|---|
 | 本地仓库 | `G:\AI\dsh_projectWorkArea\xianyu-auto-reply-simple`（纯本地 git，master，无 remote） |
-| 本棒提交 | `4b83469`（唯一一笔代码提交：frame 判定 + 换段态 + 死选择器） |
+| 本棒提交 | `4b83469`（frame 判定 + 换段态 + 死选择器）· `c20131a`（x5 软通过收口 + 身份脚本下沉 context + VNC 提前结束退避） |
 | 上一棒提交 | `4b2b6ed`(docs) `3de289f`(baxia 探针) `7f446c3`(P2+P3) `ed2b8ad`(A4) `8d8ea5a`(尝试次数) `1c7be50`(P0) |
-| ★ 运行时 | 容器仍跑**旧代码**（4b2b6ed 一代）；本棒改动已 push 到部署目录并提交，**但未重启 ⇒ 生产未生效**（重启须先经用户确认，见 §5-1） |
-| 容器 | xianyu-auto-reply-simple · 2026-10-02 17:10:14 +08 重启 · healthy · host 网络 8090(面板) 8092(VNC) |
+| ★ 运行时 | 容器 2026-10-02 **17:40 重启**，已生效到 `4b83469`（frame 判定 + 换段态在生产实测过，见 §9-1）；`c20131a` 已 push + 提交但**未重启 ⇒ 尚未生效**（重启须先经用户确认，见 §9-4） |
+| 容器 | xianyu-auto-reply-simple · 2026-10-02 17:40 +08 重启 · healthy · /health 200 · Traceback 0 · host 网络 8090(面板) 8092(VNC) |
 | NAS 代码 / 数据 | `/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple`（→ /app）· `…-data/`（data、logs、trajectory_history） |
 | 容器内路径 | `/app/data`（库/密钥）与 `/app/trajectory_history`（画像/轨迹）**是两处** |
 | 本机挂载 | Z: = `\\10.0.0.1\sda1`；日志 `Z:\_NAS\_config\xianyu-auto-reply-simple-data\logs\` |
@@ -119,5 +119,58 @@
 ## 8. 会话自检
 
 * 本棒会话约 1.1 MB（DSH 阈值 2 MB）。
-* 本棒共跑 3 轮门禁（基线 859/6+1SKIP → 875/6+1SKIP → 875/7 全绿），每轮约 2～2.5 分钟。
-* 本棒**未重启容器**：生产仍在跑 4b2b6ed 一代代码，本棒改动只在部署目录与 git 里。
+* 本棒共跑 5 轮门禁（基线 859/6+1SKIP → 875/6+1SKIP → 875/7 全绿 → 895/6+1SKIP），每轮约 2～2.5 分钟。
+* 本棒共重启容器 **1 次**（2026-10-02 17:40，让 `4b83469` 生效；重启后 healthy、/health 200、Traceback 0）。
+  `c20131a` 已 push + 提交但**尚未重启**（见 §9-4）。
+
+## 9. 本棒第二批（同日 · 用户追加指派：修新发现问题 + VNC 在场立即给验证环境）
+
+### 9.1 证据闸门已闭合：探针拿到 baxia 现场（用户 17:48 面板「刷新」触发）
+
+`logs/slider_debug/言情诗心_baxia_inventory_20261002_174834_743597.json`（+ 同名 `baxia_stage_probe` 的 png/html/json）：
+
+* `page_url` = `https://www.goofish.com/im`；选择器：`#baxia-dialog-content` / `.baxia-dialog` / `[class*=baxia]` = **true**，
+  而 `#nc_1_n1z` / `#nc_1_n1t` / `.nc-container` / `.nc_scale` / `.nc_wrapper` / `.btn_slide` / `.sm-btn` / `#nocaptcha` **全部 false**。
+* `iframes` 两条：① 不可见的 xdomain-storage 存储桩；② **可见，src = …/_____tmd_____/punish?x5secdata=…****。
+* `"iframe": false` 不是异常：探针用 `query_selector` 取**第一个** iframe（命中的是那个不可见桩），src 也被截到 300 字符。
+
+⇒ **直接证实 §3-1 的订正**：所谓"第二段"就是 goofish 聊天页上一个可见 iframe，src 是同一条 punish 链接；弹窗容器自身零 nc 元素，滑块在那个 iframe 里。
+
+### 9.2 新代码在生产生效的实证（4b83469，17:40 重启后）
+
+* 失败快照 `言情诗心_failure__已知Frame_keyword_20261002_174828_441807.json` 的 `feedback.stage_state` =
+  `{kind: nc_rejected_retry_state, selectors:[.errloading, [id*='nc_1_refresh'], [id*='nc_1_nocaptcha']], retry_phrase: true, track_alive: false}`；
+  日志 `_attach_stage_state:9938 换段态识别[nc_rejected_retry_state]`。
+* **一次真实 A/B**：17:48:33 现场是「顶层 `www.goofish.com/im` / `聊天_闲鱼`，惩罚页在 frame 里」——**与 16:57:53 假成功同形态**。
+  旧代码读顶层页 ⇒ 判"已脱离验证链路"= 假成功并写一条 `manual_takeover`；新代码读 frame（日志 `当前已知Frame标题: 验证码拦截`）⇒ 拒绝。
+  可量化差别：`success.json` 只新增 `17:50:04 manual_takeover`（第二段真通过那次），17:48:33 **没有再产生假记录**。
+* 口径细节：本次 `stage_state` 只落在 **slider_debug 快照**里，**没进** `trajectory_history/failure.json` ——
+  它是人工分支里 `check_verification_success_fast → check_verification_failure` 判出来的，不经过自动分支的
+  `_analyze_failure/_save_failure_record`（`failure.json` 末条仍是 17:10:48）。要在 `failure.json` 见到它，得等一次**自动**分支的失败。
+
+### 9.3 第二批改了什么（commit `c20131a`）
+
+| # | 问题（证据） | 修法 |
+|---|---|---|
+| A | **x5 软通过**：干净上下文启动即注入历史 Cookie（含 x5sec/x5secdata），"存在 x5sec"恒真 ⇒ 16:58:08 与 17:48:54 两次据此判"本轮验证已通过"，而紧接着的 Token 刷新都仍返回 FAIL_SYS_USER_VALIDATE | 新增 `_x5_cookie_fingerprint` / `_has_fresh_x5_credential`；`_launch_clean_cookie_seeded_context` 记录本轮基线 `_password_login_x5_baseline`；软通过改为**与基线相比值有变化**才算通过，否则明确记「平台未新签发」并收口为失败。基线本就无 x5 时出现即算新（不堵死真通过） |
+| B | **身份覆盖缺口**：有头密码登录分支用 page 级内联轻量片段（不覆盖 platform/brands），且干净上下文不挂 context 级 init_script ⇒ 之后 `context.new_page()` 的探测页零覆盖。探针快照实证该页 `UA=…Windows…` 而 `platform=Linux x86_64` | 新增 `_apply_identity_init_script_on_context`（lite 段；完整脚本会让有头登录页白屏）；`_install_stealth_init_script` 页面级 + 上下文级各挂一份；`_launch_clean_cookie_seeded_context` 显式挂 lite 身份段 |
+| C | **VNC 在场仍干等退避**：17:41:31/17:42:31/17:43:31 一直打「退避倒计时进行中」，自动链路从未因 VNC 接通而提前把验证环境弹出来，用户只能自己去面板点刷新 | 新增 `_MANUAL_TAKEOVER_BYPASSABLE_REASONS`（slider_failed / verification_required / browser_crash）与 `_manual_takeover_bypasses_backoff`（**口径单一实现**，原跳闸字面量已收口）；`main()` 初始化鉴权退避倒计时每 60 秒检查一次，命中即 break 并立即重试鉴权。**风险处罚/账密错误类退避仍然生效**（口径不变） |
+
+新增 `tests/test_manual_takeover_and_identity.py` 20 条（三处各含阳性/阴性对照 + AST 结构守卫）。
+门禁：**895 用例全过**（875 → 895，模块 84 → 85），无回归。
+
+### 9.4 待用户拍板
+
+1. **是否重启容器让 `c20131a` 生效**（已 push + 提交，未重启）。重启后建议复看：软通过分支是否还会出现、探测页 `navigator.platform` 是否已是 Win32、VNC 接通时倒计时是否立刻 break。
+2. **首拖 187/0 是否立项**（自动成功率天花板，见 §3-4）。用户已拍板**暂不动**重试收敛红线。
+3. 仍未实装：上游三项（`362938fa` / `b490495c` / `b82a6a0c`）；`static/` 是否纳入身份扫描。
+
+### 9.5 仍未闭合 / 仍未解释
+
+* **自动通过率**：最后一次自动成功仍是 **2026-08-29 02:49:40**；`attempt_1` 187 次 / 成功 0。
+* **一处我解释不了的不一致（明确标注，勿当结论）**：同一次流程、同一实例、同一 URL，7 秒内 `navigator.platform` 变了 ——
+  17:48:28 快照 `target(惩罚 frame)=Win32` / `page(goofish /im)=Win32`；17:48:35 探针快照 `target(=self.page, goofish /im)=Linux x86_64`。
+  `platform` 是 `evaluate('navigator.platform')` 实读的，不可能同页同刻并存 ⇒ 当时至少有两个都停在 `goofish.com/im` 的 page 对象，`self.page` 指过不同的那个。
+  **指认不了是哪一次切换**。修 B 落地后这一路应当不再出现；若再现，最省事的定位法是把页面标识（如 `id(page)`）写进快照 `runtime_debug`。
+* 用户 17:33 那次人工介入（token_refresh 路）的实测时间线见 §3-6：获胜序列是「被判负 → widget 落进『点击框体重试』态 → 重新出题 → 再拖才通过」，
+  而 `click_to_reset_slider` 只在 `attempt > 1` 调用、生产 `effective_max_retries()=1` ⇒ 自动链路没有第二次出题机会（**用户已拍板保持红线**）。
