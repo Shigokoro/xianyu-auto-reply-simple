@@ -560,5 +560,138 @@ class TestHeadlessStableProfileReachability(unittest.TestCase):
             has_learning=False), '非 playwright 后端不走这条')
 
 
+class TestBaxiaStageProbe(unittest.TestCase):
+    """★ 2026-10-02 取证探针：见到阿里 baxia 弹窗时留存现场（只取证、不改行为）。
+
+    背景（本棒排查证据）：自动链路 103 份快照**全部**停在闲鱼段
+    （#nocaptcha/.nc-container 在、#nc_1_n1t 消失、文案 error:XXXX），
+    而人工窗口里真正拿到 x5sec 的是 #baxia-dialog-content 出现之后那一下
+    （16:58:04 检测到 → 16:58:08「已拿到 x5sec 风控Cookie」）。
+    """
+
+    def setUp(self):
+        import tempfile
+
+        from kernel import slider_stealth as ss
+
+        self.ss = ss
+        self.tmp = tempfile.mkdtemp(prefix='TEST-baxia-')
+        self._orig_dir = ss._SLIDER_DEBUG_DIR
+        ss._SLIDER_DEBUG_DIR = self.tmp
+
+    def tearDown(self):
+        import shutil
+
+        self.ss._SLIDER_DEBUG_DIR = self._orig_dir
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _slider(self):
+        from kernel.slider_stealth import XianyuSliderStealth
+
+        slider = XianyuSliderStealth.__new__(XianyuSliderStealth)
+        slider.pure_user_id = 'TEST-baxia'
+        slider.profile_id = 'win_chrome_147_1600x900'
+        slider.headless = False
+        slider.automation_backend = 'playwright'
+        slider.active_stealth_mode = 'full'
+        slider.local_browser_info = {}
+        slider.last_verification_feedback = {}
+        return slider
+
+    class _El:
+        def __init__(self, text='', src=''):
+            self._text = text
+            self._src = src
+
+        def is_visible(self):
+            return True
+
+        def inner_text(self):
+            return self._text
+
+        def get_attribute(self, name):
+            return self._src if name == 'src' else None
+
+    def _frame(self, elements=None, iframes=()):
+        elements = elements or {}
+        iframe_list = list(iframes)
+
+        class _FakeFrame:
+            url = 'https://h5api.m.goofish.com//h5/mtop.taobao.idlemessage.pc.login.token/1.0/_____tmd_____/punish'
+
+            def query_selector(self, selector):
+                return elements.get(selector)
+
+            def query_selector_all(self, selector):
+                return iframe_list if selector == 'iframe' else []
+
+        return _FakeFrame()
+
+    def test_inventory_written_with_baxia_selectors(self):
+        import json
+
+        slider = self._slider()
+        frame = self._frame(
+            {
+                '#baxia-dialog-content': self._El('请完成验证'),
+                '.nc-container': self._El('拖动滑块'),
+                '#nc_1_n1z': self._El(''),
+            },
+            iframes=[self._El('', 'https://x.alibaba.com/captcha')],
+        )
+        self.assertTrue(slider._probe_baxia_stage(frame))
+
+        names = [f for f in os.listdir(self.tmp) if 'baxia_inventory' in f]
+        self.assertEqual(len(names), 1, '探针必须留下清单文件')
+        with io.open(os.path.join(self.tmp, names[0]), 'r', encoding='utf-8') as fh:
+            data = json.load(fh)
+        self.assertEqual(data['reason'], 'baxia_stage_probe')
+        self.assertEqual(data['user_id'], 'TEST-baxia')
+        inv = data['inventory']
+        self.assertTrue(inv['selectors']['#baxia-dialog-content'])
+        self.assertTrue(inv['selectors']['#nc_1_n1z'], '同一 frame 里有没有 nc 滑块按钮必须记下来')
+        self.assertFalse(inv['selectors']['#nc_1_n1t'], '轨道是否存在（区分「滑块已消失」态）')
+        self.assertEqual(inv['iframes'][0]['src'], 'https://x.alibaba.com/captcha')
+        self.assertIn('#baxia-dialog-content', inv['texts'])
+
+    def test_probe_is_throttled_to_one_per_minute(self):
+        slider = self._slider()
+        frame = self._frame({'#baxia-dialog-content': self._El('x')})
+        self.assertTrue(slider._probe_baxia_stage(frame))
+        self.assertFalse(slider._probe_baxia_stage(frame), '60 秒内不得重复留档')
+        names = [f for f in os.listdir(self.tmp) if 'baxia_inventory' in f]
+        self.assertEqual(len(names), 1)
+
+    def test_probe_survives_broken_frame(self):
+        """探针绝不得因为 DOM 取不到而影响主链路：全 None 也要留档。"""
+        class _Broken:
+            url = ''
+
+            def query_selector(self, selector):
+                raise RuntimeError('boom')
+
+            def query_selector_all(self, selector):
+                raise RuntimeError('boom')
+
+        slider = self._slider()
+        slider._probe_baxia_stage(_Broken())
+        names = [f for f in os.listdir(self.tmp) if f.endswith('.json')]
+        self.assertTrue(names, '即使 DOM 全取不到，也必须留下（全 None 的）清单')
+
+    def test_page_has_slider_hooks_the_probe(self):
+        """结构守卫：baxia 命中点必须接上探针（否则永远收不到该阶段证据）。"""
+        import ast
+        import io as _io
+
+        with _io.open(os.path.join(ROOT, 'kernel', 'slider_stealth.py'), 'r', encoding='utf-8') as fh:
+            tree = ast.parse(fh.read())
+        funcs = [n for n in ast.walk(tree)
+                 if isinstance(n, ast.FunctionDef) and n.name == '_page_has_slider']
+        self.assertEqual(len(funcs), 1, '_page_has_slider 应只有一份定义')
+        dump = ast.dump(funcs[0])
+        self.assertIn('_probe_baxia_stage', dump, 'baxia 命中点必须调用取证探针')
+        self.assertIn('baxia-dialog-content', dump)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

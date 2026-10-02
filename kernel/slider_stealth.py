@@ -3637,6 +3637,103 @@ class XianyuSliderStealth:
             logger.info(f"【{self.pure_user_id}】已保存调试快照: {os.path.join(debug_dir, base_name)}")
         except Exception as e:
             logger.debug(f"【{self.pure_user_id}】保存调试快照失败: {e}")
+
+    def _collect_baxia_inventory(self, frame) -> Dict[str, Any]:
+        """收集 baxia 弹窗现场的可判定信息（选择器 / iframe / 可见文本 / frame URL）。
+
+        纯读取，逐项 try：任何一项取不到就记为 None，绝不抛出（探针不得影响主链路）。
+        """
+        inventory: Dict[str, Any] = {"frame_url": "", "selectors": {}, "iframes": [], "texts": {}}
+        try:
+            inventory["frame_url"] = str(getattr(frame, "url", "") or "")
+        except Exception:
+            pass
+        for selector in (
+            "#baxia-dialog-content", ".baxia-dialog", "[class*=baxia]",
+            "#nc_1_n1z", "#nc_1_n1t", ".nc-container", ".nc_scale", ".nc_wrapper",
+            ".btn_slide", ".sm-btn", ".sm-btn-wrapper", "#nocaptcha", "iframe",
+        ):
+            try:
+                element = frame.query_selector(selector)
+                inventory["selectors"][selector] = bool(element and element.is_visible())
+            except Exception:
+                inventory["selectors"][selector] = None
+        try:
+            for element in frame.query_selector_all("iframe"):
+                item: Dict[str, Any] = {"visible": None, "src": ""}
+                try:
+                    item["visible"] = bool(element.is_visible())
+                except Exception:
+                    pass
+                try:
+                    item["src"] = str(element.get_attribute("src") or "")[:300]
+                except Exception:
+                    pass
+                inventory["iframes"].append(item)
+        except Exception:
+            pass
+        for selector in ("#baxia-dialog-content", ".nc-container", "#nocaptcha"):
+            try:
+                element = frame.query_selector(selector)
+                if element is not None:
+                    inventory["texts"][selector] = str(element.inner_text() or "")[:800]
+            except Exception:
+                continue
+        return inventory
+
+    def _probe_baxia_stage(self, frame, page=None) -> bool:
+        """★ 2026-10-02 取证探针：把阿里 baxia 弹窗现场存进 slider_debug（只取证、不改行为）。
+
+        为什么需要（本棒排查证据）：
+        · 自动链路的 **103 份快照全部**停在闲鱼那一段 —— #nocaptcha / .nc-container 在、
+          滑块轨道 #nc_1_n1t 消失、文案「验证失败，点击框体重试(error:XXXX)」（85/103 是这个组合）；
+        · 人工窗口里真正拿到 x5sec 的是 #baxia-dialog-content（阿里风控弹窗）出现之后那一下
+          （16:58:04 检测到 baxia → 16:58:08「已拿到 x5sec 风控Cookie」）；
+        · 但全仓**没有一份**该阶段的 DOM/截图快照 ⇒ 要不要实装自动处理无从判断。
+        产出（与既有快照同目录、同受 prune 与 XY_LOG_DIR 隔离约束）：
+          · 用户_baxia_inventory_时间戳.json —— 选择器 / iframe / 可见文本清单；
+          · 用户_baxia_stage_probe_时间戳.{json,png,html} —— 复用 _save_debug_snapshot 的现场留存。
+        节流：同一实例 60 秒内只留一份（弹窗会反复出现）。写盘失败只记 debug，绝不影响判定。
+        """
+        now = time.time()
+        try:
+            last_at = float(getattr(self, "_baxia_probe_last_at", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            last_at = 0.0
+        if now - last_at < 60.0:
+            return False
+        self._baxia_probe_last_at = now
+        try:
+            inventory = self._collect_baxia_inventory(frame)
+            debug_dir = _SLIDER_DEBUG_DIR
+            os.makedirs(debug_dir, exist_ok=True)
+            try:
+                page_url = str(getattr(page or self.page, "url", "") or "")
+            except Exception:
+                page_url = ""
+            stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+            inv_path = os.path.join(
+                debug_dir, f"{self.pure_user_id}_baxia_inventory_{stamp}.json"
+            )
+            with open(inv_path, "w", encoding="utf-8") as handle:
+                json.dump({
+                    "user_id": self.pure_user_id,
+                    "reason": "baxia_stage_probe",
+                    "page_url": page_url,
+                    "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    "inventory": inventory,
+                }, handle, ensure_ascii=False, indent=2)
+            logger.warning(
+                f"【{self.pure_user_id}】已留存 baxia 阶段取证快照: "
+                f"{os.path.basename(inv_path)}（选择器/iframe/文本清单）"
+            )
+        except Exception as exc:
+            logger.debug(f"【{self.pure_user_id}】baxia 取证清单写入失败: {exc}")
+        try:
+            self._save_debug_snapshot("baxia_stage_probe", search_target=frame)
+        except Exception as exc:
+            logger.debug(f"【{self.pure_user_id}】baxia 现场快照失败: {exc}")
+        return True
     
     def _optimize_trajectory_params(self, reference_distance: Optional[float] = None) -> Dict[str, Any]:
         """基于历史成功数据优化轨迹参数（增强版 - 智能学习）"""
@@ -6179,6 +6276,10 @@ class XianyuSliderStealth:
                     element = frame.query_selector(selector)
                     if element and element.is_visible():
                         logger.info(f"【{self.pure_user_id}】检测到滑块元素: {selector}")
+                        if selector == '#baxia-dialog-content':
+                            # ★ 取证探针（2026-10-02 排查）：baxia 弹窗是人工链路里真正拿到
+                            #   x5sec 的那一段，而全仓没有它的现场快照。只取证、不改判定。
+                            self._probe_baxia_stage(frame, page)
                         return True
                 except Exception:
                     continue
