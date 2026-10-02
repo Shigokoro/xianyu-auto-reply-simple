@@ -156,7 +156,7 @@ if ($SkipSuite) {
     Write-Host "  模块数: $moduleCount（约 90 秒）"
     #   与容器用例同源的问题：测试的 ERROR 原本会写进**当天那本生产日志**（实测约 7,500 行/天）。
     #   DB 走 /tmp 副本之外，日志也一并隔离：-e XY_LOG_DIR=/tmp/l4-test-logs（2026-09-17 加）。
-    $suiteCmd = "docker exec $SuiteContainer sh -c 'cp -f /app/data/xianyu_data.db /tmp/l4-test.db'; docker exec -w /app -e DB_PATH=/tmp/l4-test.db -e XY_LOG_DIR=/tmp/l4-test-logs $SuiteContainer python3 -m unittest $mods 2>&1 | tail -6"
+    $suiteCmd = "docker exec $SuiteContainer sh -c 'cp -f /app/data/xianyu_data.db /tmp/l4-test.db'; docker exec -w /app -e DB_PATH=/tmp/l4-test.db -e XY_LOG_DIR=/tmp/l4-test-logs -e XY_TRAJECTORY_DIR=/tmp/l4-test-trajectory $SuiteContainer python3 -m unittest $mods 2>&1 | tail -6"
     $suite = (Invoke-Rsh $suiteCmd $TimeoutSec)
     $ran = ($suite -split "`n" | Where-Object { $_ -match '^Ran \d+ tests' } | Select-Object -Last 1)
     Write-Host "  $(if ($ran) { $ran.Trim() } else { '（没拿到 Ran 行 —— 优先看上一行的「测试容器可用」）' })"

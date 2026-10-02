@@ -287,6 +287,19 @@ except ImportError:
     SLIDER_MAX_CONCURRENT = 3
     SLIDER_WAIT_TIMEOUT = 60
 
+
+def trajectory_dir() -> str:
+    """轨迹 / 统计 / 画像文件的基目录（默认 trajectory_history/）。
+
+    ★ 2026-10-02 复审修复（测试污染生产数据）：门禁在**生产容器**里跑用例时 CWD=/app，
+    而下面这些路径是相对路径 —— 实测 tests 会把 strategy=unit_test 的记录写进生产
+    trajectory_history/adaptive_strategy_stats.json（0/134，mtime 与门禁同步），
+    等于每跑一次门禁就给滑块学习器喂一批假失败。
+    现在支持 XY_TRAJECTORY_DIR 覆盖，tools/gate.ps1 已把它指向 /tmp。
+    """
+    override = str(os.environ.get('XY_TRAJECTORY_DIR') or '').strip()
+    return override or 'trajectory_history'
+
 # ============================================================================
 # 🏆 黄金参数配置（基于成功案例分析）
 # 分析来源：trajectory_history/*.json 成功记录
@@ -440,7 +453,7 @@ class AdaptiveStrategyManager:
                 "aggressive": 0.35,
             }
             # 统计文件路径
-            self.stats_file = "trajectory_history/adaptive_strategy_stats.json"
+            self.stats_file = os.path.join(trajectory_dir(), "adaptive_strategy_stats.json")
             # 加载历史统计
             self._load_stats()
             self._initialized = True
@@ -891,7 +904,7 @@ class RetryStrategyStats:
                 'attempt_3_fast': {'total': 0, 'success': 0, 'fail': 0},
                 'attempt_3_slow': {'total': 0, 'success': 0, 'fail': 0},
             }
-            self.stats_file = 'trajectory_history/strategy_stats.json'
+            self.stats_file = os.path.join(trajectory_dir(), 'strategy_stats.json')
             self._load_stats()
             self._initialized = True
             logger.info("策略统计管理器初始化完成")
@@ -1297,8 +1310,8 @@ class XianyuSliderStealth:
         
         # 轨迹学习相关属性
         
-        self.success_history_file = f"trajectory_history/{self.pure_user_id}_success.json"
-        self.failure_history_file = f"trajectory_history/{self.pure_user_id}_failure.json"
+        self.success_history_file = os.path.join(trajectory_dir(), f"{self.pure_user_id}_success.json")
+        self.failure_history_file = os.path.join(trajectory_dir(), f"{self.pure_user_id}_failure.json")
         # 风控成功率过低时默认转人工介入：仅统计仍处于"自动"档的情况，
         # 人工档（标记/VNC/环境变量）不需要再兜底判定。
         # 注意：必须在 failure_history_file 赋值之后再计算，否则读不到历史文件。
@@ -1317,7 +1330,7 @@ class XianyuSliderStealth:
                     )
             except Exception:
                 pass
-        self.browser_profile_file = f"trajectory_history/{self.pure_user_id}_browser_profile.json"
+        self.browser_profile_file = os.path.join(trajectory_dir(), f"{self.pure_user_id}_browser_profile.json")
         self.last_verification_feedback = {}
         self.last_login_error = ""
         self.last_browser_cookie_warmup_verification_hint = None
@@ -3007,11 +3020,30 @@ class XianyuSliderStealth:
             pass
         return fail_count, success_count
 
+    def manual_takeover_intended(self) -> bool:
+        """本次是否应走**人工链路**。
+
+        ★ 2026-10-02 订正（与 docs/恢复指引.md「自动/人工模式判定」对齐）：
+          正确流程是「默认优先自动链路；**自动失败**或**已有 VNC 连接**才进人工链路」。
+          auto_slider_enabled 已经综合了「强制标记文件 / XY_ENABLE_AUTO_SLIDER /
+          VNC 在场（含最近 5 分钟连过）」三条判据，所以它就是唯一的人工判据。
+
+        历史偏差（本次修掉）：low_success_manual_required（近 24h 自动成功率 < 阈值）
+        曾被**单独**当成人工判据 —— 于是没人连 VNC 时连自动也不再尝试，直接停在
+        「人工介入需先连接 VNC」等待（实测 2026-10-02 01:55 / 04:06 / 06:18 / 08:45 /
+        10:56 五轮全部如此），与恢复指引「VNC 无连接 → 自动模式：照旧自动拖滑块」冲突。
+        现在低成功率只作为**记账与告警**信号，不再停自动链路；此时验证前的风险冷却门控
+        照常生效（避免没人接管时反复打风控）。
+        """
+        return not bool(getattr(self, 'auto_slider_enabled', True))
+
     def _evaluate_slider_preflight_risk(self) -> Tuple[bool, str]:
         """验证前门控：近期硬拒绝或连续失败时先冷却，避免继续加重风控。"""
-        # 人工接管模式（标记文件/VNC/低成功率转人工）下不冷却：
+        # 真·人工接管模式（VNC 在场 / 强制人工）下不冷却：
         # 人在 VNC 前随时可以手动拖动，硬等 30 分钟只会把人晾着。
-        if not getattr(self, 'auto_slider_enabled', True) or getattr(self, 'low_success_manual_required', False):
+        # 注意：低成功率标志**不算**人工接管（见 manual_takeover_intended），
+        # 所以它单独成立时冷却门控必须照常生效。
+        if self.manual_takeover_intended():
             logger.info(f"【{self.pure_user_id}】人工接管模式，跳过验证前风险冷却门控")
             return True, ''
         if getattr(self, 'risk_trigger_scene', '') != 'token_refresh':
@@ -3967,6 +3999,48 @@ class XianyuSliderStealth:
     )
     _X5_COOKIE_PREFIX = 'x5'
 
+    def _cdp_send_bounded(self, session, method: str, params=None, timeout: float = 20.0):
+        """带看门狗的 CDP 调用：挂住时放弃等待，**回收浏览器进程树与并发槽位**。
+
+        ★ 2026-10-02 复审修复（U-2b）：下面两处 CDP 调用是同步阻塞的
+        （_snapshot_context_cookies_via_cdp_raw 的 Network.getAllCookies、
+        _apply_client_hint_override 的 Network.setUserAgentOverride）。
+        一旦挂住，连 close_browser() 都不会被调用 —— 20 秒进程树看门狗建在
+        close_browser **内部**，而并发槽位也只由 close_browser 释放。
+        U-3 把并发压到 1 之后，一个卡死会堵住**所有账号**（上游 2ba57b43 同类问题）。
+        """
+        outcome: Dict[str, Any] = {}
+
+        def _worker():
+            try:
+                if params is None:
+                    outcome['value'] = session.send(method)
+                else:
+                    outcome['value'] = session.send(method, params)
+            except Exception as exc:  # noqa: BLE001 - 原样上抛给调用方
+                outcome['error'] = exc
+
+        worker = threading.Thread(target=_worker, daemon=True)
+        worker.start()
+        worker.join(timeout=max(1.0, float(timeout)))
+        if worker.is_alive():
+            logger.error(
+                f"【{self.pure_user_id}】CDP 调用 {method} 超过 {timeout:.0f}s 未返回，判定挂死："
+                f"回收浏览器进程树并释放并发槽位"
+            )
+            try:
+                self._force_kill_browser_process_tree(f"cdp_timeout:{method}")
+            except Exception as kill_err:
+                logger.warning(f"【{self.pure_user_id}】CDP 超时兜底清理失败: {kill_err}")
+            try:
+                self._release_concurrency_slot(f"cdp_timeout:{method}")
+            except Exception as slot_err:
+                logger.warning(f"【{self.pure_user_id}】CDP 超时释放槽位失败: {slot_err}")
+            raise TimeoutError(f"CDP {method} 超过 {timeout:.0f}s 未返回（已回收浏览器与槽位）")
+        if 'error' in outcome:
+            raise outcome['error']
+        return outcome.get('value')
+
     def _snapshot_context_cookies_via_cdp_raw(self, context=None, page=None):
         """通过 CDP 抓取 Chromium 原始 Cookie 列表（含 name/value/domain）。"""
         current_context = context or self.context
@@ -3984,10 +4058,10 @@ class XianyuSliderStealth:
         try:
             session = current_context.new_cdp_session(probe_page)
             try:
-                session.send("Network.enable")
+                self._cdp_send_bounded(session, "Network.enable")
             except Exception:
                 pass
-            response = session.send("Network.getAllCookies") or {}
+            response = self._cdp_send_bounded(session, "Network.getAllCookies") or {}
             raw_cookies = response.get("cookies") if isinstance(response, dict) else []
             return list(raw_cookies or [])
         except Exception as cdp_e:
@@ -6770,8 +6844,9 @@ class XianyuSliderStealth:
         try:
             hints = self._build_client_hint_profile(browser_features)
             session = self.context.new_cdp_session(page)
-            session.send("Network.enable")
-            session.send(
+            self._cdp_send_bounded(session, "Network.enable")
+            self._cdp_send_bounded(
+                session,
                 "Network.setUserAgentOverride",
                 {
                     "userAgent": hints["userAgent"],
@@ -6790,6 +6865,7 @@ class XianyuSliderStealth:
                         "wow64": hints["wow64"],
                     },
                 },
+                timeout=20.0,
             )
             logger.info(
                 f"【{self.pure_user_id}】已下发浏览器身份（有头/无头统一）: "
@@ -12971,6 +13047,29 @@ class XianyuSliderStealth:
         last_progress = 0
         vnc_miss = 0
         self._manual_success_cookies = None
+        # ★ 2026-10-02 复审修复（人工链路"假完成"）：
+        #   原先"完成"只由 _probe_context_login_success 判定 —— 它会新开 goofish.com/im
+        #   探测**站点登录态**，而账号本来就是站内登录态（只有 token 端点被风控），
+        #   于是实测出现：14:29:03 提示"保持浏览器打开 1800 秒"，14:29:03.730（0.67 秒后）
+        #   就判"已完成"并关掉浏览器 —— 人工根本没有机会操作（当天 5 轮全部如此）。
+        #   现在必须三件事同时成立才认完成：
+        #     ① 距开始等待至少 _min_dwell 秒（给人真正的操作窗口）；
+        #     ② 页面不在处罚/验证态；
+        #     ③ 拿到**新的通行凭据**（tfstk / x5sec / _m_h5_tk 值发生变化）——
+        #        这是"人确实做完了"的客观证据，而不是"网站还认识这个账号"。
+        try:
+            _min_dwell = max(15, int(os.environ.get('XY_MANUAL_MIN_DWELL_SECONDS', '60') or 60))
+        except (TypeError, ValueError):
+            _min_dwell = 60
+        _wait_started_at = time.time()
+        _pass_keys = ('tfstk', 'x5sec', '_m_h5_tk')
+        _entry_pass = {}
+        try:
+            _entry_cookies = self._snapshot_context_cookies(self.context, page=self.page) or {}
+            _entry_pass = {key: _entry_cookies.get(key) for key in _pass_keys}
+        except Exception as _snap_err:
+            logger.debug(f"【{self.pure_user_id}】人工等待入口 Cookie 快照失败: {_snap_err}")
+        _pending_notice_at = 0.0
         logger.warning(
             f"【{self.pure_user_id}】{reason}：浏览器将保持打开 {wait_seconds} 秒，"
             f"请在 VNC 窗口中完成淘宝登录/验证（完成登录后会自动收 Cookie 并继续）"
@@ -13019,23 +13118,63 @@ class XianyuSliderStealth:
                             f"继续保持窗口等待你手动完成验证（剩余 {max(0, int(deadline - now))} 秒）"
                         )
                     else:
+                        _now_ts = time.time()
+                        _elapsed = _now_ts - _wait_started_at
+                        _current_cookies = {}
                         try:
-                            self._manual_success_cookies = self._snapshot_context_cookies(
-                                self.context,
-                                page=self.page,
-                                preferred_domain_suffixes=('goofish.com', 'taobao.com'),
+                            _current_cookies = self._snapshot_context_cookies(
+                                self.context, page=self.page
+                            ) or {}
+                        except Exception as _cur_err:
+                            logger.debug(f"【{self.pure_user_id}】完成判定 Cookie 快照失败: {_cur_err}")
+                        _changed_keys = [
+                            key for key in _pass_keys
+                            if _current_cookies.get(key) != _entry_pass.get(key)
+                        ]
+                        if _elapsed < _min_dwell:
+                            if _now_ts - _pending_notice_at >= 30:
+                                _pending_notice_at = _now_ts
+                                logger.warning(
+                                    f"【{self.pure_user_id}】{reason}：站点登录态已就绪，但距开始仅 "
+                                    f"{_elapsed:.0f} 秒（最短驻留 {_min_dwell} 秒）——继续保持窗口等待你操作"
+                                )
+                        elif not _changed_keys:
+                            if _now_ts - _pending_notice_at >= 30:
+                                _pending_notice_at = _now_ts
+                                logger.warning(
+                                    f"【{self.pure_user_id}】{reason}：站点登录态已就绪，但**未检测到新的通行凭据**"
+                                    f"（tfstk / x5sec / _m_h5_tk 均无变化）——不判定完成，继续保持窗口"
+                                )
+                        else:
+                            try:
+                                self._manual_success_cookies = self._snapshot_context_cookies(
+                                    self.context,
+                                    page=self.page,
+                                    preferred_domain_suffixes=('goofish.com', 'taobao.com'),
+                                )
+                            except Exception as snapshot_error:
+                                logger.warning(
+                                    f"【{self.pure_user_id}】人工登录成功后快照 Cookie 失败: {snapshot_error}"
+                                )
+                            logger.success(
+                                f"【{self.pure_user_id}】{reason}：检测到验证/登录已完成"
+                                f"（新凭据 {', '.join(_changed_keys)}，用时 {_elapsed:.0f} 秒），已保存最新 Cookie"
                             )
-                        except Exception as snapshot_error:
-                            logger.warning(
-                                f"【{self.pure_user_id}】人工登录成功后快照 Cookie 失败: {snapshot_error}"
-                            )
-                        logger.success(
-                            f"【{self.pure_user_id}】{reason}：检测到验证/登录已完成，已保存最新 Cookie"
-                        )
-                        return True
+                            return True
             except Exception as wait_error:
                 logger.debug(f"【{self.pure_user_id}】人工登录等待循环异常: {wait_error}")
             time.sleep(2)
+        # 超时兜底：若等待期间确实出现过新的通行凭据，把 Cookie 快照留下（人工的活儿不能白干），
+        # 但返回值仍为 False —— 外层按"未确认成功"处理，不谎报成功。
+        try:
+            _final_cookies = self._snapshot_context_cookies(self.context, page=self.page) or {}
+            if any(_final_cookies.get(key) != _entry_pass.get(key) for key in _pass_keys):
+                self._manual_success_cookies = _final_cookies
+                logger.warning(
+                    f"【{self.pure_user_id}】{reason}：等待超时，但期间出现过新的通行凭据，已保留 Cookie 快照"
+                )
+        except Exception as _final_err:
+            logger.debug(f"【{self.pure_user_id}】超时兜底快照失败: {_final_err}")
         logger.warning(f"【{self.pure_user_id}】{reason}：等待人工登录超时（{wait_seconds} 秒）")
         return False
 
@@ -13124,10 +13263,9 @@ class XianyuSliderStealth:
             # 人工介入先决条件：任何人工模式（VNC/环境变量/低成功率转人工）都必须
             # 以 VNC 已接通为前提。未接通时不打开浏览器、不对平台发起任何请求，
             # 直接交回外层，由外层发送通知并等待 VNC 接入后再重新发起验证。
-            _manual_intended = (
-                not getattr(self, 'auto_slider_enabled', True)
-                or getattr(self, 'low_success_manual_required', False)
-            )
+            # ★ 2026-10-02 订正：判据只认 auto_slider_enabled（= 标记文件 / 环境变量 /
+            #   VNC 在场）—— 低成功率**单独**不再停自动链路。见 manual_takeover_intended()。
+            _manual_intended = self.manual_takeover_intended()
             if _manual_intended and not is_vnc_client_connected():
                 self.last_verification_feedback = {
                     'status': 'manual_required_vnc_wait',
@@ -13297,6 +13435,7 @@ class XianyuSliderStealth:
                     deadline = time.time() + getattr(self, 'manual_slider_timeout', 600)
                     last_progress = 0
                     vnc_miss = 0
+                    _false_success_notice = 0.0
                     while time.time() < deadline:
                         now = time.time()
                         if now - last_progress >= 30:
@@ -13329,15 +13468,31 @@ class XianyuSliderStealth:
                             if slider_button is None:
                                 _, slider_button, _ = self.find_slider_elements(fast_mode=True)
                             elif self.check_verification_success_fast(slider_button):
-                                success = True
-                                self._manual_success_cookies = self._snapshot_context_cookies(
-                                    self.context,
-                                    page=self.page,
-                                    preferred_domain_suffixes=('goofish.com',),
-                                )
-                                logger.info(f"【{self.pure_user_id}】已即时保存人工验证成功Cookie")
-                                logger.success(f"【{self.pure_user_id}】人工滑块验证成功")
-                                break
+                                # ★ 2026-10-02 复审修复（假成功）：容器消失 ≠ 验证通过 ——
+                                #   处罚页/验证页自身刷新时 .nc-container 同样会消失。
+                                #   实测 14:29:38 据此判"人工滑块验证成功"并保存 Cookie，
+                                #   紧接着 14:30:06 Token 刷新仍失败，且 Cookie 合并里
+                                #   **没有新的 tfstk / x5sec**（只有 _m_h5_tk/sca/XSRF-TOKEN）。
+                                #   所以仍处于处罚/验证态时不得判成功，保持窗口继续等人工。
+                                if self._is_hard_block_page(self.page) or self._has_pending_verification_frame(self.page):
+                                    if time.time() - _false_success_notice >= 30:
+                                        _false_success_notice = time.time()
+                                        logger.warning(
+                                            f"【{self.pure_user_id}】滑块容器已消失，但页面仍在处罚/验证态"
+                                            f"（未见新通行凭据）——不判定成功，继续保持窗口等待你完成验证"
+                                        )
+                                    slider_button = None
+                                    time.sleep(1)
+                                else:
+                                    success = True
+                                    self._manual_success_cookies = self._snapshot_context_cookies(
+                                        self.context,
+                                        page=self.page,
+                                        preferred_domain_suffixes=('goofish.com',),
+                                    )
+                                    logger.info(f"【{self.pure_user_id}】已即时保存人工验证成功Cookie")
+                                    logger.success(f"【{self.pure_user_id}】人工滑块验证成功")
+                                    break
                         except Exception as manual_check_error:
                             logger.debug(
                                 f"【{self.pure_user_id}】等待人工滑块结果: {manual_check_error}"

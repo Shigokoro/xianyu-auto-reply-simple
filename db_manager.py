@@ -2444,7 +2444,9 @@ Cookie数量: {cookie_count}
                     try:
                         cookie_value = self._decrypt_secret(result[1])
                         password = self._decrypt_secret(result[9])
-                        proxy_pass = self._decrypt_secret(result[16])
+                        # ★ 2026-10-02 复审修复（B9）：proxy_pass 单独解不开时降级为空串，
+                        #   不要连带把整个账号判成"不可用"（同表 2738 行本来就是这么做的）。
+                        proxy_pass = self._decrypt_proxy_pass(result[16])
                     except SecretDecryptError:
                         # 关键字段读不出来 ⇒ 这个账号不可用：返回 None（上层会当成"Cookie 不存在"，
                         # 给出明确错误），而不是拿密文当 Cookie 继续跑。

@@ -84,10 +84,24 @@ def chromium_executable_candidates() -> list:
     found = []
     for root in browser_roots():
         for pattern in ("chromium-*/chrome-linux/chrome", "chromium-*/chrome-linux64/chrome"):
-            for path in sorted(glob.glob(os.path.join(root, pattern)), reverse=True):
+            # ★ 2026-10-02 复审修复（B6）：按修订号**数值**倒序。
+            #   原先用字符串倒序：'chromium-998' 会排在 'chromium-1090' 前面（'9' > '1'），
+            #   多份 chromium 共存时会探测到"不是实际启动那份"的版本 ⇒ 又一种指纹分裂。
+            candidates = glob.glob(os.path.join(root, pattern))
+            candidates.sort(key=_chromium_revision, reverse=True)
+            for path in candidates:
                 if os.path.isfile(path) and os.access(path, os.X_OK):
                     found.append(path)
     return found
+
+
+def _chromium_revision(path: str) -> int:
+    """从 .../chromium-1217/... 里取出修订号，用于数值排序（取不到排最后）。"""
+    matched = re.search(r'chromium-(\d+)', str(path))
+    try:
+        return int(matched.group(1)) if matched else -1
+    except (TypeError, ValueError):
+        return -1
 
 
 def detect_engine_version(force: bool = False) -> str:
@@ -114,8 +128,11 @@ def detect_engine_version(force: bool = False) -> str:
         except Exception as exc:  # noqa: BLE001 - 探测失败只降级，不打断链路
             logger.debug(f"读取 chromium 版本失败: {candidate} - {exc}")
             continue
-    _engine_version_cache["value"] = version or None
+    # ★ 2026-10-02 复审修复（B8）：只缓存**成功**的探测结果。
+    #   原先失败也写 None ⇒ "启动瞬间探测失败一次，本进程永远不再重试"，
+    #   之后一直用磁盘缓存/兜底常量（有 ERROR 但不自愈）。
     if version:
+        _engine_version_cache["value"] = version
         _remember_engine_version(version)
     return version
 

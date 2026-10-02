@@ -7529,8 +7529,14 @@ class XianyuLive:
         cookies_str: Optional[str] = None,
         cookies_dict: Optional[Dict[str, Any]] = None,
         source: str = "runtime_update",
+        fresh_pass_cookie: Optional[bool] = None,
     ) -> bool:
-        normalized_cookies = dict(cookies_dict or trans_cookies(cookies_str or ""))
+        # ★ 2026-10-02 复审修复（F-4 收敛不彻底）：主入口也走唯一真源 ——
+        #   原先内联的 trans_cookies("") 在空输入时抛 ValueError，而 services/cookie_state
+        #   的同一语义返回 {}（同一件事两套行为）。
+        from services.cookie_state import normalize_cookie_dict
+
+        normalized_cookies = normalize_cookie_dict(cookies_dict, cookies_str)
         if not normalized_cookies:
             logger.warning(f"【{self.cookie_id}】忽略空Cookie更新: source={source}")
             return False
@@ -7544,9 +7550,19 @@ class XianyuLive:
         try:
             from services.captcha_cookies import drop_stale_captcha_challenge
 
+            # ★ 2026-10-02 复审修复（SEC-2 判据退化）：
+            #   原判据是"jar 里存在 x5sec"，而 x5sec 永不删 ⇒ 账号历史上过一次滑块之后，
+            #   **任何**写库路径都会满足条件 —— 平台刚下发的新挑战标记（Set-Cookie: x5secdata）
+            #   会在同一轮里被删掉并落库。现在由调用方显式告知"本次是否真的新取得 x5sec"
+            #   （fresh_pass_cookie）；未传时保持旧行为（None）。
+            has_pass_cookie = (
+                bool(normalized_cookies.get('x5sec'))
+                if fresh_pass_cookie is None
+                else bool(fresh_pass_cookie)
+            )
             normalized_cookies, dropped_challenge = drop_stale_captcha_challenge(
                 normalized_cookies,
-                has_pass_cookie=bool(normalized_cookies.get('x5sec')),
+                has_pass_cookie=has_pass_cookie,
             )
             if dropped_challenge:
                 logger.warning(
@@ -7576,11 +7592,13 @@ class XianyuLive:
         cookies_str: Optional[str] = None,
         cookies_dict: Optional[Dict[str, Any]] = None,
         source: str = "runtime_update",
+        fresh_pass_cookie: Optional[bool] = None,
     ) -> bool:
         changed = self._set_runtime_cookie_state(
             cookies_str=cookies_str,
             cookies_dict=cookies_dict,
             source=source,
+            fresh_pass_cookie=fresh_pass_cookie,
         )
         if changed:
             persisted = await self.update_config_cookies()
@@ -7626,9 +7644,12 @@ class XianyuLive:
 
         merged_cookies = dict(self.cookies)
         merged_cookies.update(updates)
+        # ★ 2026-10-02 复审修复（SEC-2）：只有**本次响应真的下发了 x5sec** 才允许清挑战标记；
+        #   仅仅"jar 里有旧的 x5sec"不再构成清理理由。
         changed = await self._persist_runtime_cookie_state(
             cookies_dict=merged_cookies,
             source=source,
+            fresh_pass_cookie=('x5sec' in updates),
         )
         if changed:
             logger.info(f"【{self.cookie_id}】已应用 {len(updates)} 个响应Cookie更新: source={source}")
@@ -8526,9 +8547,18 @@ class XianyuLive:
                         # 人工接管模式下：连续多轮人工完成滑块验证后 Token 仍被拦，
                         # 说明平台风控未解除，继续弹窗只会白耗人工时间，直接进冷却。
                         if self._is_manual_slider_takeover_active():
-                            self._manual_verify_failed_rounds = int(
-                                getattr(self, '_manual_verify_failed_rounds', 0) or 0
-                            ) + 1
+                            # ★ 2026-10-02 复审修复：假成功不计入人工轮次（见 _manual_round_verified）
+                            _verified_last_round = bool(getattr(self, '_manual_round_verified', False))
+                            self._manual_round_verified = False
+                            if _verified_last_round:
+                                self._manual_verify_failed_rounds = int(
+                                    getattr(self, '_manual_verify_failed_rounds', 0) or 0
+                                ) + 1
+                            else:
+                                logger.warning(
+                                    f"【{self.cookie_id}】上一轮没有拿到新的通行凭据（疑似处罚页假成功），"
+                                    f"本轮不计入人工验证轮次（当前 {getattr(self, '_manual_verify_failed_rounds', 0)} 轮）"
+                                )
                             _manual_rounds = self._manual_verify_failed_rounds
                             try:
                                 _rounds_limit = int(getattr(self, 'manual_verify_cooldown_after_rounds', 2) or 2)
@@ -9134,6 +9164,15 @@ class XianyuLive:
                     x5sec_cookies = strict_result.x5_cookies
 
                     logger.info(f"【{self.cookie_id}】找到{len(x5sec_cookies)}个x5相关cookies: {list(x5sec_cookies.keys())}")
+
+                    # ★ 2026-10-02 复审修复（人工轮次记账）：只有本轮**确实拿到新的通行凭据**
+                    #   （x5sec 或 tfstk）才算"一轮人工验证完成"。处罚页那种"容器消失即判成功"
+                    #   的假成功不得计入 —— 否则两轮假成功就会把账号锁进 30 分钟人工冷却
+                    #   （实测 2026-10-02 14:43:10 已发生：连续 2 轮"人工完成"后进冷却，
+                    #    而那两轮并没有任何新凭据）。
+                    self._manual_round_verified = bool((x5sec_cookies or {}).get('x5sec')) or bool(
+                        (cookies or {}).get('tfstk')
+                    )
 
                     merge_result = self.protected_merge_cookie_dicts(current_cookies_dict, cookies)
                     updated_cookies = merge_result['merged_cookies_dict']
@@ -16237,6 +16276,16 @@ class XianyuLive:
         )
         return False
 
+    def _allow_direct_ws_fallback(self) -> bool:
+        """代理不可用时是否允许直连（**默认不允许**）。
+
+        ★ 2026-10-02 复审修复（SEC-4）：原先"代理连不上就直连"是 fail-open ——
+        用真实 IP 出网、多账号同 IP 关联，风控与归因假设全失效。
+        现在默认 fail-closed（抛错、由外层退避重试），确需直连时才显式打开。
+        """
+        raw = (os.environ.get('XY_WS_ALLOW_DIRECT_FALLBACK', '') or '').strip().lower()
+        return raw in {'1', 'true', 'yes', 'on'}
+
     async def _create_websocket_connection(self, headers):
         """创建WebSocket连接，兼容不同版本的websockets库，支持代理配置"""
         import websockets
@@ -16301,10 +16350,24 @@ class XianyuLive:
                     logger.info(f"【{self.cookie_id}】代理连接建立成功")
                     
             except ImportError as e:
+                if not self._allow_direct_ws_fallback():
+                    logger.error(
+                        f"【{self.cookie_id}】已配置代理但缺少 python-socks"
+                        f"（pip install python-socks[asyncio]）；按**不直连**处理，"
+                        f"避免用真实 IP 出网（确需直连请设 XY_WS_ALLOW_DIRECT_FALLBACK=1）"
+                    )
+                    raise
                 logger.warning(f"【{self.cookie_id}】代理连接需要安装 python-socks: pip install python-socks[asyncio]")
                 logger.warning(f"【{self.cookie_id}】将尝试不使用代理进行WebSocket连接")
                 proxy_sock = None
             except Exception as e:
+                if not self._allow_direct_ws_fallback():
+                    logger.error(
+                        f"【{self.cookie_id}】通过代理建立连接失败: {self._safe_str(e)}；"
+                        f"按**不直连**处理，避免用真实 IP 出网"
+                        f"（确需直连请设 XY_WS_ALLOW_DIRECT_FALLBACK=1）"
+                    )
+                    raise
                 logger.error(f"【{self.cookie_id}】通过代理建立连接失败: {self._safe_str(e)}")
                 logger.warning(f"【{self.cookie_id}】将尝试不使用代理进行WebSocket连接")
                 proxy_sock = None

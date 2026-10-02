@@ -1,0 +1,176 @@
+# -*- coding: utf-8 -*-
+"""自动/人工链路优先级 + 本轮复审修复的守卫（2026-10-02）。
+
+为什么会有这条用例
+------------------
+1) **优先级被写反过**：docs/恢复指引.md 写的是「VNC 无连接 → 自动模式：照旧自动拖滑块」，
+   但 low_success_manual_required（近 24h 自动成功率 < 阈值）被**单独**当成人工判据，
+   于是没人连 VNC 时连自动都不再尝试、直接停在「人工介入需先连接 VNC」——
+   实测 2026-10-02 的 01:55 / 04:06 / 06:18 / 08:45 / 10:56 五轮全部如此。
+   正确流程：默认优先自动；**自动失败**或**已有 VNC 连接**才进人工。
+2) **人工链路两个假阳性**：处罚页上「站点已登录」被当成"人做完了"（0.67 秒即关窗）；
+   「滑块容器消失」被当成验证通过（随后 Token 刷新仍失败）。
+3) **U-2b / SEC-4**：CDP 挂住必须回收槽位；代理失败不得静默直连。
+"""
+import io
+import os
+import sys
+import time
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+
+def read(rel):
+    with io.open(os.path.join(ROOT, rel), 'r', encoding='utf-8') as fh:
+        return fh.read()
+
+
+class TestAutoFirstPriority(unittest.TestCase):
+    """默认优先自动链路；低成功率标志**单独**不得停掉自动。"""
+
+    def _stub(self, auto_enabled, low_success):
+        from kernel.slider_stealth import XianyuSliderStealth
+
+        class _Stub:
+            pass
+
+        stub = _Stub()
+        stub.auto_slider_enabled = auto_enabled
+        stub.low_success_manual_required = low_success
+        return XianyuSliderStealth, stub
+
+    def test_low_success_flag_alone_is_not_manual(self):
+        cls, stub = self._stub(auto_enabled=True, low_success=True)
+        self.assertFalse(
+            cls.manual_takeover_intended(stub),
+            '★ 低成功率标志单独成立时也必须继续走自动链路（没人连 VNC 时不能干等人工）')
+
+    def test_manual_when_auto_disabled(self):
+        cls, stub = self._stub(auto_enabled=False, low_success=False)
+        self.assertTrue(cls.manual_takeover_intended(stub),
+                        '自动被关闭（VNC 在场 / 强制人工）时必须走人工链路')
+
+    def test_run_gate_uses_the_single_predicate(self):
+        src = read('kernel/slider_stealth.py')
+        self.assertIn('_manual_intended = self.manual_takeover_intended()', src,
+                      '★ run() 的入口闸门必须用同一个判据，不得再单独读 low_success_manual_required')
+        gate = src[src.find('_manual_intended = self.manual_takeover_intended()'):]
+        head = gate[:400]
+        self.assertNotIn('low_success_manual_required', head,
+                         '★ 入口闸门里不得再把低成功率标志当人工判据')
+
+    def test_preflight_gate_not_skipped_by_low_success(self):
+        src = read('kernel/slider_stealth.py')
+        idx = src.find('def _evaluate_slider_preflight_risk')
+        self.assertGreater(idx, 0)
+        body = src[idx: idx + 1200]
+        self.assertNotIn('low_success_manual_required', body,
+                         '★ 低成功率不算人工接管：风险冷却门控必须照常生效，否则没人接管时会反复打风控')
+
+    def test_recovery_doc_records_auto_first(self):
+        doc = read('docs/恢复指引.md')
+        self.assertIn('默认优先走自动链路', doc,
+                      '★ 恢复指引必须写明"默认优先自动；自动失败或已有 VNC 才进人工"')
+
+
+class TestManualChainNoFalsePositive(unittest.TestCase):
+    """人工链路：假完成 / 假成功 / 假轮次。"""
+
+    def test_manual_wait_requires_dwell_and_fresh_credential(self):
+        src = read('kernel/slider_stealth.py')
+        idx = src.find('def _manual_login_wait')
+        self.assertGreater(idx, 0)
+        body = src[idx: idx + 6000]
+        self.assertIn('_min_dwell', body, '★ 人工等待必须有最短驻留，否则"站点已登录"会 0.67 秒就关窗')
+        self.assertIn('_changed_keys', body, '★ 判定"人做完了"必须要求新的通行凭据（tfstk/x5sec/_m_h5_tk 变化）')
+        self.assertIn('XY_MANUAL_MIN_DWELL_SECONDS', body, '最短驻留必须可配（默认 60 秒）')
+
+    def test_manual_slider_success_guarded_by_punish_state(self):
+        src = read('kernel/slider_stealth.py')
+        idx = src.find('已即时保存人工验证成功Cookie')
+        self.assertGreater(idx, 0)
+        head = src[max(0, idx - 1400): idx]
+        self.assertIn('_is_hard_block_page', head,
+                      '★ 容器消失时若仍在处罚/验证页，不得判人工验证成功')
+        self.assertIn('_has_pending_verification_frame', head,
+                      '★ 同上：还在验证页就不算成功')
+
+    def test_manual_round_counter_requires_verified_round(self):
+        src = read('XianyuAutoAsync.py')
+        self.assertIn('_manual_round_verified', src,
+                      '★ 人工轮次必须只统计"确实拿到新凭据"的轮次')
+        idx = src.find('if _verified_last_round:')
+        self.assertGreater(idx, 0, '★ 计数必须先判断上一轮是否已验证')
+
+
+class TestSlotAndProxyHardening(unittest.TestCase):
+    """U-2b（CDP 挂死回收槽位）与 SEC-4（代理失败不直连）。"""
+
+    def test_cdp_timeout_releases_slot_and_kills_browser(self):
+        from kernel.slider_stealth import XianyuSliderStealth
+
+        class _Session:
+            def send(self, method, params=None):
+                time.sleep(30)  # 模拟挂死的 CDP 调用
+                return {}
+
+        class _Stub:
+            pure_user_id = 'TEST-cdp-timeout'
+
+            def __init__(self):
+                self.killed = []
+                self.released = []
+
+            def _force_kill_browser_process_tree(self, reason=''):
+                self.killed.append(reason)
+                return True
+
+            def _release_concurrency_slot(self, reason=''):
+                self.released.append(reason)
+                return True
+
+        stub = _Stub()
+        with self.assertRaises(TimeoutError):
+            XianyuSliderStealth._cdp_send_bounded(stub, _Session(), 'Network.getAllCookies', timeout=1)
+        self.assertEqual(len(stub.killed), 1, '★ CDP 超时必须回收浏览器进程树')
+        self.assertEqual(len(stub.released), 1, '★ CDP 超时必须释放并发槽位（否则并发=1 时全局堵死）')
+
+    def test_cdp_fast_path_returns_value(self):
+        from kernel.slider_stealth import XianyuSliderStealth
+
+        class _Session:
+            def send(self, method, params=None):
+                return {'ok': method}
+
+        class _Stub:
+            pure_user_id = 'TEST-cdp-fast'
+
+            def _force_kill_browser_process_tree(self, reason=''):
+                raise AssertionError('不该走到这里')
+
+            def _release_concurrency_slot(self, reason=''):
+                raise AssertionError('不该走到这里')
+
+        result = XianyuSliderStealth._cdp_send_bounded(_Stub(), _Session(), 'Network.enable', timeout=5)
+        self.assertEqual(result, {'ok': 'Network.enable'})
+
+    def test_ws_direct_fallback_is_opt_in(self):
+        from XianyuAutoAsync import XianyuLive
+
+        old = os.environ.pop('XY_WS_ALLOW_DIRECT_FALLBACK', None)
+        try:
+            self.assertFalse(XianyuLive._allow_direct_ws_fallback(object()),
+                             '★ 默认不得允许"代理失败就直连"（会暴露真实 IP）')
+            os.environ['XY_WS_ALLOW_DIRECT_FALLBACK'] = '1'
+            self.assertTrue(XianyuLive._allow_direct_ws_fallback(object()),
+                            '显式打开后应恢复旧行为')
+        finally:
+            os.environ.pop('XY_WS_ALLOW_DIRECT_FALLBACK', None)
+            if old is not None:
+                os.environ['XY_WS_ALLOW_DIRECT_FALLBACK'] = old
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)
