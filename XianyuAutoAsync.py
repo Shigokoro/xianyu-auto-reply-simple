@@ -691,6 +691,26 @@ class XianyuLive:
             pass
         return False
 
+    # ★ 2026-10-02（用户指板）：人工在场时只绕过**可恢复**类退避 ——
+    #   滑块失败/需身份验证/浏览器崩溃，拖一次滑块或重新走一遍就有机会过；
+    #   风险处罚（拒绝访问/处罚页）与账密错误类退避**仍然生效**：
+    #   这类页面拖滑块没有意义，反复访问只会加重处罚。
+    _MANUAL_TAKEOVER_BYPASSABLE_REASONS = frozenset(
+        {'slider_failed', 'verification_required', 'browser_crash'}
+    )
+
+    def _manual_takeover_bypasses_backoff(self, failure_backoff: Optional[Dict[str, Any]] = None) -> bool:
+        """VNC 在场 + 当前退避属「可恢复」类 ⇒ 不再等退避，立刻把验证环境交给人工。
+
+        单一实现：_should_skip_token_refresh_for_login_backoff（跳过 token 预检）与
+        main() 的初始化鉴权倒计时都调它，避免两处口径漂移。
+        """
+        if not isinstance(failure_backoff, dict) or not failure_backoff:
+            return False
+        if str(failure_backoff.get('reason') or '') not in self._MANUAL_TAKEOVER_BYPASSABLE_REASONS:
+            return False
+        return bool(self._manual_takeover_active())
+
     def _should_defer_auth_recovery_for_qr_grace(self, current_time: Optional[float] = None) -> bool:
         current_time = current_time or time.time()
         self._consume_qr_login_grace_period_if_expired(current_time)
@@ -960,7 +980,9 @@ class XianyuLive:
         # 人工接管激活（VNC 已连接）时只绕过"可恢复"类退避（滑块失败等），
         # 让验证码窗口尽快弹给在场的人；风险处罚（拒绝访问/处罚页）与账号
         # 凭证类退避仍然生效——这类页面拖滑块没有意义，反复访问只会加重处罚。
-        if self._manual_takeover_active() and backoff_reason in {'slider_failed', 'verification_required', 'browser_crash'}:
+        # ★ 2026-10-02：判据收口到 _manual_takeover_bypasses_backoff（单一实现），
+        #   main() 的初始化鉴权倒计时也用它提前结束。
+        if self._manual_takeover_bypasses_backoff(failure_backoff):
             return False
 
         remaining_time = failure_backoff.get('remaining_time', 0.0)
@@ -18465,6 +18487,19 @@ class XianyuLive:
                         _chunk = min(60, _wait_remaining)
                         await self._interruptible_sleep(_chunk)
                         _wait_remaining -= _chunk
+                        # ★ 2026-10-02（用户指板）：VNC 一旦接通，就不要再让人干等退避 ——
+                        #   人工在场时「尽快把验证环境摆到人面前」优先于「少打平台」。
+                        #   实测（本仓日志）：17:41:31/17:42:31/17:43:31 一直在打
+                        #   「退避倒计时进行中」，用户只能自己去面板点「刷新」；
+                        #   自动链路从未因 VNC 接通而提前把滑块窗口弹出来。
+                        if _wait_remaining > 0 and self._manual_takeover_bypasses_backoff(
+                            self._get_active_password_login_failure_backoff()
+                        ):
+                            logger.warning(
+                                f"【{self.cookie_id}】检测到 VNC 人工接管，提前结束退避"
+                                f"（剩余 {_wait_remaining} 秒），立即重试初始化鉴权并把验证环境交给人工"
+                            )
+                            break
                         if _wait_remaining > 0:
                             logger.warning(
                                 f"【{self.cookie_id}】退避倒计时进行中，剩余 {_wait_remaining} 秒后重试初始化鉴权"

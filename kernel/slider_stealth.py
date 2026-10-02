@@ -2264,10 +2264,55 @@ class XianyuSliderStealth:
             script = self._get_light_stealth_script(browser_features)
 
         page.add_init_script(script)
+
+        # ★ 2026-10-02（修 B）：再挂一份到 **context 级**。
+        #   页面级 add_init_script 只对**这一个 page** 生效；之后由 context.new_page()
+        #   新建的页（探测页 / 监控页）拿不到任何身份覆盖 —— 实测那类页
+        #   navigator.platform 是容器原生 Linux x86_64，而 UA 声明 Windows，
+        #   正是 utils.browser_identity.detect_identity_conflict 定义的矛盾。
+        try:
+            target_context = getattr(page, "context", None)
+            if target_context is not None:
+                target_context.add_init_script(script)
+        except Exception as ctx_error:
+            logger.debug(f"【{self.pure_user_id}】context 级反检测脚本注入失败: {ctx_error}")
+
         logger.info(
-            f"【{self.pure_user_id}】已注入 {mode} 级别反检测脚本："
+            f"【{self.pure_user_id}】已注入 {mode} 级别反检测脚本（页面级 + 上下文级）："
             f"backend={self.automation_backend}, headless={self.headless}"
         )
+
+    def _apply_identity_init_script_on_context(
+        self, context, browser_features: Dict[str, Any], mode_override: Optional[str] = None
+    ) -> bool:
+        """把身份 init_script 单独挂到 **context 级**（覆盖该上下文里所有页面，含后开的）。
+
+        与 _install_stealth_init_script 的区别：只注入、不改 active_stealth_mode、
+        不要求传 page —— 供"自己 new_context、不走 init_browser"的链路
+        （有头密码登录的 _launch_clean_cookie_seeded_context）使用。
+        lite 段是刻意的：完整脚本会覆盖 document.fonts / EventTarget / Performance.now / Date，
+        实测让有头登录页白屏。
+        """
+        if context is None:
+            return False
+        try:
+            mode = str(mode_override or "lite").strip().lower() or "lite"
+            if mode == "off":
+                return False
+            script = (
+                self._get_light_stealth_script(browser_features)
+                if mode == "lite"
+                else self._get_stealth_script(browser_features)
+            )
+            context.add_init_script(script)
+            logger.info(
+                f"【{self.pure_user_id}】已注入 {mode} 级别身份 init_script 到浏览器上下文"
+                f"（覆盖此后 new_page() 出来的页面）"
+            )
+            return True
+        except Exception as exc:
+            logger.warning(f"【{self.pure_user_id}】上下文级身份 init_script 注入失败: {exc}")
+            return False
 
     def _collect_runtime_debug_info(self, search_target=None) -> Dict[str, Any]:
         runtime_targets = []
@@ -11796,6 +11841,40 @@ class XianyuSliderStealth:
 
         return removed_any
 
+    def _x5_cookie_fingerprint(self, cookie_dict) -> Dict[str, str]:
+        """取 x5 系风控 Cookie 的「名→值」指纹（判"本轮是否新签发"用）。"""
+        fingerprint: Dict[str, str] = {}
+        try:
+            for name, value in (cookie_dict or {}).items():
+                lowered = str(name).strip().lower()
+                if lowered.startswith("x5"):
+                    fingerprint[lowered] = str(value)
+        except Exception:
+            return {}
+        return fingerprint
+
+    def _has_fresh_x5_credential(self, cookie_dict) -> bool:
+        """本轮是否拿到**新**的 x5 系风控凭据（而不是启动时注入的历史值）。
+
+        ★ 2026-10-02 实测（本仓日志）：干净上下文在启动时就会注入账号历史 Cookie
+        （含 x5sec/x5secdata/x5sectag），所以"存在 x5sec"在**任何**时刻都为真。
+        旧判据只查"有没有 x5sec"，于是把"没通过"判成"已通过"：
+        · 16:58:08「已拿到 x5sec 风控Cookie，判定本轮验证已通过」
+        · 17:48:54 同一分支（当时滑块已被判负 17:48:28，容器 17:48:46 仍在）
+        两次的紧接着一次 Token 刷新都仍返回 FAIL_SYS_USER_VALIDATE（16:58:09/17、17:49:03）
+        ⇒ 该分支当时是**软通过**，不等于验证真的过了。
+
+        判据：与「本轮启动基线」（_password_login_x5_baseline）逐名比对，值有变化才算新；
+        基线里本来就没有 x5（未注入历史 Cookie）时，出现即算新。
+        """
+        current = self._x5_cookie_fingerprint(cookie_dict)
+        if not current:
+            return False
+        baseline = getattr(self, "_password_login_x5_baseline", None)
+        if not baseline:
+            return True
+        return any(baseline.get(name) != value for name, value in current.items())
+
     def _launch_clean_cookie_seeded_context(
         self,
         playwright,
@@ -11846,6 +11925,32 @@ class XianyuSliderStealth:
                 logger.info(f"【{self.pure_user_id}】未找到可注入的历史 Cookie，继续使用全新上下文")
         except Exception as inject_e:
             logger.warning(f"【{self.pure_user_id}】注入历史 Cookie 失败（不影响继续登录）: {inject_e}")
+
+        # ★ 2026-10-02（修 B）：身份 init_script 下沉到 **context 级**。
+        #   有头密码登录分支用的是 page.add_init_script 的内联轻量片段（见 login_with_password_playwright），
+        #   页面级注入对之后由 context.new_page() 新建的页（例如 _probe_context_login_success 的探测页，
+        #   slider_stealth.py:6170）**完全无效** —— 实测那类页 navigator.platform 是容器原生
+        #   Linux x86_64，而 UA 声明 Windows，正是 utils.browser_identity.detect_identity_conflict
+        #   定义的那种矛盾（本仓 P0 修过的同一类）。
+        #   这里用 lite 段：完整脚本会覆盖 document.fonts / EventTarget / Performance.now / Date，
+        #   实测会让有头登录页白屏（见 login_with_password_playwright 内注释）。
+        self._apply_identity_init_script_on_context(context, browser_features, mode_override="lite")
+
+        # ★ 2026-10-02（修 A 的基线）：记录本轮启动时的 x5 系凭据指纹 ——
+        #   干净上下文在启动时就注入了账号历史 Cookie（含 x5sec/x5secdata），
+        #   "存在 x5sec"因此在任何时刻都为真，不能用来判"本轮是否通过"。
+        try:
+            self._password_login_x5_baseline = self._x5_cookie_fingerprint(
+                self._snapshot_context_cookies(
+                    context, preferred_domain_suffixes=('goofish.com', 'taobao.com'),
+                ) or {}
+            )
+            logger.info(
+                f"【{self.pure_user_id}】已记录本轮 x5 凭据基线: {sorted(self._password_login_x5_baseline)}"
+            )
+        except Exception as baseline_error:
+            self._password_login_x5_baseline = {}
+            logger.debug(f"【{self.pure_user_id}】x5 凭据基线快照失败: {baseline_error}")
         return browser, context
     
     def login_with_password_playwright(self, account: str, password: str, show_browser: bool = False,
@@ -12371,27 +12476,32 @@ class XianyuSliderStealth:
                                 # 平台验证并拿到 x5sec 等风控 Cookie，说明验证已过关，应该收
                                 # Cookie 并让后续 Token 刷新继续，而不是直接判失败。
                                 success_cookies = getattr(self, '_manual_success_cookies', None) or {}
+                                probe_cookies = success_cookies
                                 has_x5sec = any(
                                     'x5sec' in str(name).lower() for name in (success_cookies or {})
                                 )
                                 if not has_x5sec:
                                     try:
-                                        context_cookies = self._snapshot_context_cookies(
+                                        probe_cookies = self._snapshot_context_cookies(
                                             context,
                                             page=active_page or page,
                                             preferred_domain_suffixes=('goofish.com', 'taobao.com'),
                                         ) or {}
-                                        has_x5sec = any('x5sec' in str(name).lower() for name in context_cookies)
+                                        has_x5sec = any('x5sec' in str(name).lower() for name in probe_cookies)
                                         if has_x5sec:
-                                            self._manual_success_cookies = context_cookies
+                                            self._manual_success_cookies = probe_cookies
                                     except Exception as cookie_probe_error:
+                                        probe_cookies = {}
                                         logger.debug(
                                             f"【{self.pure_user_id}】验证后Cookie探测异常: {cookie_probe_error}"
                                         )
 
-                                if has_x5sec:
+                                # ★ 2026-10-02（修 A）：光"有 x5sec"不算通过 —— 干净上下文启动时
+                                #   就注入了历史 x5 Cookie，该条件恒真。必须是与本轮启动基线相比
+                                #   **值有变化**（即平台本轮新签发）才算真通过。
+                                if has_x5sec and self._has_fresh_x5_credential(probe_cookies):
                                     logger.warning(
-                                        f"【{self.pure_user_id}】已拿到 x5sec 风控Cookie，"
+                                        f"【{self.pure_user_id}】已拿到**本轮新签发**的 x5 风控Cookie，"
                                         f"判定本轮验证已通过，继续收取Cookie（不再判失败）"
                                     )
                                     return self._finalize_logged_in_cookies(
@@ -12401,6 +12511,13 @@ class XianyuSliderStealth:
                                         notification_callback=notification_callback,
                                         notification_scene=notification_scene,
                                         extra_cookie_updates=getattr(self, '_manual_success_cookies', None),
+                                    )
+
+                                if has_x5sec:
+                                    logger.warning(
+                                        f"【{self.pure_user_id}】检测到 x5 系 Cookie，但与本轮启动基线一致"
+                                        f"（平台未新签发）⇒ **不判「验证已通过」**，按未通过收口，"
+                                        f"交由上层走账密/人工恢复"
                                     )
 
                                 return self._fail_login("未检测到登录表单或有效登录态")
