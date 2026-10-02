@@ -1312,8 +1312,9 @@ class XianyuSliderStealth:
         
         self.success_history_file = os.path.join(trajectory_dir(), f"{self.pure_user_id}_success.json")
         self.failure_history_file = os.path.join(trajectory_dir(), f"{self.pure_user_id}_failure.json")
-        # 风控成功率过低时默认转人工介入：仅统计仍处于"自动"档的情况，
-        # 人工档（标记/VNC/环境变量）不需要再兜底判定。
+        # 风控成功率过低**只作告警与记账**，不停自动链路（2026-10-02 订正）。
+        # 真·人工接管只由 auto_slider_enabled 决定（标记文件 / XY_ENABLE_AUTO_SLIDER /
+        # VNC 在场）；判据见 manual_takeover_intended()。
         # 注意：必须在 failure_history_file 赋值之后再计算，否则读不到历史文件。
         self.low_success_manual_required = False
         if not explicit_auto and not explicit_manual and self.auto_slider_enabled:
@@ -1326,7 +1327,8 @@ class XianyuSliderStealth:
                     self.low_success_manual_required = True
                     logger.warning(
                         f"【{self.pure_user_id}】近期自动滑块成功率过低"
-                        f"（成功 {_success_count}/{_total}，阈值 {_threshold:.0%}），默认转人工介入模式"
+                        f"（成功 {_success_count}/{_total}，阈值 {_threshold:.0%}）——"
+                        f"仅作告警与记账：自动链路继续尝试，真人工接管只在 VNC 在场时启用"
                     )
             except Exception:
                 pass
