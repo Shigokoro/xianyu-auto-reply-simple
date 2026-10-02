@@ -2295,13 +2295,66 @@ Cookie数量: {cookie_count}
                 raise
     
     # -------------------- Cookie操作 --------------------
+    @staticmethod
+    def _drop_stale_challenge_for_write(cookie_value: str, previous_value: str) -> Tuple[str, List[str]]:
+        """写库前按差量清掉残留的验证挑战标记（x5secdata / x5sectag / x5step）。
+
+        ★ 2026-10-02（A4 收口，用户拍板）：清理此前只挂在**内存写入口**
+        （XianyuAutoAsync._set_runtime_cookie_state），而直写本层的路径 ——
+        reply_server 的面板导入/编辑/扫码/降级保存（9 处）、utils/rate_service、
+        utils/red_flower_service、utils/order_history_sync、secure_*_decrypted、
+        cookie_manager —— 全部绕过它：带 x5secdata 的串因此长期留库，
+        而 x5sec 与挑战标记并存会让平台继续判 FAIL_SYS_USER_VALIDATE
+        （规则与出处见 services/captcha_cookies 模块头）。
+
+        判据与内存入口**同源**（drop_challenge_when_fresh_pass）：
+        入参 x5sec 存在且 ≠ 库内 x5sec 才算新取得。因此：
+        * 扫码回滚（reply_server 恢复旧值）差量为 0，天然不触发；
+        * **没有库内基线时不清理** —— 无法确知 x5sec 是新取得还是旧的，
+          宁可维持现状也不丢掉挑战上下文（SEC-2 判据退化事故的教训）。
+        """
+        try:
+            from services.captcha_cookies import drop_challenge_when_fresh_pass
+            from services.cookie_state import normalize_cookie_dict, serialize_cookie_dict
+
+            incoming = normalize_cookie_dict(None, cookie_value)
+            if not incoming:
+                return cookie_value, []
+            previous = normalize_cookie_dict(None, previous_value)
+            if not previous:
+                return cookie_value, []
+            cleaned, dropped = drop_challenge_when_fresh_pass(incoming, previous)
+            if not dropped:
+                return cookie_value, []
+            return serialize_cookie_dict(cleaned), dropped
+        except Exception as exc:
+            # 清理失败不得阻断写库（与既有 fail-safe 语义一致）
+            logger.debug(f"写库前挑战标记清理跳过: {exc}")
+            return cookie_value, []
+
+    def _clean_challenge_before_write(self, cookie_id: str, cookie_value: str, previous_row) -> str:
+        """写库统一入口：解出库内旧值 → 按差量清挑战标记 → 返回最终待写值。"""
+        previous_value = ""
+        if previous_row and len(previous_row) > 1 and previous_row[1] is not None:
+            try:
+                previous_value = self._decrypt_secret(previous_row[1]) or ""
+            except Exception:
+                previous_value = ""
+        cleaned, dropped = self._drop_stale_challenge_for_write(cookie_value, previous_value)
+        if dropped:
+            logger.warning(
+                f"写库前清除残留的验证挑战标记（x5sec 为新取得）: {cookie_id} -> {', '.join(dropped)}"
+            )
+        return cleaned
+
     def save_cookie(self, cookie_id: str, cookie_value: str, user_id: int = None) -> bool:
         """保存Cookie到数据库；已有记录仅更新Cookie值和用户绑定，保留其他账号字段"""
         with self.lock:
             try:
                 cursor = self.conn.cursor()
 
-                self._execute_sql(cursor, "SELECT user_id FROM cookies WHERE id = ?", (cookie_id,))
+                # ★ A4：一并取出旧值，写库前按差量清挑战标记（见 _drop_stale_challenge_for_write）
+                self._execute_sql(cursor, "SELECT user_id, value FROM cookies WHERE id = ?", (cookie_id,))
                 existing = cursor.fetchone()
 
                 # 如果没有提供user_id，优先沿用现有绑定，否则回落到admin用户
@@ -2312,6 +2365,8 @@ Cookie数量: {cookie_count}
                         self._execute_sql(cursor, "SELECT id FROM users WHERE username = 'admin'")
                         admin_user = cursor.fetchone()
                         user_id = admin_user[0] if admin_user else 1
+
+                cookie_value = self._clean_challenge_before_write(cookie_id, cookie_value, existing)
 
                 encrypted_cookie_value = self._encrypt_secret(cookie_value)
                 if existing:
@@ -2572,8 +2627,10 @@ Cookie数量: {cookie_count}
                 cursor = self.conn.cursor()
                 
                 # 检查记录是否存在
-                self._execute_sql(cursor, "SELECT id FROM cookies WHERE id = ?", (cookie_id,))
-                exists = cursor.fetchone() is not None
+                # ★ A4：一并取出旧值，写库前按差量清挑战标记
+                self._execute_sql(cursor, "SELECT id, value FROM cookies WHERE id = ?", (cookie_id,))
+                existing_row = cursor.fetchone()
+                exists = existing_row is not None
                 
                 if not exists:
                     # 记录不存在，需要创建新记录
@@ -2620,6 +2677,8 @@ Cookie数量: {cookie_count}
                     params = []
                     
                     if cookie_value is not None:
+                        # ★ A4：写库前按差量清挑战标记（与内存写入口同源）
+                        cookie_value = self._clean_challenge_before_write(cookie_id, cookie_value, existing_row)
                         update_fields.append("value = ?")
                         params.append(self._encrypt_secret(cookie_value))
                     

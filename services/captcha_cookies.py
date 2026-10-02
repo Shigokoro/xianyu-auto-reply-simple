@@ -58,3 +58,24 @@ def drop_stale_captcha_challenge(
             continue
         cleaned[key] = value
     return cleaned, dropped
+
+
+def drop_challenge_when_fresh_pass(
+    incoming: Dict[str, Any],
+    previous: Dict[str, Any],
+) -> Tuple[Dict[str, Any], List[str]]:
+    """按**差量**派生 fresh 判据后清挑战标记（内存写入口与写库层共用的唯一规则）。
+
+    ★ 2026-10-02（A4 收口）：此前该差量规则内联在
+    XianyuAutoAsync._set_runtime_cookie_state 里，而直写 db_manager 的路径绕过它；
+    现在抽到这里，两处共用同一份实现（避免"内存入口一套、写库层另一套"）。
+
+    规则：入参 x5sec 存在、且与上一份的值不同（或从无到有）才算**新取得**通行证。
+    派生出来的判据交给 drop_stale_captcha_challenge 执行。
+    """
+    previous_pass = str((previous or {}).get('x5sec') or '')
+    incoming_pass = str((incoming or {}).get('x5sec') or '')
+    return drop_stale_captcha_challenge(
+        incoming,
+        has_pass_cookie=bool(incoming_pass) and incoming_pass != previous_pass,
+    )

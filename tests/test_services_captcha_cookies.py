@@ -10,7 +10,9 @@ x5sec 是通行证，x5secdata / x5sectag / x5step 是"这道验证还没做完"
 """
 import ast
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -18,6 +20,7 @@ sys.path.insert(0, ROOT)
 
 from services.captcha_cookies import (  # noqa: E402
     CHALLENGE_COOKIE_FIELDS,
+    drop_challenge_when_fresh_pass,
     drop_stale_captcha_challenge,
 )
 
@@ -100,6 +103,117 @@ class TestCaptchaCleanupWiring(unittest.TestCase):
         self.assertGreater(cleanup_at, 0)
         self.assertGreater(write_at, cleanup_at,
                            "清理必须发生在写回数据库之前，否则残留仍会入库")
+
+
+class TestDropChallengeWhenFreshPass(unittest.TestCase):
+    """★ A4（2026-10-02）：差量派生判据 —— 内存写入口与写库层共用的唯一规则。"""
+
+    def test_new_pass_value_drops_markers(self):
+        incoming = {"unb": "1", "x5sec": "NEW", "x5secdata": "CH", "x5sectag": "9"}
+        cleaned, dropped = drop_challenge_when_fresh_pass(incoming, {"x5sec": "OLD"})
+        self.assertEqual(sorted(dropped), ["x5secdata", "x5sectag"])
+        self.assertEqual(cleaned["x5sec"], "NEW", "x5sec 是通行证，绝不能删")
+
+    def test_same_pass_value_keeps_markers(self):
+        """★ 负数对照（SEC-2 教训）：x5sec 没变 = 不是新取得 ⇒ 不许清，否则丢挑战上下文。"""
+        incoming = {"x5sec": "SAME", "x5secdata": "CH"}
+        cleaned, dropped = drop_challenge_when_fresh_pass(incoming, {"x5sec": "SAME"})
+        self.assertEqual(dropped, [])
+        self.assertEqual(cleaned, incoming)
+
+    def test_first_time_pass_drops_markers(self):
+        """上一份没有 x5sec（从无到有）= 新取得 ⇒ 清。"""
+        incoming = {"x5sec": "FIRST", "x5secdata": "CH"}
+        cleaned, dropped = drop_challenge_when_fresh_pass(incoming, {"unb": "1"})
+        self.assertEqual(dropped, ["x5secdata"])
+
+    def test_no_incoming_pass_never_cleans(self):
+        incoming = {"x5secdata": "CH"}
+        cleaned, dropped = drop_challenge_when_fresh_pass(incoming, {"x5sec": "OLD"})
+        self.assertEqual(dropped, [])
+        self.assertEqual(cleaned, incoming)
+
+
+class TestWriteLayerChallengeCleanup(unittest.TestCase):
+    """★ A4：清理收口到**写库层** —— 直写 db_manager 的路径也必须清。
+
+    事故面：清理原先只挂在内存写入口（XianyuAutoAsync._set_runtime_cookie_state），
+    而 reply_server 的 9 处直写 + utils/* 若干处绕过它，带 x5secdata 的串长期留库。
+    用临时库验证，不碰生产库（设计要求 §5）。
+    """
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="TEST-A4-")
+        self.db_path = os.path.join(self.tmpdir, "a4.db")
+        self._managers = []
+
+    def tearDown(self):
+        for mgr in self._managers:
+            try:
+                mgr.conn.close()
+            except Exception:
+                pass
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _open(self):
+        from db_manager import DBManager
+        mgr = DBManager(db_path=self.db_path)
+        self._managers.append(mgr)
+        return mgr
+
+    def test_save_cookie_drops_markers_when_pass_changes(self):
+        db = self._open()
+        db.save_cookie("TEST-a4", "unb=1; x5sec=OLD; x5secdata=CH1")
+        db.save_cookie("TEST-a4", "unb=1; x5sec=NEW; x5secdata=CH2; x5sectag=9")
+        stored = db.get_cookie("TEST-a4")
+        self.assertIn("x5sec=NEW", stored)
+        self.assertNotIn("x5secdata", stored, "新取得 x5sec 后挑战标记不得落库")
+        self.assertNotIn("x5sectag", stored)
+
+    def test_save_cookie_keeps_markers_when_pass_unchanged(self):
+        """★ 负数对照：同一通行证重复写入（差量为 0）不得清。"""
+        db = self._open()
+        db.save_cookie("TEST-a4b", "unb=1; x5sec=SAME; x5secdata=CH1")
+        db.save_cookie("TEST-a4b", "unb=1; x5sec=SAME; x5secdata=CH2")
+        stored = db.get_cookie("TEST-a4b")
+        self.assertIn("x5secdata=CH2", stored)
+
+    def test_update_cookie_account_info_drops_markers_when_pass_changes(self):
+        db = self._open()
+        db.save_cookie("TEST-a4c", "unb=1; x5sec=OLD; x5secdata=CH1")
+        db.update_cookie_account_info("TEST-a4c", cookie_value="unb=1; x5sec=NEW; x5secdata=CH2")
+        stored = db.get_cookie("TEST-a4c")
+        self.assertIn("x5sec=NEW", stored)
+        self.assertNotIn("x5secdata", stored)
+
+    def test_new_record_without_baseline_is_not_cleaned(self):
+        """★ 保守边界：库里没有基线时不清 —— 无法确知 x5sec 是新取得还是旧的。"""
+        db = self._open()
+        db.save_cookie("TEST-a4d", "unb=1; x5sec=X; x5secdata=CH1")
+        stored = db.get_cookie("TEST-a4d")
+        self.assertIn("x5secdata=CH1", stored)
+
+    def test_memory_entry_uses_the_same_rule(self):
+        """结构：内存写入口必须用共享差量函数（单一真源），不得再内联派生。"""
+        with open(APP, "r", encoding="utf-8") as fh:
+            tree = ast.parse(fh.read())
+        nodes = [n for n in ast.walk(tree)
+                 if isinstance(n, ast.FunctionDef) and n.name == "_set_runtime_cookie_state"]
+        self.assertEqual(len(nodes), 1, "_set_runtime_cookie_state 应只有一份定义")
+        self.assertIn("drop_challenge_when_fresh_pass", ast.dump(nodes[0]),
+                      "内存写入口必须与写库层共用同一份差量规则")
+
+    def test_db_write_paths_call_the_cleanup(self):
+        """结构：两个写库函数都必须接上清理（否则直写路径会重新绕过）。"""
+        with open(os.path.join(ROOT, "db_manager.py"), "r", encoding="utf-8") as fh:
+            tree = ast.parse(fh.read())
+        wanted = {"save_cookie", "update_cookie_account_info"}
+        found = {n.name: n for n in ast.walk(tree)
+                 if isinstance(n, ast.FunctionDef) and n.name in wanted}
+        self.assertEqual(set(found), wanted, "找不到写库函数定义")
+        for name, node in found.items():
+            self.assertIn("_clean_challenge_before_write", ast.dump(node),
+                          "%s 必须在落库前清挑战标记（A4 收口）" % name)
 
 
 if __name__ == "__main__":

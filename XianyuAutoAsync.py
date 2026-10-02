@@ -7541,14 +7541,21 @@ class XianyuLive:
             logger.warning(f"【{self.cookie_id}】忽略空Cookie更新: source={source}")
             return False
 
-        # ★ F-2（2026-10-02）：挑战标记清理**下沉到这里**（唯一的内存写入口）。
+        # ★ F-2（2026-10-02）：挑战标记清理**下沉到这里**（内存写入口）。
         #   2.1 原来只在"滑块成功"那一条路径清（_handle_captcha_verification），而
         #   protected_merge_cookie_dicts 的语义是"incoming 里没有的字段一律保留"，
-        #   于是 x5secdata/x5sectag 能经 定时浏览器刷新 / 扫码登录 / 面板导入 等
-        #   另外 5 条路径一直留在库里。用户在 2026-10-02 拍板扩大触发面。
-        #   判据与 2.1 一致：只有**同时**存在 x5sec 通行证时才清挑战标记。
+        #   于是 x5secdata/x5sectag 能经定时浏览器刷新 / 扫码登录 / 面板导入等路径留库。
+        #   ★ 2026-10-02 订正（A4）：本注释原先写"另外 5 条路径"、被当成**全覆盖**，
+        #   实测不成立 —— 直写 db_manager 的 9 处（reply_server 的面板导入/编辑/扫码/
+        #   降级保存）+ utils/rate_service、utils/red_flower_service、
+        #   utils/order_history_sync、secure_*_decrypted、cookie_manager 都绕过本函数。
+        #   覆盖它们的收口在**写库层**：db_manager._clean_challenge_before_write。
+        #   判据与 2.1 一致：只有确实取得新的 x5sec 通行证时才清挑战标记。
         try:
-            from services.captcha_cookies import drop_stale_captcha_challenge
+            from services.captcha_cookies import (
+                drop_challenge_when_fresh_pass,
+                drop_stale_captcha_challenge,
+            )
 
             # ★ 2026-10-02 复审修复（OPEN-1，验收评审）：fresh 判据**默认由差量派生**，
             #   不再依赖每个调用点传参 —— 全仓 15 个写入口只有 1 个会传，
@@ -7556,13 +7563,19 @@ class XianyuLive:
             #   qr_login_refresh / stabilize_cookie_snapshot 这些"确实会拿到新 x5sec"的路径
             #   会重新把 x5sec 与 x5secdata 并存 —— 正是 2.1/F-2 要修的状态）。
             #   派生规则：与**当前内存里**的 x5sec 比对，值变化（或从无到有）才算新取得。
+            _challenge_applied = False
             if fresh_pass_cookie is None:
+                # ★ A4 收口：差量规则抽到 services.captcha_cookies
+                #   （drop_challenge_when_fresh_pass），与写库层共用同一份实现。
                 try:
-                    _previous_pass = (trans_cookies(self.cookies_str) or {}).get('x5sec') or ''
+                    _previous_cookies = trans_cookies(self.cookies_str) or {}
                 except Exception:
-                    _previous_pass = ''
-                _incoming_pass = normalized_cookies.get('x5sec') or ''
-                fresh_pass_cookie = bool(_incoming_pass) and _incoming_pass != _previous_pass
+                    _previous_cookies = {}
+                normalized_cookies, dropped_challenge = drop_challenge_when_fresh_pass(
+                    normalized_cookies,
+                    _previous_cookies,
+                )
+                _challenge_applied = True
 
             # ★ 2026-10-02 复审修复（SEC-2 判据退化 → **fail-safe 默认值**）：
             #   默认 False = "本次没有确知新取得 x5sec" ⇒ 不清挑战标记。
@@ -7573,11 +7586,11 @@ class XianyuLive:
             #   确知新取得的路径（滑块成功）本来就在 2.1 里单独清过一次
             #   （见 XianyuAutoAsync._handle_captcha_verification），不依赖这里。
             #   全仓唯一的显式传参在 _apply_response_cookie_updates：fresh_pass_cookie=('x5sec' in updates)。
-            has_pass_cookie = bool(fresh_pass_cookie)
-            normalized_cookies, dropped_challenge = drop_stale_captcha_challenge(
-                normalized_cookies,
-                has_pass_cookie=has_pass_cookie,
-            )
+            if not _challenge_applied:
+                normalized_cookies, dropped_challenge = drop_stale_captcha_challenge(
+                    normalized_cookies,
+                    has_pass_cookie=bool(fresh_pass_cookie),
+                )
             if dropped_challenge:
                 logger.warning(
                     f"【{self.cookie_id}】写入前清除残留的验证挑战标记（x5sec 在）: "
