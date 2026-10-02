@@ -2387,13 +2387,22 @@ class XianyuSliderStealth:
         现在统一走 utils/browser_identity.resolve_browser_identity 解析：
         本机真浏览器 > Playwright 引擎真实版本 > 兜底常量。
         """
-        from utils.browser_identity import resolve_browser_identity
+        from utils.browser_identity import (
+            detect_identity_conflict,
+            pool_platform_tag,
+            resolve_browser_identity,
+        )
 
         features = dict(browser_features)
 
-        if os.name == 'nt':
-            features['platform'] = 'Win32'
-            features['timezone_id'] = 'Asia/Shanghai'
+        # ★ 2026-10-02（P0）：原先这里只在 Windows 宿主上纠正 platform（if os.name == 'nt'），
+        #   Linux 容器里画像池按宿主 OS 过滤时选中了 mac 画像 ⇒ UA 已被本函数改写成 Windows，
+        #   而 platform 仍是 MacIntel，同一浏览器自相矛盾。生产快照实测：
+        #   logs/slider_debug/言情诗心_hard_block_page_20261002_142902_451396.json
+        #   （userAgent=Windows NT 10.0/Chrome147、platform=MacIntel、窗口 2560x1440）。
+        #   现在无条件按**同一真源**落 platform —— 与画像池的过滤条件、sec-ch-ua-platform 同源。
+        features['platform'] = pool_platform_tag(getattr(self, "local_browser_info", None) or {})
+        features['timezone_id'] = 'Asia/Shanghai'
 
         identity = resolve_browser_identity(getattr(self, "local_browser_info", None) or {})
         family = "edge" if identity.get("family") == "edge" else "chrome"
@@ -2405,6 +2414,15 @@ class XianyuSliderStealth:
         features['browser_version'] = identity["fullVersion"]
         features['browser_major_version'] = identity["majorVersion"]
         features['browser_identity_source'] = identity.get("source") or "unknown"
+
+        # ★ 运行时守卫（2026-10-02 P0）：画像池与身份真源若再次分叉（UA 说 Windows、
+        #   navigator.platform 说 Mac），这条日志直接点名，不再等到翻快照才发现。
+        conflict = detect_identity_conflict(features.get('user_agent'), features.get('platform'))
+        if conflict:
+            logger.error(
+                f"【{getattr(self, 'pure_user_id', '?')}】浏览器身份自相矛盾（{conflict}）——"
+                f"指纹分裂会被平台判为异常设备，请检查画像池与 utils.browser_identity 是否同源"
+            )
         return features
 
     def _warmup_slider_context(self, target_url: Optional[str] = None):
@@ -6732,8 +6750,28 @@ class XianyuSliderStealth:
             },
         ]
 
-        if runtime_is_windows:
-            browser_profiles = [profile for profile in browser_profiles if str(profile.get('platform')) == 'Win32']
+        # ★ 2026-10-02（P0）：画像池必须按**对外呈现的平台**过滤，而不是按宿主 OS。
+        #   旧写法 if runtime_is_windows: 在 Linux 容器里整条不执行 ⇒ 池里 6 个画像含
+        #   2 个 mac（idx 4/5），本账号持久画像 profile_index=4 ⇒ 选中 mac_chrome_120_pro，
+        #   再被 _apply_runtime_browser_profile 改写成 Windows UA ⇒ 同一浏览器
+        #   UA=Windows NT 10.0 而 navigator.platform=MacIntel（生产快照实测）。
+        #   真源：utils.browser_identity.pool_platform_tag()（与 sec-ch-ua-platform 同源）。
+        from utils.browser_identity import pool_platform_tag
+
+        all_profiles = list(browser_profiles)
+        pool_platform = pool_platform_tag(getattr(self, "local_browser_info", None) or {})
+        browser_profiles = [
+            profile for profile in all_profiles
+            if str(profile.get('platform')) == pool_platform
+        ]
+        if not browser_profiles:
+            # 理论不可达（真源当前恒为 Windows）；真出现时显式告警并退化为 Win32 池，
+            # 绝不静默退回「任意平台」—— 那正是本次事故的成因。
+            logger.error(
+                f"【{getattr(self, 'pure_user_id', '?')}】画像池中没有与呈现平台"
+                f"（{pool_platform}）匹配的桌面画像，退化为 Win32 池"
+            )
+            browser_profiles = [p for p in all_profiles if str(p.get('platform')) == 'Win32'] or all_profiles
 
         languages = [
             ("zh-CN", "zh-CN,zh;q=0.9,en;q=0.8"),

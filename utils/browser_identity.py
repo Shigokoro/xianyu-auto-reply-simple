@@ -284,6 +284,48 @@ def build_client_hint_profile(
     }
 
 
+# 滑块画像池（kernel/slider_stealth 的 browser_profiles）里 `platform` 字段的取值，
+# 与 sec-ch-ua-platform 的映射 —— 只在这里维护一份。
+_POOL_PLATFORM_BY_CH_PLATFORM = {
+    "windows": "Win32",
+    "macos": "MacIntel",
+    "linux": "Linux x86_64",
+}
+
+
+def pool_platform_tag(local_info: Optional[Dict[str, Any]] = None) -> str:
+    """滑块画像池应选用的 platform 标签（与 sec-ch-ua-platform 同源）。
+
+    ★ 2026-10-02（P0）新增：画像池此前按**宿主 OS** 过滤（os.name == 'nt'），
+    而本模块产出的 UA / sec-ch-ua-platform 恒为 Windows ⇒ Linux 容器里 6 个画像中的
+    2 个 mac（idx 4/5）仍会被选中：同一浏览器 UA=Windows NT 10.0 而
+    navigator.platform=MacIntel（生产快照实测
+    logs/slider_debug/言情诗心_hard_block_page_20261002_142902_451396.json）。
+    画像池的过滤条件必须与这里同源，而不是与宿主 OS 相关。
+    """
+    presented = str(resolve_browser_identity(local_info).get("platform") or "Windows")
+    return _POOL_PLATFORM_BY_CH_PLATFORM.get(presented.strip().lower(), "Win32")
+
+
+def detect_identity_conflict(user_agent: str, platform: str) -> str:
+    """返回 UA 与 JS 层 platform 的矛盾描述；两者一致时返回空串。
+
+    用作运行时守卫：画像池与身份真源若再次分叉，这条日志会直接指出哪两面不一致。
+    """
+    ua_text = str(user_agent or "")
+    platform_text = str(platform or "")
+    expected = ""
+    if "Windows NT" in ua_text:
+        expected = "Win32"
+    elif "Macintosh" in ua_text or "Mac OS X" in ua_text:
+        expected = "MacIntel"
+    elif "Linux" in ua_text and "Android" not in ua_text:
+        expected = "Linux x86_64"
+    if expected and platform_text and platform_text != expected:
+        return f"UA 声明 {expected}，但 platform={platform_text}"
+    return ""
+
+
 def resolve_user_agent(local_info: Optional[Dict[str, Any]] = None) -> str:
     """便捷入口：只要 UA 字符串（带进程内缓存，重复调用无成本）。
 

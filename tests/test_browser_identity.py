@@ -160,6 +160,78 @@ class TestBrowserIdentityPure(unittest.TestCase):
             bi.detect_engine_version = real_probe
 
 
+    def test_pool_platform_tag_maps_identity_platform(self):
+        """★ 2026-10-02（P0）：画像池标签由身份真源推导（Windows→Win32），与宿主 OS 无关。"""
+        real = bi.resolve_browser_identity
+        try:
+            for presented, expected in (("Windows", "Win32"), ("macOS", "MacIntel"),
+                                        ("Linux", "Linux x86_64")):
+                bi.resolve_browser_identity = lambda local_info=None, _p=presented: {"platform": _p}
+                self.assertEqual(bi.pool_platform_tag({}), expected)
+        finally:
+            bi.resolve_browser_identity = real
+
+    def test_identity_conflict_detector_positive_control(self):
+        """阳性对照（设计要求 §6）：生产快照里那对矛盾必须被判为矛盾。
+
+        出处：logs/slider_debug/言情诗心_hard_block_page_20261002_142902_451396.json
+        （userAgent=Windows NT 10.0/Chrome 147，platform=MacIntel）。
+        """
+        real_ua = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                   "(KHTML, like Gecko) Chrome/147.0.7727.15 Safari/537.36")
+        self.assertTrue(bi.detect_identity_conflict(real_ua, "MacIntel"))
+
+    def test_identity_conflict_detector_negative_control(self):
+        """阴性对照：自洽组合不得被误报。"""
+        win_ua = bi.build_user_agent("147.0.7727.15", "chrome")
+        self.assertEqual(bi.detect_identity_conflict(win_ua, "Win32"), "")
+        mac_ua = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+        self.assertEqual(bi.detect_identity_conflict(mac_ua, "MacIntel"), "")
+        self.assertTrue(bi.detect_identity_conflict(mac_ua, "Win32"))
+
+
+@unittest.skipUnless(HAS_APP, "需要完整运行环境（容器内执行）；本机缺依赖: " + IMPORT_ERROR[:150])
+class TestSliderProfilePoolPlatform(unittest.TestCase):
+    """★ 2026-10-02（P0）：画像池不得选出与 UA 异平台的画像（Linux 下不得选出 mac）。
+
+    事故出处：画像池 6 条含 2 条 mac（idx 4/5），过滤条件写作 os.name == 'nt'，
+    Linux 容器里整条不执行；本账号持久画像 profile_index=4 ⇒ mac_chrome_120_pro，
+    再被 _apply_runtime_browser_profile 改写成 Windows UA ⇒
+    同一浏览器 UA=Windows NT 10.0 而 navigator.platform=MacIntel。
+    """
+
+    def _make_slider(self, tmpdir, forced_index):
+        slider = XianyuSliderStealth.__new__(XianyuSliderStealth)
+        slider.pure_user_id = "guard_profile_user"
+        slider.local_browser_info = {}
+        slider.browser_identity = None
+        slider.browser_profile_file = os.path.join(tmpdir, "guard_profile.json")
+        # 强行指定身份索引，覆盖画像池下标 0..5（旧实现的 idx 4/5 = mac 画像）
+        slider._stable_number = lambda namespace, _i=forced_index: (
+            _i if namespace == "browser_profile" else 0
+        )
+        return slider
+
+    def test_pool_excludes_foreign_platform_for_every_index(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            for forced in range(0, 6):
+                slider = self._make_slider(tmp, forced)
+                features = slider._get_random_browser_features()
+                self.assertEqual(features["platform"], "Win32",
+                                 "画像池必须按对外呈现的平台（Win32）过滤：forced_index=%d" % forced)
+                self.assertIn("Windows NT", features["user_agent"])
+                self.assertTrue(features["profile_id"].startswith("win_"),
+                                "profile_id 必须与 platform 同族：%s" % features["profile_id"])
+                self.assertNotEqual(features["window_size"], "2560,1440",
+                                    "2560x1440 是 mac 画像的窗口尺寸，不得再被选中")
+                self.assertEqual(
+                    bi.detect_identity_conflict(features["user_agent"], features["platform"]), "",
+                    "UA 与 platform 必须自洽（三者自洽：profile_id/user_agent/platform）")
+
+
 @unittest.skipUnless(HAS_APP, "需要完整运行环境（容器内执行）；本机缺依赖: " + IMPORT_ERROR[:150])
 class TestBrowserIdentityRuntime(unittest.TestCase):
     """运行时守卫：三处身份必须同源。"""
@@ -240,6 +312,43 @@ class TestBrowserIdentityStructure(unittest.TestCase):
         body = function_body(APP, "def _get_local_token_browser_identity")
         self.assertIn("resolve_browser_identity", body,
                       "token 请求身份必须与滑块浏览器同源")
+
+    def test_runtime_profile_platform_follows_single_source(self):
+        """★ 2026-10-02（P0）：platform 必须无条件按真源落，不得再按宿主 OS 分支。"""
+        body = function_body(SLIDER, "def _apply_runtime_browser_profile")
+        self.assertIn("pool_platform_tag", body,
+                      "platform 必须来自 utils.browser_identity.pool_platform_tag（同源）")
+
+    def test_profile_pool_filter_uses_identity_source(self):
+        """★ 2026-10-02（P0）：画像池的过滤条件必须来自身份真源。
+
+        用 AST 精确取"遍历 all_profiles 的那个推导式"的过滤条件 ——
+        不按文本/窗口取（同名标识符与本函数的其它分支会让窗口法取错）。
+        """
+        with open(SLIDER, "r", encoding="utf-8") as fh:
+            tree = ast.parse(fh.read())
+        target = None
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name == "_get_random_browser_features":
+                target = node
+        self.assertIsNotNone(target, "找不到 _get_random_browser_features")
+        comps = [n for n in ast.walk(target)
+                 if isinstance(n, ast.ListComp)
+                 and isinstance(n.generators[0].iter, ast.Name)
+                 and n.generators[0].iter.id == "all_profiles"]
+        # 本函数有两处遍历 all_profiles 的推导式：主过滤 + Win32 兜底。
+        # ★ 教训（2026-10-02，本用例第一版就是这么红的）：别断言"恰好一处"——
+        #   数量断言必须与实际实现对照过，否则守卫会先于代码变红。
+        self.assertTrue(comps, "找不到画像池过滤（应遍历 all_profiles）")
+        conds = [ast.dump(c.generators[0].ifs[0]) for c in comps]
+        self.assertTrue(any("pool_platform" in c for c in conds),
+                        "画像池过滤条件必须来自身份真源 pool_platform（与 sec-ch-ua-platform 同源）")
+        for comp in comps:
+            for node in ast.walk(comp):
+                self.assertFalse(
+                    isinstance(node, ast.Attribute) and node.attr == "name"
+                    and isinstance(node.value, ast.Name) and node.value.id == "os",
+                    "画像池过滤不得再依赖宿主 OS（os.name）")
 
 
 if __name__ == "__main__":
