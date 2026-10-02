@@ -113,10 +113,11 @@ class TestManualChainNoFalsePositive(unittest.TestCase):
     def test_manual_round_flag_requires_manual_takeover(self):
         """★ 自查修复：自动轮次的成功不得被记成"人工完成一轮"。"""
         src = read('XianyuAutoAsync.py')
-        idx = src.find('self._manual_round_verified = ')
-        self.assertGreater(idx, 0)
-        window = src[max(0, idx - 400): idx + 400]
-        self.assertIn('_is_manual_slider_takeover_active', window,
+        # ★ 2026-10-02 订正：原先按"第一个 self._manual_round_verified = "取窗口 ——
+        #   OPEN-2 修复后在它之前新增了消费点的清零语句，窗口就取错了地方（守卫假红）。
+        #   现在直接钉**置位表达式本身**必须带人工接管判定。
+        setting = 'self._manual_round_verified = bool(self._is_manual_slider_takeover_active())'
+        self.assertIn(setting, src,
                       '只有人工接管在场时才允许置位 _manual_round_verified')
 
     def test_manual_round_flag_is_cleared_outside_takeover_check(self):
