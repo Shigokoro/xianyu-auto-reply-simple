@@ -1040,5 +1040,80 @@ class SliderVerificationGuardsTest(unittest.TestCase):
         self.assertIsNone(result)
         self.assertEqual(slider.last_verification_feedback, {})
 
+class TestSuccessRateRetryCap(unittest.TestCase):
+    """★ 2026-10-02（用户指板）：成功率低就降低每轮尝试次数，但不停自动链路。
+
+    判据与「成功率过低」告警同源（_low_success_verdict）；阈值与最小样本量沿用
+    XY_SLIDER_LOW_SUCCESS_MIN_ATTEMPTS（默认 8）与 XY_SLIDER_LOW_SUCCESS_THRESHOLD
+    （默认 0.25），上限 XY_SLIDER_LOW_SUCCESS_MAX_RETRIES（默认 1）。
+    """
+
+    def _slider(self, fail_count, success_count):
+        slider = XianyuSliderStealth.__new__(XianyuSliderStealth)
+        slider.pure_user_id = "rate_cap_user"
+        slider._recent_slider_success_stats = (
+            lambda window_seconds=24 * 3600: (fail_count, success_count)
+        )
+        return slider
+
+    def test_low_success_rate_caps_retries_to_one(self):
+        """阳性：近 24h 9 次全败 ⇒ 每轮只试 1 次（原 3 次）。"""
+        slider = self._slider(9, 0)
+        self.assertEqual(slider._success_rate_retry_cap(), 1)
+        self.assertEqual(slider.effective_max_retries(3), 1)
+        self.assertEqual(slider.effective_max_retries(4), 1)
+
+    def test_healthy_success_rate_keeps_full_retries(self):
+        """阴性：成功率健康 ⇒ 不收敛，既有 [1,4] 规则不变。"""
+        slider = self._slider(2, 8)
+        self.assertIsNone(slider._success_rate_retry_cap())
+        self.assertEqual(slider.effective_max_retries(3), 3)
+        self.assertEqual(slider.effective_max_retries(4), 4)
+        self.assertEqual(slider.effective_max_retries(9), 4)
+        # 0/None 沿用既有语义 = 默认 3（原实现是 int(max_retries or 3)），本次不改这条
+        self.assertEqual(slider.effective_max_retries(0), 3)
+        self.assertEqual(slider.effective_max_retries(None), 3)
+
+    def test_small_sample_is_not_capped(self):
+        """样本不足（< XY_SLIDER_LOW_SUCCESS_MIN_ATTEMPTS）不得压制 —— 冷启动不能被误伤。"""
+        slider = self._slider(3, 0)
+        self.assertIsNone(slider._success_rate_retry_cap())
+        self.assertEqual(slider.effective_max_retries(3), 3)
+
+    def test_cap_is_configurable(self):
+        """上限可配（默认 1）；配成 2 时收敛到 2，且不得放大到超过请求值。"""
+        slider = self._slider(9, 0)
+        old = os.environ.get('XY_SLIDER_LOW_SUCCESS_MAX_RETRIES')
+        os.environ['XY_SLIDER_LOW_SUCCESS_MAX_RETRIES'] = '2'
+        try:
+            self.assertEqual(slider.effective_max_retries(3), 2)
+            self.assertEqual(slider.effective_max_retries(1), 1)
+        finally:
+            if old is None:
+                os.environ.pop('XY_SLIDER_LOW_SUCCESS_MAX_RETRIES', None)
+            else:
+                os.environ['XY_SLIDER_LOW_SUCCESS_MAX_RETRIES'] = old
+
+    def test_cap_is_wired_into_solve_slider(self):
+        """结构：solve_slider 必须走 effective_max_retries（不得自行夹取绕过收敛）。
+
+        用 AST 取 solve_slider 本体 —— 不按字符窗口取（同名标识符与本文件多处
+        max_retries 会让窗口法取错地方）。
+        """
+        import ast
+
+        path = os.path.join(PROJECT_ROOT, 'kernel', 'slider_stealth.py')
+        with open(path, 'r', encoding='utf-8') as fh:
+            src = fh.read()
+        tree = ast.parse(src)
+        funcs = [n for n in ast.walk(tree)
+                 if isinstance(n, ast.FunctionDef) and n.name == 'solve_slider']
+        self.assertEqual(len(funcs), 1, 'solve_slider 应只有一份定义')
+        self.assertIn('effective_max_retries', ast.dump(funcs[0]),
+                      'solve_slider 必须用 effective_max_retries 收敛尝试次数')
+        self.assertNotIn('min(int(max_retries or 3), 4)', src,
+                         '旧的内联夹取必须删除，否则会绕过成功率收敛')
+
+
 if __name__ == "__main__":
     unittest.main()

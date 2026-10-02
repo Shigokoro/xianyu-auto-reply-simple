@@ -1319,16 +1319,17 @@ class XianyuSliderStealth:
         self.low_success_manual_required = False
         if not explicit_auto and not explicit_manual and self.auto_slider_enabled:
             try:
-                _fail_count, _success_count = self._recent_slider_success_stats()
-                _min_attempts = max(4, int(os.environ.get('XY_SLIDER_LOW_SUCCESS_MIN_ATTEMPTS', '8') or 8))
-                _threshold = float(os.environ.get('XY_SLIDER_LOW_SUCCESS_THRESHOLD', '0.25') or 0.25)
-                _total = _fail_count + _success_count
-                if _total >= _min_attempts and _total > 0 and (_success_count / _total) < _threshold:
+                # 判定收口到 _low_success_verdict()：它同时决定告警标志与每轮尝试次数
+                # （2026-10-02 用户指板：成功率低就降低次数）。
+                _is_low, _fail_count, _success_count, _threshold = self._low_success_verdict()
+                if _is_low:
                     self.low_success_manual_required = True
+                    _cap = self._success_rate_retry_cap()
                     logger.warning(
                         f"【{self.pure_user_id}】近期自动滑块成功率过低"
-                        f"（成功 {_success_count}/{_total}，阈值 {_threshold:.0%}）——"
-                        f"仅作告警：自动链路继续尝试，真人工接管只在 VNC 在场时启用"
+                        f"（成功 {_success_count}/{_fail_count + _success_count}，阈值 {_threshold:.0%}）——"
+                        f"仅作告警：自动链路继续尝试（每轮尝试次数收敛到 {_cap} 次），"
+                        f"真人工接管只在 VNC 在场时启用"
                     )
             except Exception:
                 pass
@@ -3040,6 +3041,53 @@ class XianyuSliderStealth:
         except Exception:
             pass
         return fail_count, success_count
+
+    def _low_success_verdict(self) -> Tuple[bool, int, int, float]:
+        """近期自动滑块成功率是否过低，并给出用于日志的计数与阈值。
+
+        返回 (是否过低, 失败数, 成功数, 阈值)。
+
+        ★ 2026-10-02：此前这段判定内联在 __init__ 里，结果只写进
+        low_success_manual_required（只写不读）。现在它是**唯一判定点**：
+        既产出「成功率过低」的告警标志，也决定每轮自动尝试次数
+        （用户指板：成功率低就降低次数 —— 见 _success_rate_retry_cap()）。
+        阈值与最小样本量沿用既有环境变量，不新增魔法数字。
+        """
+        try:
+            fail_count, success_count = self._recent_slider_success_stats()
+        except Exception:
+            return False, 0, 0, 0.0
+        total = fail_count + success_count
+        if total <= 0:
+            return False, fail_count, success_count, 0.0
+        min_attempts = max(4, int(os.environ.get('XY_SLIDER_LOW_SUCCESS_MIN_ATTEMPTS', '8') or 8))
+        threshold = float(os.environ.get('XY_SLIDER_LOW_SUCCESS_THRESHOLD', '0.25') or 0.25)
+        is_low = total >= min_attempts and (success_count / total) < threshold
+        return is_low, fail_count, success_count, threshold
+
+    def _success_rate_retry_cap(self) -> Optional[int]:
+        """成功率过低时每轮尝试次数的上限；无需收敛时返回 None。
+
+        ★ 2026-10-02（用户指板「通过成功率判定修改尝试次数，成功率低就降低次数」）：
+          只收敛**次数**（默认 3 → 1，XY_SLIDER_LOW_SUCCESS_MAX_RETRIES 可调），
+          不停自动链路 —— 与同日订正一致（低成功率只作告警与记账，
+          真人工接管只由 auto_slider_enabled 决定）。成功率回升后自动恢复。
+        """
+        is_low, _fail_count, _success_count, _threshold = self._low_success_verdict()
+        if not is_low:
+            return None
+        try:
+            return max(1, int(os.environ.get('XY_SLIDER_LOW_SUCCESS_MAX_RETRIES', '1') or 1))
+        except (TypeError, ValueError):
+            return 1
+
+    def effective_max_retries(self, requested: Optional[int] = None) -> int:
+        """本轮实际尝试次数：先按既有规则收敛到 [1,4]，再按近期成功率上限收敛。"""
+        capped = max(1, min(int(requested or 3), 4))
+        retry_cap = self._success_rate_retry_cap()
+        if retry_cap is not None:
+            capped = min(capped, retry_cap)
+        return capped
 
     def manual_takeover_intended(self) -> bool:
         """本次是否应走**人工链路**。
@@ -9835,7 +9883,9 @@ class XianyuSliderStealth:
         self._perform_pre_drag_random_activity()
 
         original_max_retries = max_retries
-        max_retries = max(1, min(int(max_retries or 3), 4))
+        # ★ 2026-10-02（用户指板）：成功率过低时把每轮尝试次数收敛到 1 次（默认），
+        #   只降次数、不停自动链路；判据与「成功率过低」告警同源（_low_success_verdict）。
+        max_retries = self.effective_max_retries(max_retries)
         if original_max_retries != max_retries:
             logger.info(f"【{self.pure_user_id}】重试次数已收敛到 {max_retries} 次（原请求: {original_max_retries}）")
 
