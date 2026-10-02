@@ -2095,6 +2095,14 @@ class XianyuLive:
         # 心跳相关配置
         self.heartbeat_interval = HEARTBEAT_INTERVAL
         self.heartbeat_timeout = HEARTBEAT_TIMEOUT
+        # ★ 2026-10-02：暂停/替换心跳时的**有界等待**（秒）。实测（11 小时 65 次全挂）：
+        #   这里的 await 一旦没有上限，被判停的心跳任务若不响应取消，调用方就会被
+        #   永久挂住 —— 自动 Cookie 刷新链路全天 0 条失败日志、0 次完成，
+        #   跨实例刷新权只能等 TTL，最终只有重启容器才能重建。见 _pause_heartbeat。
+        try:
+            self.heartbeat_pause_timeout = float(os.environ.get('XY_HEARTBEAT_PAUSE_TIMEOUT', '10') or 10)
+        except (TypeError, ValueError):
+            self.heartbeat_pause_timeout = 10.0
 
         # ---- conn/ 连接层（S1-P3）----
         # LivenessPolicy: 看门狗判据（C-02 修复 —— 业务空闲不再掐连接，心跳失联才重连）
@@ -14157,16 +14165,42 @@ class XianyuLive:
         ★ C-06 修复：旧代码只调 `self.heartbeat_task.cancel()`，**既不 await 也不置 None**，
         于是引用悬在一个正在退出的任务上，后面的条件判断全都不准。
         本方法会 cancel + await + 置 None，返回"原本是否在跑"。
+
+        ★ 2026-10-02 修复（实测证据）：这里的 await 原来是**无界**的。10-02 07:02 起
+        自动 Cookie 刷新连续 65 次、每次卡满 240 秒（跨实例刷新权 TTL）后被杀，
+        全天只有 3 行日志（开始/finally 两行），"开始通过浏览器刷新Cookie" 一次都没出现
+        —— 即整条链路挂在**本方法的 await** 上，只有重启容器才能恢复。
+        现在等待有上限：超时就记 WARNING 并**保留引用**返回（不谎报"已暂停"），
+        让调用方继续，交给 ensure_heartbeat 稍后再收。
         """
         task = self.heartbeat_task
         if task is None or task.done():
             self.heartbeat_task = None
             return False
+        _hb_timeout = float(getattr(self, 'heartbeat_pause_timeout', 10) or 10)
         task.cancel()
+        # ★ 必须用 asyncio.wait 而不是 wait_for/gather：wait_for 超时后会走
+        #   _cancel_and_wait（等取消真正完成），对"吞掉取消"的任务照样会挂 ——
+        #   那就等于没有上限。asyncio.wait 到点即返回，pending 里就是没退出的那个。
         try:
-            await asyncio.gather(task, return_exceptions=True)
+            _, pending = await asyncio.wait({task}, timeout=_hb_timeout)
         except Exception:
-            pass
+            pending = set()
+        if pending:
+            self._heartbeat_pause_timeouts = int(
+                getattr(self, '_heartbeat_pause_timeouts', 0) or 0
+            ) + 1
+            logger.warning(
+                f"【{self.cookie_id}】心跳任务在 {_hb_timeout:.1f}s 内未退出，"
+                f"放弃等待并继续（第 {self._heartbeat_pause_timeouts} 次）；"
+                f"引用保留，稍后由 ensure_heartbeat 再收"
+            )
+            return False
+        if not task.cancelled():
+            try:
+                task.exception()
+            except Exception:
+                pass
         self.heartbeat_task = None
         logger.info(f"【{self.cookie_id}】已暂停心跳任务（引用已清理）")
         return True
@@ -14197,7 +14231,19 @@ class XianyuLive:
             if not old.done():
                 old.cancel()
             try:
-                await asyncio.gather(old, return_exceptions=True)
+                # ★ 2026-10-02：与 _pause_heartbeat 同理 —— 这条 await 也在
+                #   Cookie 刷新的 finally 里，无界会让"收尾"本身挂死，连锁更重。
+                #   同样用 asyncio.wait（wait_for 超时后仍会等取消完成）。
+                _hb_timeout = float(getattr(self, 'heartbeat_pause_timeout', 10) or 10)
+                try:
+                    _, _still_pending = await asyncio.wait({old}, timeout=_hb_timeout)
+                except Exception:
+                    _still_pending = set()
+                if _still_pending:
+                    logger.warning(
+                        f"【{self.cookie_id}】旧心跳任务在 {_hb_timeout:.1f}s 内未退出，"
+                        f"放弃等待并继续创建新心跳（可能短暂并存两个心跳循环）"
+                    )
             except Exception:
                 pass
         self.heartbeat_task = None
@@ -14698,6 +14744,10 @@ class XianyuLive:
             except asyncio.TimeoutError:
                 # 超时也要更新时间，避免频繁重试
                 self.last_cookie_refresh_time = current_time
+                # ★ 2026-10-02：这一支原来**一行日志都没有** —— 65 次挂起就是这么"静默"的。
+                logger.warning(
+                    f"【{self.cookie_id}】Cookie刷新任务超过 180 秒未完成，本轮放弃并更新时间戳"
+                )
             except Exception as e:
                 logger.error(f"【{self.cookie_id}】执行Cookie刷新任务异常: {self._safe_str(e)}")
                 # 异常也要更新时间，避免频繁重试
