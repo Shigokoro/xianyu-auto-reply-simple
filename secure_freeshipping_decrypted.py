@@ -26,13 +26,18 @@ class SecureFreeshipping:
             self.session.headers['cookie'] = self.cookies_str
 
     def _set_runtime_cookie_state(self, cookies_dict=None, cookies_str=None):
-        normalized_cookies = dict(cookies_dict or trans_cookies(cookies_str or ""))
+        # ★ F-4：规整/序列化统一走 services/cookie_state（与另外 3 份实现同源）
+        from services.cookie_state import parse_and_normalize
+
+        normalized_cookies, new_cookie_string = parse_and_normalize(
+            cookies_dict=cookies_dict, cookies_str=cookies_str
+        )
         if not normalized_cookies:
             return False
 
         previous_cookie_string = self.cookies_str
         self.cookies = normalized_cookies
-        self.cookies_str = self._serialize_cookies(normalized_cookies)
+        self.cookies_str = new_cookie_string
         self._sync_session_cookie_header()
         return self.cookies_str != previous_cookie_string
 

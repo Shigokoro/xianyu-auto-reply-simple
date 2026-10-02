@@ -203,6 +203,20 @@ def build_client_hint_profile(
     }
 
 
+def resolve_user_agent(local_info: Optional[Dict[str, Any]] = None) -> str:
+    """便捷入口：只要 UA 字符串（带进程内缓存，重复调用无成本）。
+
+    ★ 2026-10-02：全仓业务请求（aiohttp 头 / Playwright new_context）统一走这里。
+    修复前同一账号在平台侧同时呈现 Chrome/120、133、138、139 四种身份（审计实测），
+    与模块头部记录的"指纹分裂"同源。
+    刻意**不**并入的两类：滑块画像池（kernel/slider_stealth 的 browser_profiles，
+    多画像机制且 profile_id 与持久化目录绑定）、WS /reg 的钉钉 IM 客户端 ua。
+    """
+    return resolve_browser_identity(local_info).get("userAgent") or build_user_agent(
+        FALLBACK_VERSION, "chrome"
+    )
+
+
 def resolve_browser_identity(local_info: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """解析当前应当使用的浏览器身份（本机浏览器 > 引擎 > 兜底）。
 

@@ -8,6 +8,7 @@ from loguru import logger
 from utils.order_detail_fetcher import OrderDetailFetcher
 from kernel.time_utils import parse_db_timestamp, parse_local_datetime_text_to_db_utc
 from kernel.xianyu_utils import generate_sign, trans_cookies
+from utils.browser_identity import resolve_user_agent
 
 
 ORDER_LIST_API_URL = 'https://h5api.m.goofish.com/h5/mtop.taobao.idle.trade.merchant.sold.get/1.0/'
@@ -182,11 +183,10 @@ def classify_order_history_range(
 
 
 def _cookie_dict_to_string(cookies_dict: Dict[str, str]) -> str:
-    return '; '.join(
-        f'{name}={value}'
-        for name, value in cookies_dict.items()
-        if str(name).strip() and value is not None
-    )
+    # ★ F-4：委派共享实现（drop_none 保持本模块历史语义：值为 None 的项不输出）
+    from services.cookie_state import serialize_cookie_dict
+
+    return serialize_cookie_dict(cookies_dict, drop_none=True)
 
 
 def _extract_set_cookie_updates(response_headers) -> Dict[str, str]:
@@ -275,11 +275,8 @@ class OrderHistoryPageFetcher:
             'idle_user_group_member_id': '',
             'origin': 'https://seller.goofish.com',
             'referer': ORDER_LIST_REFERER,
-            'user-agent': (
-                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
-                'AppleWebKit/537.36 (KHTML, like Gecko) '
-                'Chrome/138.0.0.0 Safari/537.36'
-            ),
+            # ★ 2026-10-02：UA 统一走唯一真源（原先写死 Chrome/138）
+            'user-agent': resolve_user_agent(),
         }
 
     def _build_request_params(self, data_val: str) -> Dict[str, str]:

@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 
 from utils.image_utils import image_manager
 from conn.session import TaskRegistry
+from utils.browser_identity import resolve_user_agent
 
 
 # ★ C-13/C-15 接线（第 2 处）：扫码登录的两个后台任务改由 TaskRegistry 按名字管理。
@@ -41,7 +42,8 @@ def _on_qr_task_error(name: str, exc: BaseException) -> None:
 def generate_headers():
     """生成请求头"""
     return {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        # ★ 2026-10-02：UA 统一走唯一真源（原先写死 Chrome/120）
+        'User-Agent': resolve_user_agent(),
         'Accept': 'application/json, text/plain, */*',
         'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
         'Accept-Encoding': 'gzip, deflate, br',
@@ -295,7 +297,7 @@ class QRLoginManager:
             context = await browser.new_context(
                 viewport={'width': 540, 'height': 960},
                 locale='zh-CN',
-                user_agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                user_agent=resolve_user_agent(),
                 ignore_https_errors=True,
                 extra_http_headers={
                     'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8'

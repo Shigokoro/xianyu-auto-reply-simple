@@ -9,6 +9,7 @@ import time
 import aiohttp
 from loguru import logger
 from kernel.xianyu_utils import generate_sign, trans_cookies
+from utils.browser_identity import resolve_user_agent
 
 
 class SecureConfirm:
@@ -41,14 +42,30 @@ class SecureConfirm:
         cookies = cookies_dict or self.cookies
         return '; '.join([f"{k}={v}" for k, v in cookies.items() if k])
 
+    def _sync_session_cookie_header(self):
+        """把新 cookie 写回 aiohttp session 头（F-4：本类此前**漏了这一步**）。
+
+        主实例的 _set_runtime_cookie_state 一直有它；这里没有，靠调用方
+        （XianyuAutoAsync.auto_confirm 之后的回灌）隐式补齐 —— 一旦调用点变化，
+        session 就会继续用旧 cookie 发请求，而且没有任何日志。
+        """
+        if self.session and not self.session.closed:
+            self.session.headers['cookie'] = self.cookies_str
+
     def _set_runtime_cookie_state(self, cookies_dict=None, cookies_str=None):
-        normalized_cookies = dict(cookies_dict or trans_cookies(cookies_str or ""))
+        # ★ F-4：规整/序列化统一走 services/cookie_state（与另外 3 份实现同源）
+        from services.cookie_state import parse_and_normalize
+
+        normalized_cookies, new_cookie_string = parse_and_normalize(
+            cookies_dict=cookies_dict, cookies_str=cookies_str
+        )
         if not normalized_cookies:
             return False
 
         previous_cookie_string = self.cookies_str
         self.cookies = normalized_cookies
-        self.cookies_str = self._serialize_cookies(normalized_cookies)
+        self.cookies_str = new_cookie_string
+        self._sync_session_cookie_header()
         return self.cookies_str != previous_cookie_string
 
     def _extract_set_cookie_updates(self, response_headers):
@@ -158,8 +175,8 @@ class SecureConfirm:
             # 避免跨事件循环复用session导致的timeout上下文错误；每次请求使用当前协程内的新session
             request_headers = {
                 'cookie': self.cookies_str,
-                'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
-                              '(KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36',
+                # ★ 2026-10-02：UA 统一走唯一真源（原先写死 Chrome/138）
+                'user-agent': resolve_user_agent(),
                 'accept': 'application/json',
                 'content-type': 'application/x-www-form-urlencoded'
             }

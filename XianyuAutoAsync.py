@@ -7515,8 +7515,10 @@ class XianyuLive:
         return False
 
     def _serialize_cookies(self, cookies_dict: Optional[Dict[str, Any]] = None) -> str:
-        cookies = cookies_dict or self.cookies
-        return '; '.join([f"{k}={v}" for k, v in cookies.items() if k])
+        # ★ F-4：序列化统一走 services/cookie_state（4 份实现的共享部分，唯一真源）
+        from services.cookie_state import serialize_cookie_dict
+
+        return serialize_cookie_dict(cookies_dict or self.cookies)
 
     def _sync_session_cookie_header(self):
         if self.session and not self.session.closed:
@@ -7532,6 +7534,27 @@ class XianyuLive:
         if not normalized_cookies:
             logger.warning(f"【{self.cookie_id}】忽略空Cookie更新: source={source}")
             return False
+
+        # ★ F-2（2026-10-02）：挑战标记清理**下沉到这里**（唯一的内存写入口）。
+        #   2.1 原来只在"滑块成功"那一条路径清（_handle_captcha_verification），而
+        #   protected_merge_cookie_dicts 的语义是"incoming 里没有的字段一律保留"，
+        #   于是 x5secdata/x5sectag 能经 定时浏览器刷新 / 扫码登录 / 面板导入 等
+        #   另外 5 条路径一直留在库里。用户在 2026-10-02 拍板扩大触发面。
+        #   判据与 2.1 一致：只有**同时**存在 x5sec 通行证时才清挑战标记。
+        try:
+            from services.captcha_cookies import drop_stale_captcha_challenge
+
+            normalized_cookies, dropped_challenge = drop_stale_captcha_challenge(
+                normalized_cookies,
+                has_pass_cookie=bool(normalized_cookies.get('x5sec')),
+            )
+            if dropped_challenge:
+                logger.warning(
+                    f"【{self.cookie_id}】写入前清除残留的验证挑战标记（x5sec 在）: "
+                    f"{', '.join(dropped_challenge)} (source={source})"
+                )
+        except Exception as cleanup_error:
+            logger.debug(f"【{self.cookie_id}】挑战标记清理跳过: {cleanup_error}")
 
         previous_cookie_string = self.cookies_str
         previous_unb = self.cookies.get('unb') if isinstance(self.cookies, dict) else None
@@ -7560,7 +7583,12 @@ class XianyuLive:
             source=source,
         )
         if changed:
-            await self.update_config_cookies()
+            persisted = await self.update_config_cookies()
+            if not persisted:
+                logger.error(
+                    f"【{self.cookie_id}】内存 Cookie 已更新但**数据库写入失败**"
+                    f"（source={source}）—— 重启后会回退到库里的旧值"
+                )
             self._schedule_pending_platform_confirm_retry(f"Cookie更新:{source}")
         return changed
 
@@ -9175,9 +9203,15 @@ class XianyuLive:
                             source="slider_success",
                         )
 
-                        # 更新数据库中的cookies
-                        await self.update_config_cookies()
-                        logger.info(f"【{self.cookie_id}】滑块验证成功后，数据库cookies已自动更新")
+                        # 更新数据库中的cookies（★ F-3：按真实结果打印，不再无条件说"已更新"）
+                        persisted = await self.update_config_cookies()
+                        if persisted:
+                            logger.info(f"【{self.cookie_id}】滑块验证成功后，数据库cookies已自动更新")
+                        else:
+                            logger.error(
+                                f"【{self.cookie_id}】滑块验证成功后**数据库cookies写入失败**："
+                                f"内存已用新Cookie（本次会话可用），但库仍是旧值，重启会回退"
+                            )
                         self._mark_slider_success_recovery(cookies_str)
                         self._mark_pending_slider_success_notice("token_refresh")
                         XianyuLive.clear_password_login_failure_backoff(self.cookie_id)
@@ -9401,8 +9435,14 @@ class XianyuLive:
             logger.error(f"【{self.cookie_id}】更新cookies并重启任务时出错: {self._safe_str(e)}")
             return False
 
-    async def update_config_cookies(self):
-        """更新数据库中的cookies（不会覆盖账号密码等其他字段）"""
+    async def update_config_cookies(self) -> bool:
+        """更新数据库中的cookies（不会覆盖账号密码等其他字段）。
+
+        ★ F-3（2026-10-02）：**返回是否真的写进库了**。
+        修复前本方法把异常全吞掉、且不返回任何东西，调用方只能看到"内存换了"，
+        于是"数据库cookies已自动更新"这类日志即使写库失败也照打（假绿）。
+        返回 False 时调用方应显式记录"内存/库已分叉，重启会回退"。
+        """
         try:
             from db_manager import db_manager
 
@@ -9424,21 +9464,25 @@ class XianyuLive:
                     if not success:
                         # 如果更新失败，记录错误但不使用 save_cookie（避免覆盖账号密码）
                         logger.warning(f"更新Cookie到数据库失败: {self.cookie_id}，但不使用save_cookie避免覆盖账号密码")
-                    else:
-                        logger.warning(f"已更新Cookie到数据库: {self.cookie_id}")
+                        return False
+                    logger.warning(f"已更新Cookie到数据库: {self.cookie_id}")
+                    return True
                 except Exception as e:
                     logger.error(f"更新数据库Cookie失败: {self._safe_str(e)}")
                     # 发送数据库更新失败通知
                     await self.send_token_refresh_notification(f"数据库Cookie更新失败: {str(e)}", "db_update_failed")
+                    return False
             else:
                 logger.warning("Cookie ID不存在，无法更新数据库")
                 # 发送Cookie ID缺失通知
                 await self.send_token_refresh_notification("Cookie ID不存在，无法更新数据库", "cookie_id_missing")
+                return False
 
         except Exception as e:
             logger.error(f"更新Cookie失败: {self._safe_str(e)}")
             # 发送Cookie更新失败通知
             await self.send_token_refresh_notification(f"Cookie更新失败: {str(e)}", "cookie_update_failed")
+            return False
 
     async def _try_password_login_refresh(
         self,
@@ -10036,12 +10080,16 @@ class XianyuLive:
                 timeout = aiohttp.ClientTimeout(total=30)
                 self.session = aiohttp.ClientSession(connector=connector, timeout=timeout)
 
+            # ★ 2026-10-02：这里原来写死 Chrome/120，与真实引擎（147）分裂 —— 而它正是
+            #   "判定 cookie 是否有效"的依据，身份不一致会让判定本身可疑。
+            from utils.browser_identity import resolve_user_agent as _resolve_ua
+
             async with self.session.get(
                 'https://www.goofish.com/im',
                 headers={
                     'cookie': self.cookies_str,
                     'Referer': 'https://www.goofish.com/',
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                    'User-Agent': _resolve_ua(),
                 },
                 allow_redirects=True
             ) as response:
@@ -14867,9 +14915,11 @@ class XianyuLive:
                 args=browser_args
             )
 
-            # 创建浏览器上下文
+            # 创建浏览器上下文（★ 2026-10-02：UA 统一走唯一真源，原先写死 Chrome/138）
+            from utils.browser_identity import resolve_user_agent as _resolve_ua
+
             context_options = {
-                'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36'
+                'user_agent': _resolve_ua()
             }
 
             # 使用标准窗口大小
@@ -15258,9 +15308,11 @@ class XianyuLive:
                 args=browser_args
             )
 
-            # 创建浏览器上下文
+            # 创建浏览器上下文（★ 2026-10-02：UA 统一走唯一真源，原先写死 Chrome/138）
+            from utils.browser_identity import resolve_user_agent as _resolve_ua
+
             context_options = {
-                'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36'
+                'user_agent': _resolve_ua()
             }
 
             # 使用标准窗口大小
@@ -15547,9 +15599,11 @@ class XianyuLive:
                 args=browser_args
             )
 
-            # 创建浏览器上下文
+            # 创建浏览器上下文（★ 2026-10-02：UA 统一走唯一真源，原先写死 Chrome/138）
+            from utils.browser_identity import resolve_user_agent as _resolve_ua
+
             context_options = {
-                'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36'
+                'user_agent': _resolve_ua()
             }
 
             # 使用标准窗口大小

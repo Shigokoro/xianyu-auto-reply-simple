@@ -22,6 +22,15 @@ from loguru import logger
 MANUAL_RESET_REASON_MARKER = 'MANUAL_RESET_FOR_RESEND'
 
 
+class SecretDecryptError(Exception):
+    """敏感字段密文无法解密（密钥被替换/密文损坏）。
+
+    ★ 2026-10-02：以前 _decrypt_secret 在 InvalidToken 时"按原值返回"，
+    于是 enc$… 会被当成可用的 Cookie/密码发到平台 —— 用户侧只看到"账号莫名失效"，
+    没有任何明确报错。现在显式抛错，由各读取入口转成"该账号不可用 + ERROR 日志"。
+    """
+
+
 class DBManager:
     """SQLite数据库管理，持久化存储Cookie和关键字"""
     
@@ -130,8 +139,19 @@ class DBManager:
         try:
             return self.secret_fernet.decrypt(text[4:].encode('utf-8')).decode('utf-8')
         except InvalidToken:
-            logger.warning("检测到无法解密的敏感字段，按原值返回")
-            return text
+            logger.error(
+                "敏感字段解密失败（密文前缀 %s…）—— 通常是 data/.secret_encryption.key "
+                "被替换或丢失、或 SECRET_ENCRYPTION_KEY 变了；本次按「解密失败」处理，"
+                "不再把密文当明文使用" % text[:12]
+            )
+            raise SecretDecryptError("敏感字段解密失败")
+
+    def _decrypt_proxy_pass(self, value: Any) -> str:
+        """代理密码解密（失败只记日志并返回空串，不影响其它配置读取）。"""
+        try:
+            return self._decrypt_secret(value)
+        except SecretDecryptError:
+            return ''
 
     def _migrate_plaintext_cookie_secrets(self):
         """将 cookies 表中的明文敏感字段迁移为密文存储。"""
@@ -2349,6 +2369,8 @@ Cookie数量: {cookie_count}
                 self._execute_sql(cursor, "SELECT value FROM cookies WHERE id = ?", (cookie_id,))
                 result = cursor.fetchone()
                 return self._decrypt_secret(result[0]) if result else None
+            except SecretDecryptError:
+                return None
             except Exception as e:
                 logger.error(f"获取Cookie失败: {e}")
                 return None
@@ -2362,7 +2384,14 @@ Cookie数量: {cookie_count}
                     self._execute_sql(cursor, "SELECT id, value FROM cookies WHERE user_id = ?", (user_id,))
                 else:
                     self._execute_sql(cursor, "SELECT id, value FROM cookies")
-                return {row[0]: self._decrypt_secret(row[1]) for row in cursor.fetchall()}
+                out = {}
+                for row in cursor.fetchall():
+                    try:
+                        out[row[0]] = self._decrypt_secret(row[1])
+                    except SecretDecryptError:
+                        # 单个账号密文坏掉不该拖垮整张列表；跳过并留 ERROR（上面已打）
+                        logger.error(f"账号 {row[0]} 的 Cookie 解密失败，本次跳过该账号")
+                return out
             except Exception as e:
                 logger.error(f"获取所有Cookie失败: {e}")
                 return {}
@@ -2384,7 +2413,10 @@ Cookie数量: {cookie_count}
                 self._execute_sql(cursor, "SELECT id, value, created_at FROM cookies WHERE id = ?", (cookie_id,))
                 result = cursor.fetchone()
                 if result:
-                    cookie_value = self._decrypt_secret(result[1])
+                    try:
+                        cookie_value = self._decrypt_secret(result[1])
+                    except SecretDecryptError:
+                        return None
                     return {
                         'id': result[0],
                         'cookies_str': cookie_value,  # 使用cookies_str字段名以匹配调用方期望
@@ -2409,9 +2441,14 @@ Cookie数量: {cookie_count}
                 """, (cookie_id,))
                 result = cursor.fetchone()
                 if result:
-                    cookie_value = self._decrypt_secret(result[1])
-                    password = self._decrypt_secret(result[9])
-                    proxy_pass = self._decrypt_secret(result[16])
+                    try:
+                        cookie_value = self._decrypt_secret(result[1])
+                        password = self._decrypt_secret(result[9])
+                        proxy_pass = self._decrypt_secret(result[16])
+                    except SecretDecryptError:
+                        # 关键字段读不出来 ⇒ 这个账号不可用：返回 None（上层会当成"Cookie 不存在"，
+                        # 给出明确错误），而不是拿密文当 Cookie 继续跑。
+                        return None
                     return {
                         'id': result[0],
                         'value': cookie_value,
@@ -2698,7 +2735,7 @@ Cookie数量: {cookie_count}
                         'proxy_host': result[1] or '',
                         'proxy_port': result[2] or 0,
                         'proxy_user': result[3] or '',
-                        'proxy_pass': self._decrypt_secret(result[4])
+                        'proxy_pass': self._decrypt_proxy_pass(result[4])
                     }
                 # 返回默认配置
                 return {
