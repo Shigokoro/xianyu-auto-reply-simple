@@ -1222,8 +1222,12 @@ class DrissionHandler:
                             # 查找重试按钮
                             retry_button = None
                             retry_selectors = [
-                                "#nc_1_refresh1",  # 主要重试按钮ID
-                                "#nc_1_refresh2",  # 图标ID
+                                # ★ 2026-10-02 实测订正：真实 DOM 里的 id **带反引号** ——
+                                #   快照原文 <div id="`nc_1_refresh1`" class="errloading">验证失败，点击框体重试(error:XXXX)</div>
+                                #   ⇒ 旧的精确 id 选择器（井号+裸 id 形式）**永远匹配不到**，
+                                #   是本仓实测到的死选择器；改按属性子串匹配。
+                                "[id*='nc_1_refresh1']",  # 主要重试按钮ID（id 带反引号，只能子串匹配）
+                                "[id*='nc_1_refresh2']",  # 图标ID（同上）
                                 ".errloading",     # 错误提示框class
                                 "x://div[contains(@class,'errloading')]",  # xpath查找错误提示框
                                 "x://div[contains(text(),'验证失败')]",      # 包含文本的div

@@ -9695,7 +9695,7 @@ class XianyuSliderStealth:
                 self.last_verification_feedback = {"status": "success", "source": "container_missing", "message": "滑块容器已消失"}
                 return True
             
-            if self.check_page_changed():
+            if self.check_page_changed(target_frame):
                 logger.info(f"【{self.pure_user_id}】✓ 页面状态已变化，按验证成功处理")
                 self.last_verification_feedback = {"status": "success", "source": "page_changed", "message": "页面状态已变化"}
                 return True
@@ -9769,32 +9769,177 @@ class XianyuSliderStealth:
 
         return None
     
-    def check_page_changed(self):
-        """检查页面是否改变"""
+    def _read_judge_identity(self, target) -> Tuple[str, str]:
+        """读取判定用的 (标题, URL)。
+
+        ★ 2026-10-02（本仓实测）：滑块可能位于 iframe 里 —— 第二段「阿里风控弹窗」
+        实测就是 www.goofish.com/im 上的
+        <iframe id="baxia-dialog-content" src="…/punish?…&x5step=2&action=captcha">。
+        这时**顶层页面永远是 goofish 聊天页**（标题「聊天_闲鱼」），拿它判「是否已脱离
+        验证链路」必然判真 ⇒ 假成功（2026-10-02 16:57:53 日志原文：
+        「当前页面标题: 聊天_闲鱼 / 当前页面URL: https://www.goofish.com/im /
+        页面已脱离验证链路，判定验证成功」，而惩罚页仍在该 frame 里）。
+        因此判定必须按**滑块所在的框**取身份。Playwright 的 Frame 没有 title()，
+        退回 evaluate('document.title')。
+        """
+        title = ""
+        url = ""
         try:
+            url = str(getattr(target, "url", "") or "")
+        except Exception:
+            url = ""
+        title_getter = getattr(target, "title", None)
+        if callable(title_getter):
+            try:
+                title = str(title_getter() or "")
+            except Exception:
+                title = ""
+        if not title:
+            try:
+                title = str(target.evaluate("document.title") or "")
+            except Exception:
+                title = ""
+        return title, url
+
+    def check_page_changed(self, target_frame=None):
+        """检查**滑块所在的框**是否已脱离验证链路。
+
+        ★ 2026-10-02：由「恒看顶层页面」改为「按滑块所在 frame 判定」——
+        顶层页面在弹窗/iframe 形态下永远是 goofish 聊天页，会把**没通过**的第二段
+        判成成功（假成功）。target_frame 缺省沿用 _detected_slider_frame，再退回主页面。
+        """
+        try:
+            target = target_frame if target_frame is not None else getattr(self, "_detected_slider_frame", None)
+            if target is None:
+                target = self.page
+            identity_hint = "主页面" if target is self.page else "已知Frame"
+
             # 检查页面标题是否改变
-            current_title = self.page.title()
-            logger.info(f"【{self.pure_user_id}】当前页面标题: {current_title}")
+            current_title, current_url = self._read_judge_identity(target)
+            logger.info(f"【{self.pure_user_id}】当前{identity_hint}标题: {current_title}")
 
             if self._looks_like_verification_title(current_title):
-                logger.info(f"【{self.pure_user_id}】页面标题仍像验证页，暂不判定成功")
+                logger.info(f"【{self.pure_user_id}】{identity_hint}标题仍像验证页，暂不判定成功")
                 return False
 
-            # 检查URL是否改变
-            current_url = self.page.url
-            logger.info(f"【{self.pure_user_id}】当前页面URL: {current_url}")
+            logger.info(f"【{self.pure_user_id}】当前{identity_hint}URL: {current_url}")
 
             if self._looks_like_verification_url(current_url):
-                logger.info(f"【{self.pure_user_id}】页面URL仍处于验证链路，暂不判定成功")
+                logger.info(f"【{self.pure_user_id}】{identity_hint}URL仍处于验证链路，暂不判定成功")
                 return False
 
-            logger.info(f"【{self.pure_user_id}】页面已脱离验证链路，判定验证成功")
+            logger.info(f"【{self.pure_user_id}】{identity_hint}已脱离验证链路，判定验证成功")
             return True
             
         except Exception as e:
             logger.warning(f"【{self.pure_user_id}】检查页面改变时出错: {e}")
             return False
     
+    # ★ 2026-10-02 实测（决定下面两条判据的形态，改前先读快照）：
+    #   · 被判负后 widget 落进重试态，现场 DOM 原文是
+    #     <div id="`nc_1_refresh1`" class="errloading">验证失败，点击框体重试(error:XXXX)</div>
+    #     —— **id 里带反引号**（快照原文如此），所以 `#nc_1_refresh1` 这种精确 id 选择器
+    #     **永远匹配不到**，只能按属性子串匹配。
+    #   · 第二段（阿里风控弹窗）实测是 www.goofish.com/im 上的
+    #     <iframe id="baxia-dialog-content" src="…/punish?…&x5step=2&action=captcha">。
+    _NC_RETRY_STATE_SELECTORS = (
+        ".errloading",
+        "[id*='nc_1_refresh']",
+        "[id*='nc_1_nocaptcha']",
+    )
+    _BAXIA_STAGE_SELECTORS = (
+        "#baxia-dialog-content",
+        ".baxia-dialog",
+        "[class*='baxia-dialog']",
+    )
+
+    def _classify_slider_stage_state(self, target=None) -> Dict[str, Any]:
+        """把「滑块被判负」之后的现场显式分类（**只观测**：不点、不拖、不改任何判定）。
+
+        动机（2026-10-02 交接 §9）：自动链路对「风控跳转滑块」没有任何显式处理 ——
+        拖动被判负后只笼统记一次 failure，"到底卡在第一段还是已换段"无从机检。
+        这里把**已被实测证明**的两种形态标出来，让它随
+        trajectory_history/<账号>_failure.json 的 verification_feedback 一起落盘。
+
+        判据（与 85/103 份失败快照的形态一致）：
+        · nc_rejected_retry_state —— 重试态元素在（.errloading / [id*=nc_1_refresh]）
+          且轨道 #nc_1_n1t / .nc_scale 已消失 ⇒ 当前挑战被 nc 服务端判负、已作废；
+        · baxia_dialog_present —— 现场存在阿里风控弹窗容器（#baxia-dialog-content 等）。
+
+        返回 {} 表示未命中任何已知形态（阴性对照：挑战仍活着的正常态就应返回 {}）。
+        """
+        try:
+            probe = target if target is not None else (
+                getattr(self, "_detected_slider_frame", None) or self.page
+            )
+
+            hits: List[str] = []
+            for selector in self._NC_RETRY_STATE_SELECTORS + self._BAXIA_STAGE_SELECTORS:
+                try:
+                    if probe.query_selector(selector):
+                        hits.append(selector)
+                except Exception:
+                    continue
+
+            text = ""
+            try:
+                text = probe.inner_text("body") or ""
+            except Exception:
+                text = ""
+
+            track_alive = False
+            for selector in ("#nc_1_n1t", ".nc_scale"):
+                try:
+                    if probe.query_selector(selector):
+                        track_alive = True
+                        break
+                except Exception:
+                    continue
+
+            nc_hits = [h for h in hits if h in self._NC_RETRY_STATE_SELECTORS]
+            baxia_hits = [h for h in hits if h in self._BAXIA_STAGE_SELECTORS]
+            retry_phrase = "验证失败，点击框体重试" in text
+
+            if nc_hits and not track_alive:
+                state: Dict[str, Any] = {
+                    "kind": "nc_rejected_retry_state",
+                    "detail": "当前挑战被 nc 判负、widget 落在「点击框体重试」态，轨道已消失",
+                    "selectors": nc_hits,
+                    "retry_phrase": retry_phrase,
+                    "track_alive": track_alive,
+                    "baxia_dialog": bool(baxia_hits),
+                }
+                if baxia_hits:
+                    state["baxia_selectors"] = baxia_hits
+                return state
+            if baxia_hits:
+                return {
+                    "kind": "baxia_dialog_present",
+                    "detail": "现场存在阿里风控弹窗(baxia)容器",
+                    "selectors": baxia_hits,
+                    "retry_phrase": retry_phrase,
+                    "track_alive": track_alive,
+                    "baxia_dialog": True,
+                }
+            return {}
+        except Exception as exc:
+            logger.debug(f"【{self.pure_user_id}】换段态识别失败: {exc}")
+            return {}
+
+    def _attach_stage_state(self, search_target) -> None:
+        """把换段态挂进 last_verification_feedback（**只加字段**，不动 status/source）。
+
+        该 feedback 会被 _analyze_failure 整份拷进失败记录并落盘
+        trajectory_history/<账号>_failure.json，所以段位信号从此可机检（交接 §9.5-①）。
+        """
+        stage_state = self._classify_slider_stage_state(search_target)
+        if stage_state:
+            self.last_verification_feedback["stage_state"] = stage_state
+            logger.info(
+                f"【{self.pure_user_id}】换段态识别[{stage_state.get('kind')}]: "
+                f"{stage_state.get('detail')}"
+            )
+
     def check_verification_failure(self):
         """检查验证失败提示 —— ★ 2.2（2026-10-01）：只认**可见文案**与**明确的失败态选择器**。
 
@@ -9871,6 +10016,7 @@ class XianyuSliderStealth:
                             "message": keyword,
                             "context": target_name
                         }
+                        self._attach_stage_state(search_target)
                         self._merge_runtime_feedback(search_target)
                         self._save_debug_snapshot(f"failure__{target_name}_keyword", search_target)
                         logger.info(f"【{self.pure_user_id}】检测到验证失败关键词，验证失败")
@@ -9894,6 +10040,7 @@ class XianyuSliderStealth:
                                 "selector": selector,
                                 "context": target_name
                             }
+                            self._attach_stage_state(search_target)
                             self._merge_runtime_feedback(search_target)
                             self._save_debug_snapshot(f"failure__{target_name}_selector", search_target)
                             logger.info(f"【{self.pure_user_id}】检测到验证失败提示元素，验证失败")
