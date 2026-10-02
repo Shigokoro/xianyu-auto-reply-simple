@@ -72,10 +72,19 @@
    自动口径（自动成功率 / 学习池 / 学习压力）一律排除它，风险冷却门控**有意**保留"任何成功都算"
    （有守卫钉住这个选择）。★ 连带效应：不排除的话，人工过一次会把自动成功率顶回去、把每轮尝试次数从 1 次放回 3 次。
 4. **上游三项未实装**：`362938fa` 时间轴 deadline 驱动 / `b490495c` 重试收敛 / `b82a6a0c` 人工与自动争槽位。
-5. ★ `_use_headless_stable_profile()`（要求 `profile_id` 以 `win_chrome_147_1600x900` 开头）在
-   「无头 + docker + playwright」配置下**首次变为可达**（P0 修好画像池之后）⇒
-   `_should_prefer_docker_conservative_profile` 那条分支会真正生效。当前生产是有头（VNC/Xvfb）故不受影响，
-   但**换无头配置前要先确认这是否是想要的**。
+5. ★ **`_use_headless_stable_profile()` 的取值会因画像池变更而变（本棒订正过一次说法）**：
+   判据 = `self.headless` 且 `profile_id` 以 `win_chrome_147_1600x900` 开头；影响 4 处：
+   无头冷启动策略参数（`kernel/slider_stealth.py` 7641）、学习样本是否放宽（2877）、
+   学习画像分组（1741）、docker 保守分支（2193 → 7514/7534/7596）。
+   * **订正**：上一棒交接写它"永远为假 ⇒ 两分支生产不可达"，属**过宽** —— 旧 6 条画像池里 idx 3
+     （win_chrome_118_standard, 1600x900）本来就在，**索引 3 的账号在无头下本来就可能为真**；
+     本账号（旧 idx 4 = mac 2560x1440）才是一直为假，不能推广到所有账号。
+   * P0 修复后池变 4 条：旧索引 4/5 的账号按 mod 4 重算 ⇒ 取值**可能发生变化**。
+   * 但 `_should_prefer_docker_conservative_profile` 在本容器**仍不可达**：它还要求
+     `local_browser_info.source == 'project_playwright_cache'` 或 `.version` 或 `executable_path`，
+     而容器里三者皆空（无本机浏览器、未设 `XY_SLIDER_BROWSER_PATH`；`DOCKER_ENV=true` 确实成立）。
+   * 生产当前是有头（`headless = not show_browser`；本账号 show_browser=True）⇒ 不受影响，
+     但**改无头账号前**要先确认 7641 那条无头冷启动策略是否是想要的。
 
 ## 4. 判据仍未闭合（别粉饰）
 
