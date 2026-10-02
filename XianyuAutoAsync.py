@@ -9170,8 +9170,10 @@ class XianyuLive:
                     #   的假成功不得计入 —— 否则两轮假成功就会把账号锁进 30 分钟人工冷却
                     #   （实测 2026-10-02 14:43:10 已发生：连续 2 轮"人工完成"后进冷却，
                     #    而那两轮并没有任何新凭据）。
-                    self._manual_round_verified = bool((x5sec_cookies or {}).get('x5sec')) or bool(
-                        (cookies or {}).get('tfstk')
+                    #   并且只在**人工接管在场**时置位：自动轮次的成功不该被下一次人工轮次
+                    #   消费掉（否则会把"自动成功"记成"人工完成一轮"）。
+                    self._manual_round_verified = bool(self._is_manual_slider_takeover_active()) and (
+                        bool((x5sec_cookies or {}).get('x5sec')) or bool((cookies or {}).get('tfstk'))
                     )
 
                     merge_result = self.protected_merge_cookie_dicts(current_cookies_dict, cookies)

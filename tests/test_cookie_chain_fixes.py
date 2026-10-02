@@ -270,6 +270,40 @@ class TestEngineVersionFallback(unittest.TestCase):
         self.assertNotIn(bi.FALLBACK_VERSION, identity['userAgent'],
                          '★ 不允许悄悄退回写死的旧版本（那正是指纹分裂）')
 
+    def test_failed_probe_is_throttled_not_per_request(self):
+        """★ B8 折中（2026-10-02 自查）：探测失败不得每请求重试。
+
+        resolve_user_agent 在多个热路径被逐请求调用；若失败不留任何缓存，
+        每次调用都会 spawn 一个 chromium --version 子进程（最坏每次 10s 超时）。
+        正确行为：失败后 TTL 内直接返回空串，TTL 过后允许再探一次。
+        """
+        import time as _time
+        from utils import browser_identity as bi
+
+        bi._engine_version_cache.clear()
+        original_candidates = bi.chromium_executable_candidates
+        original_run = bi.subprocess.run
+        calls = {'n': 0}
+
+        def _fake_run(*args, **kwargs):
+            calls['n'] += 1
+            raise OSError('TEST-probe-failure')
+
+        bi.chromium_executable_candidates = lambda: ['/nonexistent/chrome']
+        bi.subprocess.run = _fake_run
+        try:
+            self.assertEqual(bi.detect_engine_version(), '')
+            self.assertEqual(bi.detect_engine_version(), '')
+            self.assertEqual(calls['n'], 1, '★ 失败后 TTL 内不得重复 spawn 子进程（热路径会被拖垮）')
+            # TTL 过期后允许再探一次（失败不能被永久缓存）
+            bi._engine_version_cache['failed_at'] = _time.monotonic() - 999
+            self.assertEqual(bi.detect_engine_version(), '')
+            self.assertEqual(calls['n'], 2, '★ TTL 过后必须允许重试（否则本进程永不自愈）')
+        finally:
+            bi.chromium_executable_candidates = original_candidates
+            bi.subprocess.run = original_run
+            bi._engine_version_cache.clear()
+
     def test_invalid_cache_is_ignored(self):
         from utils import browser_identity as bi
 

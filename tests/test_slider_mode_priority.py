@@ -97,6 +97,26 @@ class TestManualChainNoFalsePositive(unittest.TestCase):
         self.assertIn('_has_pending_verification_frame', head,
                       '★ 同上：还在验证页就不算成功')
 
+    def test_manual_wait_entry_snapshot_gate(self):
+        """★ 自查修复：入口快照失败时不得把"凭据变化"判据退化成恒为真。"""
+        src = read('kernel/slider_stealth.py')
+        idx = src.find('def _manual_login_wait')
+        self.assertGreater(idx, 0)
+        body = src[idx: idx + 7000]
+        self.assertIn('_entry_snapshot_ok', body,
+                      '入口快照失败必须显式记录，否则 _entry_pass={} 会让"变化"恒为真')
+        self.assertIn('elif not _entry_snapshot_ok:', body,
+                      '该分支必须真的参与完成判定')
+
+    def test_manual_round_flag_requires_manual_takeover(self):
+        """★ 自查修复：自动轮次的成功不得被记成"人工完成一轮"。"""
+        src = read('XianyuAutoAsync.py')
+        idx = src.find('self._manual_round_verified = ')
+        self.assertGreater(idx, 0)
+        window = src[max(0, idx - 400): idx + 400]
+        self.assertIn('_is_manual_slider_takeover_active', window,
+                      '只有人工接管在场时才允许置位 _manual_round_verified')
+
     def test_manual_round_counter_requires_verified_round(self):
         src = read('XianyuAutoAsync.py')
         self.assertIn('_manual_round_verified', src,

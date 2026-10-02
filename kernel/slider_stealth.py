@@ -13066,11 +13066,19 @@ class XianyuSliderStealth:
         _wait_started_at = time.time()
         _pass_keys = ('tfstk', 'x5sec', '_m_h5_tk')
         _entry_pass = {}
+        # ★ 复审自查修复：入口快照失败时 _entry_pass 会是 {}，随后"凭据是否变化"
+        #   会退化成"当前值 != None ⇒ 恒为真"，等于把刚修好的假完成又放回来。
+        #   所以必须显式记录"入口快照是否可用"，不可用时不得用该证据判完成。
+        _entry_snapshot_ok = False
         try:
             _entry_cookies = self._snapshot_context_cookies(self.context, page=self.page) or {}
             _entry_pass = {key: _entry_cookies.get(key) for key in _pass_keys}
+            _entry_snapshot_ok = True
         except Exception as _snap_err:
-            logger.debug(f"【{self.pure_user_id}】人工等待入口 Cookie 快照失败: {_snap_err}")
+            logger.warning(
+                f"【{self.pure_user_id}】人工等待入口 Cookie 快照失败"
+                f"（本轮不能用「新凭据」判完成，改为等满超时兜底）: {_snap_err}"
+            )
         _pending_notice_at = 0.0
         logger.warning(
             f"【{self.pure_user_id}】{reason}：浏览器将保持打开 {wait_seconds} 秒，"
@@ -13139,6 +13147,13 @@ class XianyuSliderStealth:
                                 logger.warning(
                                     f"【{self.pure_user_id}】{reason}：站点登录态已就绪，但距开始仅 "
                                     f"{_elapsed:.0f} 秒（最短驻留 {_min_dwell} 秒）——继续保持窗口等待你操作"
+                                )
+                        elif not _entry_snapshot_ok:
+                            if _now_ts - _pending_notice_at >= 30:
+                                _pending_notice_at = _now_ts
+                                logger.warning(
+                                    f"【{self.pure_user_id}】{reason}：入口快照不可用，"
+                                    f"无法用「新凭据」证据判定完成 —— 继续保持窗口，直到超时兜底回收 Cookie"
                                 )
                         elif not _changed_keys:
                             if _now_ts - _pending_notice_at >= 30:

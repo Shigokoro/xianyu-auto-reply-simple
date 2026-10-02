@@ -38,6 +38,7 @@ import glob
 import os
 import re
 import subprocess
+import time
 from typing import Any, Dict, Optional
 
 from loguru import logger
@@ -56,6 +57,12 @@ _VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)\.(\d+)$")
 _CHROMIUM_VERSION_RE = re.compile(r"(\d+\.\d+\.\d+\.\d+)")
 
 _engine_version_cache: Dict[str, Optional[str]] = {}
+
+# ★ B8 折中（2026-10-02 复审自查）：探测失败**不永久缓存**（否则本进程永不自愈），
+#   但也**不能每请求都重试** —— resolve_user_agent 在多个热路径被逐请求调用，
+#   重试会退化成"每请求 spawn 一次 chromium --version 子进程"（最坏每次 10s 超时）。
+#   用短 TTL 节流：失败后 N 秒内直接返回空串，之后允许再探一次。
+_ENGINE_PROBE_FAILURE_TTL_SECONDS = 60.0
 
 
 def normalize_version(value: Any) -> str:
@@ -109,8 +116,13 @@ def detect_engine_version(force: bool = False) -> str:
 
     只读、不启动浏览器：容器实测耗时约 50 ms，失败返回空串（调用方自行降级）。
     """
-    if not force and "value" in _engine_version_cache:
-        return _engine_version_cache["value"] or ""
+    if not force:
+        cached = _engine_version_cache.get("value")
+        if cached:
+            return cached
+        failed_at = _engine_version_cache.get("failed_at")
+        if isinstance(failed_at, float) and (time.monotonic() - failed_at) < _ENGINE_PROBE_FAILURE_TTL_SECONDS:
+            return ""  # 刚失败过：TTL 内不再 spawn 子进程，避免热路径被探测拖垮
     version = ""
     for candidate in chromium_executable_candidates():
         try:
@@ -128,12 +140,14 @@ def detect_engine_version(force: bool = False) -> str:
         except Exception as exc:  # noqa: BLE001 - 探测失败只降级，不打断链路
             logger.debug(f"读取 chromium 版本失败: {candidate} - {exc}")
             continue
-    # ★ 2026-10-02 复审修复（B8）：只缓存**成功**的探测结果。
-    #   原先失败也写 None ⇒ "启动瞬间探测失败一次，本进程永远不再重试"，
-    #   之后一直用磁盘缓存/兜底常量（有 ERROR 但不自愈）。
+    # ★ 2026-10-02 复审修复（B8）：失败不写永久缓存（原先写 None ⇒ 本进程不再重试、
+    #   用磁盘缓存或兜底常量且不自愈），改为「记录失败时刻 + 短 TTL 节流重试」。
     if version:
         _engine_version_cache["value"] = version
+        _engine_version_cache.pop("failed_at", None)
         _remember_engine_version(version)
+    else:
+        _engine_version_cache["failed_at"] = time.monotonic()
     return version
 
 
