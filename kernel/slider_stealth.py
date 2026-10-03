@@ -2314,6 +2314,157 @@ class XianyuSliderStealth:
             logger.warning(f"【{self.pure_user_id}】上下文级身份 init_script 注入失败: {exc}")
             return False
 
+    # ---------------------------------------------------------------- 人工拖动取证记录
+    # ★ 2026-10-04（用户指板：「至少记录下来」）：把**人工介入时的真实拖动**落盘。
+    #   动机（本轮实测）：生产生成器 _generate_upstream_three_phase_trajectory 的合成轨迹
+    #   与真人实测在三条指标上**完全不重叠** ——
+    #     · y_span：合成 200 次里 192 次**恰好 5.0**（y_walk 被 ±2.5 硬 clamp 撞顶）；真人 4/6/10/12/15；
+    #     · 每步纵向变化 dy_abs_mean：合成 0.53–1.01；真人 0.05–0.43；
+    #     · 回退步数 back_steps：合成 100% ≥4；真人 0/5。
+    #   要按真人分布校正生成器，先得**有真人的数据**；而真人只在 VNC 介入时出现。
+    #   ★ 红线：本记录**只落盘**，不参与任何判定，也**不进自动成功率口径**
+    #     （独立目录 manual_drags/，success.json / failure.json 与 _low_success_verdict 都不读它）。
+    _DRAG_RECORDER_DIRNAME = "manual_drags"
+    _DRAG_RECORDER_MAX_FILES = 300
+
+    def _drag_recorder_script(self) -> str:
+        """被动监听指针事件、按「按下→抬起」切分成一次拖动的最小脚本（无副作用）。"""
+        return """
+        (() => {
+          try {
+            if (window.__dshDragRec) { return; }
+            const R = {runs: [], cur: null, harvested: 0};
+            const pt = (e) => [Math.round(e.clientX * 10) / 10, Math.round(e.clientY * 10) / 10,
+                               Math.round((e.timeStamp || 0) * 10) / 10];
+            window.addEventListener('pointerdown', (e) => {
+              R.cur = {t: (e.target && e.target.id) || '', pts: [pt(e)]};
+              R.runs.push(R.cur);
+              if (R.runs.length > 40) { R.runs.shift(); R.harvested = Math.max(0, R.harvested - 1); }
+            }, true);
+            window.addEventListener('pointermove', (e) => {
+              if (R.cur && R.cur.pts.length < 3000) { R.cur.pts.push(pt(e)); }
+            }, true);
+            window.addEventListener('pointerup', () => { R.cur = null; }, true);
+            window.__dshDragRec = R;
+          } catch (err) {}
+        })();
+        """
+
+    def _install_drag_recorder(self, context=None, page=None) -> bool:
+        """把拖动记录器挂到 **context 级**（覆盖所有页面与 iframe —— 惩罚页在 baxia 弹窗 iframe 里）。"""
+        script = self._drag_recorder_script()
+        targets = []
+        if context is not None:
+            targets.append(context)
+        try:
+            page_context = getattr(page, "context", None) if page is not None else None
+        except Exception:
+            page_context = None
+        if page_context is not None and page_context is not context:
+            targets.append(page_context)
+        if page is not None:
+            targets.append(page)
+        installed = False
+        for target in targets:
+            try:
+                target.add_init_script(script)
+                installed = True
+            except Exception as exc:
+                logger.debug(f"【{self.pure_user_id}】拖动记录器注入失败: {exc}")
+        return installed
+
+    def _prune_drag_records(self, target_dir: str) -> None:
+        try:
+            files = sorted(
+                (os.path.join(target_dir, n) for n in os.listdir(target_dir) if n.endswith(".json")),
+                key=lambda path: os.path.getmtime(path),
+            )
+            for stale in files[: max(0, len(files) - self._DRAG_RECORDER_MAX_FILES)]:
+                try:
+                    os.remove(stale)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+    def _harvest_manual_drag_samples(self, outcome: str = "unknown") -> int:
+        """把页面侧累积的人工拖动样本落盘；只取上次之后新增的 run（去重），并节流 5 秒。"""
+        now = time.time()
+        try:
+            last_at = float(getattr(self, "_drag_harvest_last_at", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            last_at = 0.0
+        if now - last_at < 5.0:
+            return 0
+        self._drag_harvest_last_at = now
+
+        pages = []
+        try:
+            context = getattr(self, "context", None)
+            if context is not None:
+                pages = list(context.pages)
+        except Exception:
+            pages = []
+        if not pages:
+            page = getattr(self, "page", None)
+            if page is not None:
+                pages = [page]
+
+        probe_js = (
+            "() => { const R = window.__dshDragRec; if (!R) { return null; }"
+            " const out = R.runs.slice(R.harvested); R.harvested = R.runs.length; return out; }"
+        )
+        frames_payload = []
+        for pg in pages:
+            candidates = []
+            try:
+                candidates.append(pg)
+                candidates.extend(list(pg.frames))
+            except Exception:
+                candidates = [pg]
+            seen = set()
+            for frame in candidates:
+                if id(frame) in seen:
+                    continue
+                seen.add(id(frame))
+                try:
+                    runs = frame.evaluate(probe_js)
+                except Exception:
+                    continue
+                if not runs:
+                    continue
+                good = [r for r in runs if isinstance(r, dict) and len(r.get("pts") or []) >= 8]
+                if not good:
+                    continue
+                try:
+                    frame_url = str(getattr(frame, "url", "") or "")
+                except Exception:
+                    frame_url = ""
+                frames_payload.append({"frame_url": frame_url, "runs": good})
+
+        if not frames_payload:
+            return 0
+        try:
+            target_dir = os.path.join(trajectory_dir(), self._DRAG_RECORDER_DIRNAME)
+            os.makedirs(target_dir, exist_ok=True)
+            stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+            path = os.path.join(target_dir, f"{self.pure_user_id}_{outcome}_{stamp}.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({
+                    "user_id": self.pure_user_id,
+                    "outcome": outcome,
+                    "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    "note": "人工拖动记录：只落盘、不参与判定、不进自动成功率口径",
+                    "frames": frames_payload,
+                }, handle, ensure_ascii=False)
+            total = sum(len(item["runs"]) for item in frames_payload)
+            logger.info(f"【{self.pure_user_id}】已记录人工拖动样本 {total} 条 → {os.path.basename(path)}")
+            self._prune_drag_records(target_dir)
+            return total
+        except Exception as exc:
+            logger.debug(f"【{self.pure_user_id}】人工拖动样本写入失败: {exc}")
+            return 0
+
     def _collect_runtime_debug_info(self, search_target=None) -> Dict[str, Any]:
         runtime_targets = []
         if search_target is not None:
@@ -2856,6 +3007,8 @@ class XianyuSliderStealth:
             # 添加增强反检测脚本
             logger.info(f"【{self.pure_user_id}】添加反检测脚本...")
             self._install_stealth_init_script(self.page, browser_features)
+            # ★ 2026-10-04：人工拖动记录器（context 级 ⇒ 覆盖惩罚页所在的 baxia 弹窗 iframe）
+            self._install_drag_recorder(context=self.context, page=self.page)
             logger.info(f"【{self.pure_user_id}】浏览器初始化完成")
             
             return self.page
@@ -3427,6 +3580,8 @@ class XianyuSliderStealth:
             with open(self.success_history_file, 'w', encoding='utf-8') as f:
                 json.dump(history, f, indent=2, ensure_ascii=False)
             logger.info(f"【{self.pure_user_id}】已保存人工接管成功记录（仅作对照，不进学习池）")
+            # ★ 2026-10-04：把这次人工拖动的真实运动学一并落盘（只记录，不进任何口径）
+            self._harvest_manual_drag_samples(outcome="manual_success")
             return True
         except Exception as exc:
             logger.warning(f"【{self.pure_user_id}】保存人工接管成功记录失败（不影响主链路）: {exc}")
@@ -7532,9 +7687,18 @@ class XianyuSliderStealth:
                 bump_t = (t - 0.82) / 0.18
                 bump = overshoot * math.sin(bump_t * math.pi)
             x = distance * eased + distance * bump
-            # Y 随机游走：速度越快抖动越大，限制在 ±2.5px
-            y_walk += random.gauss(0, 0.4 + 1.3 * v_now)
-            y_walk = max(-2.5, min(2.5, y_walk))
+            # ★ 2026-10-04（按真人实测分布校正）：原写法 ±2.5 硬 clamp + 每步 gauss(0, 0.4+1.3v)
+            #   在 200 次采样里造出两条**机器痕迹**（与 20 次 VNC 真人拖动完全不重叠）：
+            #     · y_span：192/200 **恰好 5.0** —— 随机游走几乎每次撞到 ±2.5 天花板，
+            #       纵向漂移分布退化成"边界上的点质量"；真人 p50=10 / p75=13 / max=25。
+            #     · 每步纵向变化 dy_abs_mean：全部 ≥0.53；真人全部 ≤0.43（中位 0.19）——
+            #       真手是**低频平滑漂移**（总跨度大、单步改动小），原写法是每步加粗噪。
+            #   改为：步长按真人量级（sd≈0.15–0.37 ⇒ 每步 |Δy| 中位≈0.20），边界放宽到 ±12
+            #   （随机游走累积后跨度≈10px 量级，且不再大概率撞顶）。
+            #   注：dt 与超调**刻意不动** —— 那两项的差异可能是 VNC 60Hz 采样与本探针页
+            #   轨道有边界造成的（见交接 §11.3），凭它调参属过拟合测量装置。
+            y_walk += random.gauss(0, 0.15 + 0.22 * v_now)
+            y_walk = max(-12.0, min(12.0, y_walk))
             # 点间延迟：8~45ms 对数正态，与速度负相关（快时短、慢时长）
             delay = (0.007 + 0.016 * (1.0 - v_now)) * math.exp(random.gauss(0, 0.32))
             delay = max(0.004, min(0.050, delay))
@@ -7555,7 +7719,7 @@ class XianyuSliderStealth:
             y_walk = y_walk * 0.6 + random.gauss(0, 0.3)
             trajectory.append((
                 distance + random.uniform(-1.0, 1.0),
-                max(-2.0, min(2.0, y_walk)),
+                max(-12.0, min(12.0, y_walk)),
                 random.uniform(0.012, 0.035),
             ))
 
@@ -10063,6 +10227,7 @@ class XianyuSliderStealth:
                         }
                         self._attach_stage_state(search_target)
                         self._merge_runtime_feedback(search_target)
+                        self._harvest_manual_drag_samples(outcome="verdict_failure")
                         self._save_debug_snapshot(f"failure__{target_name}_keyword", search_target)
                         logger.info(f"【{self.pure_user_id}】检测到验证失败关键词，验证失败")
                         return True
@@ -10087,6 +10252,7 @@ class XianyuSliderStealth:
                             }
                             self._attach_stage_state(search_target)
                             self._merge_runtime_feedback(search_target)
+                            self._harvest_manual_drag_samples(outcome="verdict_failure")
                             self._save_debug_snapshot(f"failure__{target_name}_selector", search_target)
                             logger.info(f"【{self.pure_user_id}】检测到验证失败提示元素，验证失败")
                             return True
@@ -11935,6 +12101,8 @@ class XianyuSliderStealth:
         #   这里用 lite 段：完整脚本会覆盖 document.fonts / EventTarget / Performance.now / Date，
         #   实测会让有头登录页白屏（见 login_with_password_playwright 内注释）。
         self._apply_identity_init_script_on_context(context, browser_features, mode_override="lite")
+        # ★ 2026-10-04：密码登录链路同样挂人工拖动记录器
+        self._install_drag_recorder(context=context)
 
         # ★ 2026-10-02（修 A 的基线）：记录本轮启动时的 x5 系凭据指纹 ——
         #   干净上下文在启动时就注入了账号历史 Cookie（含 x5sec/x5secdata），
