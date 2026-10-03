@@ -100,6 +100,9 @@ if ($SuiteContainer -eq $Container) {
 #     · docs/          文档，P7 的整树 rsync 会带上，但不影响运行
 #       ★ 例外：docs/contract/ 是**测试夹具**（容器用例读那四份 JSON），必须同步
 #     · *.ps1          Windows 侧操作工具（容器里不会执行）
+#       ★ 例外：tools/gate.ps1 —— 2026-10-04 起它被**容器用例读**
+#         （tests/test_log_paths.py::TestGateIsolatesProductionLogs 断言第 2 道带 XY_LOG_DIR
+#          隔离），所以它必须同步；否则用例读的是过期副本，守卫形同虚设。
 if ($DeployRoot -and (Test-Path $DeployRoot)) {
     # ★ core.quotepath=false：git 默认会把非 ASCII 路径**八进制转义**成
     #   "\345\220\257..." 这样的串，Test-Path 会直接报 "Illegal characters in path"。
@@ -108,7 +111,8 @@ if ($DeployRoot -and (Test-Path $DeployRoot)) {
     $changed = (git -c core.quotepath=false show --name-only --pretty=format: HEAD |
                 Where-Object { $_ -and ($_ -notmatch '^"') -and ($_ -notmatch '\\[0-7]{3}') -and
                                (Test-Path -LiteralPath $_) -and
-                               ($_ -notmatch '^docs/(?!contract/)') -and ($_ -notmatch '\.ps1$') })
+                               ($_ -notmatch '^docs/(?!contract/)') -and
+                               (($_ -notmatch '\.ps1$') -or ($_ -eq 'tools/gate.ps1')) })
     $mismatch = @()
     foreach ($f in $changed) {
         $deployFile = Join-Path $DeployRoot $f
@@ -138,7 +142,15 @@ Add-Result 'AST 契约' ($contract -match '契约一致') '基线 206 / 现存 1
 
 # ---------------------------------------------------------------- 2. 运行时路由表门禁
 Write-Head '2. 运行时路由表门禁（容器）'
-$runtime = (Invoke-Rsh "docker exec -w /app $Container python3 tools/api_contract.py runtime-check 2>&1 | tail -2" 300)
+#   ★ 2026-10-04 修（对照复现，非推测）：这一道原来**没带 XY_LOG_DIR**，而 runtime-check 会
+#     `import reply_server`（tools/api_contract.py:244）⇒ 模块级 setup_file_logging()
+#     （reply_server.py:1187）把 loguru sink 挂到 file_log_collector._LOG_DIR 的**默认值**
+#     = /app/logs = **生产日志目录**，于是每跑一次门禁，当天那本生产日志就多出 4 行
+#     （文件日志收集器已启动 / Web服务器启动 / register_crud ×3）。
+#     实测对照：跑这条命令前生产日志命中数 2，跑完 3（新增 00:23:06.096 一行）；
+#     而 00:15:53–00:18:16 那次门禁的 00:15:58 那 4 行就是本道写的。
+#     第 3 道（用例）2026-09-17 就隔离了，本道漏了 —— DESIGN-REQUIREMENTS §5「日志也要隔离」。
+$runtime = (Invoke-Rsh "docker exec -w /app -e XY_LOG_DIR=/tmp/l4-test-logs $Container python3 tools/api_contract.py runtime-check 2>&1 | tail -2" 300)
 $runtimeLine = ($runtime -split "`n" | Where-Object { $_ -match '运行时基线' } | Select-Object -Last 1)
 Write-Host "  $($runtimeLine.Trim())"
 Add-Result '运行时路由表' ($runtime -match '运行时基线 206 条 / 当前 206 条') $(if ($runtimeLine) { $runtimeLine.Trim() } else { '未见基线行' })
@@ -170,6 +182,14 @@ $residue = (Invoke-Rsh "docker exec -e SQL_LOG_ENABLED=false -w /app $Container 
 $residueLine = ($residue -split "`n" | Where-Object { $_ -match '残留扫描' } | Select-Object -Last 1)
 Write-Host "  $($residueLine.Trim())"
 Add-Result '残留为空' ($residue -match '残留扫描:\s*\{\}\s*\(干净\)') $(if ($residueLine) { $residueLine.Trim() } else { '未见残留行' })
+
+# ---------------------------------------------------------------- 收尾：清掉本轮测试日志
+#   第 2 / 3 道都把日志写进容器 /tmp/l4-test-logs；跑完删掉，别在 /tmp 里留残留。
+#   这是清理、不是判据 —— 失败只提示，不影响门禁结果。
+#   注意：Invoke-Rsh 会给输出追加 "---EXIT:n---"，所以要先剔掉它再判断"有没有真输出"，
+#   否则这条提示恒真（假阳性）。
+$cleanup = ((Invoke-Rsh "docker exec $Container rm -rf /tmp/l4-test-logs" 120 | Out-String) -replace '---EXIT:\d+---', '').Trim()
+if ($cleanup) { Write-Host "  （清理 /tmp/l4-test-logs 有输出: $cleanup）" -ForegroundColor Yellow }
 
 # ---------------------------------------------------------------- 汇总
 Write-Head '门禁汇总'

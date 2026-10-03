@@ -189,5 +189,108 @@ class RecorderStructureTest(unittest.TestCase):
             self.assertNotIn(banned, script, f"记录器不得出现 {banned}")
 
 
+class AutoDriveLabelingTest(unittest.TestCase):
+    """★ 2026-10-04 追加：拖动样本必须能区分「自动化合成」与「真人」。
+
+    动机（实测，非推测）：首份样本
+    `言情诗心_verdict_failure_20261004_003400_058596.json` 里 3 条拖动 —— 第 1 条
+    n=143 / dur=4889ms / y_span=459.1 是 `_perform_pre_drag_random_activity` 的机器轨迹，
+    另两条（y_span 6 / 5，dt_med 16–17ms）才像人手。文件里**没有来源字段** ⇒ 只能靠指标猜，
+    而 §11.4-1 要拿这批数据给 y(t) 建模 —— 猜错就会把机器轨迹当真人样本。
+
+    做法：自动化驱动前后在页面打 `window.__dshAutoDrive`，记录器在 pointerdown 时快照它；
+    只加字段，**不改任何判定口径**（记录器仍然只落盘）。
+    """
+
+    MINE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "kernel", "slider_stealth.py")
+
+    def _src(self):
+        with io.open(self.MINE, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_recorder_snapshots_auto_flag_on_pointerdown(self):
+        """阳性：记录器脚本必须读标记，并把它写进每条 run。"""
+        js = XianyuSliderStealth.__new__(XianyuSliderStealth)._drag_recorder_script()
+        self.assertIn("__dshAutoDrive", js, "记录器必须读自动化驱动标记")
+        self.assertIn("auto:", js, "每条 run 必须带 auto 字段")
+
+    def test_mark_auto_drive_covers_pages_and_frames(self):
+        """标记要打到 page 和它的 iframe 上（baxia 弹窗的滑块在 iframe 里）。"""
+        frame = _FakeFrame([])
+        page = _FakePage(runs=[], frames=[frame])
+        slider = _slider(context=_FakeContext([page]), page=page)
+        marked = slider._mark_auto_drive(True)
+        self.assertGreaterEqual(marked, 2, "page + iframe 都要打标记，实测 %d" % marked)
+        self.assertEqual(frame.evaluated, 1)
+
+    def test_auto_drive_window_clears_flag_on_exception(self):
+        """阴性对照：窗口内抛异常也必须清标记 —— 否则之后的真人拖动会被误标成 auto。"""
+        page = _FakePage(runs=[], frames=[])
+        slider = _slider(context=_FakeContext([page]), page=page)
+        calls = []
+        fake = lambda *a, **k: (calls.append(a[0]), 1)[1]
+        with mock.patch.object(slider, "_mark_auto_drive", side_effect=fake):
+            with self.assertRaises(RuntimeError):
+                with slider._auto_drive_window():
+                    raise RuntimeError("boom")
+        self.assertEqual(calls, [True, False])
+
+    def test_generated_payload_keeps_auto_field(self):
+        """落盘的 run 必须原样带上 auto 字段（否则守卫等于白加）。"""
+        run = _run(12)
+        run["auto"] = True
+        frame = _FakeFrame([run])
+        page = _FakePage(runs=[], frames=[frame])
+        slider = _slider(context=_FakeContext([page]))
+        tmp = tempfile.mkdtemp(prefix="dragrec-")
+        with mock.patch.dict(os.environ, {"XY_TRAJECTORY_DIR": tmp}):
+            self.assertEqual(slider._harvest_manual_drag_samples(outcome="verdict_failure"), 1)
+        d = os.path.join(tmp, "manual_drags")
+        with io.open(os.path.join(d, os.listdir(d)[0]), encoding="utf-8") as fh:
+            payload = json.load(fh)
+        self.assertIs(payload["frames"][0]["runs"][0]["auto"], True)
+        self.assertIn("auto=true", payload["note"], "note 要写明 auto 字段的含义")
+
+    def test_every_mouse_driver_is_instrumented_or_allowlisted(self):
+        """结构守卫：所有会驱动鼠标的函数都必须被显式处置。
+
+        `_auto_drive_window` 只包了「能产生 ≥8 点拖动」的那两个。其余只 move 或只 click
+        （click 产生的 run 只有 1 个点，被 harvest 的 >=8 过滤掉）—— 但**必须在白名单里写明
+        理由**：将来新增驱动器时这条会红，提醒先把它纳入标记，否则机器轨迹会被标成
+        auto=false，也就是**伪装成真人**。
+        """
+        tree = ast.parse(self._src())
+        drivers = set()
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.FunctionDef):
+                continue
+            for sub in ast.walk(node):
+                if (isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute)
+                        and sub.func.attr in ("move", "down", "up", "click")
+                        and isinstance(sub.func.value, ast.Attribute)
+                        and sub.func.value.attr == "mouse"):
+                    drivers.add(node.name)
+        self.assertTrue(drivers, "扫描不到任何鼠标驱动 —— 守卫前提不成立（阳性对照）")
+        allowlist = {
+            "simulate_slide": "instrumented（唯一 down+move+up）",
+            "_perform_pre_drag_random_activity": "instrumented（move+click，能造出长 run）",
+            "click_to_reset_slider": "只 click ⇒ run 仅 1 点，被 >=8 过滤",
+            "_click_first_activation_target": "只 click ⇒ run 仅 1 点",
+            "_simulate_human_page_behavior": "只 move，无 pointerdown ⇒ 不产生 run",
+            "_warmup_slider_context": "只 move，无 pointerdown ⇒ 不产生 run",
+            "run": "只 move，无 pointerdown ⇒ 不产生 run",
+        }
+        unknown = sorted(drivers - set(allowlist))
+        self.assertEqual(unknown, [],
+                         "新增鼠标驱动未处置: %s（先纳入 _auto_drive_window，或写明为何不会产生 run）" % unknown)
+
+    def test_drag_call_sites_are_inside_the_auto_drive_window(self):
+        """结构守卫：拖动调用点必须在窗口内，否则标记永远打不上。"""
+        src = self._src()
+        self.assertGreaterEqual(src.count("with self._auto_drive_window():"), 3,
+                                "至少 3 处调用点（solve_slider ×2、run ×1）要在窗口内")
+        self.assertIn("_slide_ok = self.simulate_slide(", src)
+
 if __name__ == "__main__":
     unittest.main()

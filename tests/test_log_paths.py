@@ -132,5 +132,58 @@ class TestSourceGuards(unittest.TestCase):
                               text + " 是例行高频日志，不该用 warning（实测 7,434 条/天，占日志 16.7%）")
 
 
+class TestGateIsolatesProductionLogs(unittest.TestCase):
+    """门禁不得把日志写进**生产日志目录**（2026-10-04 对照复现后钉住）。
+
+    事故（实测，不是推测）：
+      tools/gate.ps1 第 2 道在**生产容器**里跑
+          python3 tools/api_contract.py runtime-check
+      而该命令会 import reply_server（tools/api_contract.py:244）⇒ 模块级
+      setup_file_logging()（reply_server.py:1187）把 loguru sink 挂到
+      file_log_collector._LOG_DIR 的默认值 = /app/logs = 生产日志目录，
+      于是每跑一次门禁，当天那本生产日志就多出 4 行 app 启动日志。
+      对照复现：跑这条命令前命中数 2、跑完 3（新增 00:23:06.096）。
+      第 3 道（容器用例）2026-09-17 就隔离了，第 2 道漏了。
+
+    守卫的前提：tools/gate.ps1 必须同步到部署源（gate.ps1 的「部署源一致性」已把它
+    纳入检查 —— 否则这里读的是过期副本，守卫形同虚设）。
+    """
+    GATE = "tools/gate.ps1"
+    RUNTIME_CHECK = "tools/api_contract.py runtime-check"
+    UNIT_TEST_CMD = "python3 -m unittest"
+
+    @staticmethod
+    def _isolates_logs(command: str) -> bool:
+        """该 docker exec 命令是否把 XY_LOG_DIR 指到别处（= 不写生产日志目录）。"""
+        return "-e XY_LOG_DIR=" in command
+
+    def _gate_lines(self):
+        with open(os.path.join(PROJECT_ROOT, self.GATE), encoding="utf-8") as fh:
+            return fh.read().splitlines()
+
+    def test_runtime_check_step_isolates_logs(self):
+        hits = [ln for ln in self._gate_lines()
+                if self.RUNTIME_CHECK in ln and "docker exec" in ln]
+        self.assertEqual(1, len(hits), "运行时路由表那道应只有一条 docker exec 命令，实测 %d 条" % len(hits))
+        self.assertTrue(bool(self._isolates_logs(hits[0])),
+                        "第 2 道必须带 -e XY_LOG_DIR=<tmp>：runtime-check 会 import reply_server，"
+                        "否则 4 行启动日志写进生产日志（已对照复现）")
+
+    def test_suite_step_still_isolates_logs(self):
+        """阳性对照：已知带隔离的第 3 道（2026-09-17 加）必须仍被判为「已隔离」。"""
+        hits = [ln for ln in self._gate_lines()
+                if self.UNIT_TEST_CMD in ln and "docker exec" in ln]
+        self.assertTrue(bool(hits), "找不到容器用例那一道命令")
+        self.assertTrue(all(bool(self._isolates_logs(ln)) for ln in hits),
+                        "第 3 道的 XY_LOG_DIR 隔离不能丢")
+
+    def test_detector_has_negative_control(self):
+        """阴性对照：探针本身要能报「没隔离」—— 否则上面两条断言恒真，等于没测。"""
+        self.assertFalse(self._isolates_logs(
+            "docker exec -w /app c python3 tools/api_contract.py runtime-check"))
+        self.assertTrue(self._isolates_logs(
+            "docker exec -w /app -e XY_LOG_DIR=/tmp/l4-test-logs c python3 tools/api_contract.py runtime-check"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

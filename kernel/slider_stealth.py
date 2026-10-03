@@ -20,6 +20,7 @@ import re
 import sys
 import socket
 import signal
+from contextlib import contextmanager
 from datetime import datetime
 from urllib.parse import parse_qs, quote_plus, urlencode, urlparse
 from playwright.sync_api import sync_playwright as playwright_sync_playwright, ElementHandle
@@ -2326,6 +2327,9 @@ class XianyuSliderStealth:
     #     （独立目录 manual_drags/，success.json / failure.json 与 _low_success_verdict 都不读它）。
     _DRAG_RECORDER_DIRNAME = "manual_drags"
     _DRAG_RECORDER_MAX_FILES = 300
+    #   ★ 2026-10-04：自动化驱动窗口的页面侧标记名。拖动记录器在 pointerdown 时快照它，
+    #   给每条 run 写 auto 字段 —— 否则机器合成的拖动与真人拖动在文件里分不出来。
+    _AUTO_DRIVE_FLAG = "__dshAutoDrive"
 
     def _drag_recorder_script(self) -> str:
         """被动监听指针事件、按「按下→抬起」切分成一次拖动的最小脚本（无副作用）。"""
@@ -2337,7 +2341,9 @@ class XianyuSliderStealth:
             const pt = (e) => [Math.round(e.clientX * 10) / 10, Math.round(e.clientY * 10) / 10,
                                Math.round((e.timeStamp || 0) * 10) / 10];
             window.addEventListener('pointerdown', (e) => {
-              R.cur = {t: (e.target && e.target.id) || '', pts: [pt(e)]};
+              R.cur = {t: (e.target && e.target.id) || '',
+                       auto: window.__dshAutoDrive === true,
+                       pts: [pt(e)]};
               R.runs.push(R.cur);
               if (R.runs.length > 40) { R.runs.shift(); R.harvested = Math.max(0, R.harvested - 1); }
             }, true);
@@ -2349,6 +2355,63 @@ class XianyuSliderStealth:
           } catch (err) {}
         })();
         """
+
+    def _mark_auto_drive(self, active: bool, page=None) -> int:
+        """在「自动化正在驱动鼠标」的窗口上打/清页面侧标记，供拖动记录器区分来源。
+
+        为什么必须有它（2026-10-04 实测）：记录器是**被动监听指针事件**的，而 Playwright 合成的
+        事件与 VNC 真人事件在 JS 层同样 isTrusted —— 靠事件本身分辨不出来。首份样本
+        `言情诗心_verdict_failure_20261004_003400_058596.json` 3 条拖动里，第 1 条
+        n=143 / dur=4889ms / y_span=459.1 是 `_perform_pre_drag_random_activity` 的机器轨迹，
+        另两条（y_span 6 / 5，dt_med 16–17ms）才像人手；文件里没有来源字段就只能靠指标猜。
+
+        本方法只写一个页面变量，**不参与任何判定**（红线不变：记录器只落盘）。
+        """
+        script = "() => { try { window.%s = %s; } catch (e) {} }" % (
+            self._AUTO_DRIVE_FLAG, "true" if active else "false")
+        targets = []
+        try:
+            context = getattr(self, "context", None)
+            if context is not None:
+                targets.extend(list(context.pages))
+        except Exception:
+            pass
+        explicit = page if page is not None else getattr(self, "page", None)
+        if explicit is not None:
+            targets.append(explicit)
+        marked = 0
+        seen = set()
+        for pg in targets:
+            try:
+                frames = [pg] + list(pg.frames)
+            except Exception:
+                frames = [pg]
+            for frame in frames:
+                if id(frame) in seen:
+                    continue
+                seen.add(id(frame))
+                try:
+                    frame.evaluate(script)
+                    marked += 1
+                except Exception:
+                    continue
+        return marked
+
+    @contextmanager
+    def _auto_drive_window(self, page=None):
+        """自动化驱动窗口：进入打标记、退出必清（异常也清）。
+
+        只包「会下发 down/move/up 或点击」的那几段 —— 窗口之外发生的指针拖动才判定为真人。
+        结构守卫见 tests/test_manual_drag_recorder.py::AutoDriveLabelingTest。
+        """
+        self._mark_auto_drive(True, page=page)
+        try:
+            yield
+        finally:
+            try:
+                self._mark_auto_drive(False, page=page)
+            except Exception as exc:
+                logger.debug(f"【{self.pure_user_id}】清除自动化驱动标记失败: {exc}")
 
     def _install_drag_recorder(self, context=None, page=None) -> bool:
         """把拖动记录器挂到 **context 级**（覆盖所有页面与 iframe —— 惩罚页在 baxia 弹窗 iframe 里）。"""
@@ -2454,7 +2517,9 @@ class XianyuSliderStealth:
                     "user_id": self.pure_user_id,
                     "outcome": outcome,
                     "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                    "note": "人工拖动记录：只落盘、不参与判定、不进自动成功率口径",
+                    "note": ("拖动记录：只落盘、不参与判定、不进自动成功率口径。"
+                             "每条 run 的 auto 字段 = 是否在「自动化驱动窗口」内采集："
+                             "auto=true 是机器合成的拖动，只有 auto=false 才可能是真人"),
                     "frames": frames_payload,
                 }, handle, ensure_ascii=False)
             total = sum(len(item["runs"]) for item in frames_payload)
@@ -10449,7 +10514,9 @@ class XianyuSliderStealth:
             return False
 
         # 自动轨迹前的无效操作（随机游走/悬停/空白点击），每次实例最多执行一次
-        self._perform_pre_drag_random_activity()
+        #   ★ 在「自动化驱动窗口」内执行 —— 记录器据此把这段点位标成 auto（不参与判定）
+        with self._auto_drive_window():
+            self._perform_pre_drag_random_activity()
 
         original_max_retries = max_retries
         # ★ 2026-10-02（用户指板）：成功率过低时把每轮尝试次数收敛到 1 次（默认），
@@ -10626,8 +10693,10 @@ class XianyuSliderStealth:
                     logger.error(f"【{self.pure_user_id}】轨迹生成失败")
                     continue
                 
-                # 4. 模拟滑动
-                if not self.simulate_slide(slider_button, trajectory):
+                # 4. 模拟滑动（自动化驱动窗口：记录器据此把这段点位标 auto，不参与判定）
+                with self._auto_drive_window():
+                    _slide_ok = self.simulate_slide(slider_button, trajectory)
+                if not _slide_ok:
                     logger.error(f"【{self.pure_user_id}】滑动模拟失败")
                     continue
                 
@@ -14283,7 +14352,8 @@ class XianyuSliderStealth:
                         logger.warning(f"【{self.pure_user_id}】等待人工滑块验证超时、VNC 断开或窗口已关闭")
                 else:
                     # 自动滑块
-                    self._perform_pre_drag_random_activity()
+                    with self._auto_drive_window():
+                        self._perform_pre_drag_random_activity()
                     success = self.solve_slider(max_retries=self.slider_max_retries)
 
                     # 自动失败且此时有人在 VNC 前：转人工等待，不要直接关掉验证窗口。

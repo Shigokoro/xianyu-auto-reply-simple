@@ -257,3 +257,88 @@
 3. **探针页的度量口径**：人手样本的 `x_total` 279–353px（拖到边界），合成恒 258 —— 比对时看 `y_span`/`dy_abs_mean`，别用 `x_total`。
 4. **远端命令禁令**（本轮踩过）：命令里含 `| & ; > < $ \`` → 会被某层当管道/重定向执行（我因此误启了 x11vnc/fluxbox）。要过滤就**把原始输出取回本地筛**，别在 `sh -c '...'` 里塞元字符。
 5. **容器里跑 /tmp 脚本要显式 `PYTHONPATH=/app`**：`python3 /tmp/x.py` 只把 `/tmp` 加进 `sys.path`，`import kernel` 会失败。
+
+## 12. 第六棒（2026-10-04 凌晨 · 接续 v6）：门禁日志隔离修复 + 拖动记录器来源标注 + 容器重启
+
+> ★ 接续入口在本节。本棒**已重启**（2026-10-04 00:33:32）：`ae06fb2` + 本棒改动均已生效。
+
+### 12.1 基线与环境（实测）
+
+| 项 | 值 |
+|---|---|
+| 接手第一件事 | 原样跑门禁订基线：**904 用例 / 7 项全绿**（HEAD `ae06fb2`，工作树干净） |
+| 容器 | 本棒 00:33:32 重启 → healthy · /health 200 · **Traceback 0** · 账号在线（00:34:49 WebSocket 起、持续收消息） |
+| 重启后功能核验 | `tools/p5_post_restart_verify.py` → `ROUTE TABLE: total=206` · `HEALTH 200` · `LOGIN 200` · **`VERDICT=PASS FAILS=[]`** |
+| 产物核对（不是看工具 ok） | `/app/kernel/slider_stealth.py` md5 = `642eea45…` = 本地 HEAD 版；PID 1 `ELAPSED` 晚于部署时间 ⇒ 新代确已装入 |
+
+### 12.2 本棒改了什么
+
+| # | 问题（证据） | 修法 |
+|---|---|---|
+| A | **门禁往生产日志写日志**：`tools/gate.ps1` 第 2 道在生产容器跑 `python3 tools/api_contract.py runtime-check` 但**没带 `XY_LOG_DIR`**；该命令会 `import reply_server`（`tools/api_contract.py:244`）⇒ 模块级 `setup_file_logging()`（`reply_server.py:1187`）把 loguru sink 挂到 `/app/logs` = **生产日志目录**，每跑一次门禁多 4 行 | 第 2 道加 `-e XY_LOG_DIR=/tmp/l4-test-logs`（+ 收尾清理该目录）。另：`tools/gate.ps1` 现被容器用例读，故把它加入「部署源一致性」的单文件例外 |
+| B | **拖动记录器分不出机器/真人**：记录器是被动监听指针事件，而 Playwright 合成事件与 VNC 真人事件在 JS 层**同样 `isTrusted`** ⇒ 首份样本 3 条里第 1 条就是 `_perform_pre_drag_random_activity` 的机器轨迹，且文件里**没有来源字段** | 新增 `_AUTO_DRIVE_FLAG` / `_mark_auto_drive` / `_auto_drive_window`：驱动前后在 page+iframe 上打标记，记录器在 `pointerdown` 快照成 `auto` 字段。**只加字段，不改任何判定口径** |
+
+证据（A：A/B 对照复现，不是推测）：
+
+* 修前：跑一次那条 `runtime-check`，生产日志当天那本「Web服务器启动」命中数 **2 → 3**（新增 `00:23:06.096`）。
+* 归因：本棒那次门禁跑在 **00:15:53–00:18:16**，而 `00:15:58.446` 那 4 行正落在窗口内。
+* 修后：连跑两次门禁，命中数**保持 3 不变**；把同一条命令带 `-e XY_LOG_DIR=/tmp/dsh-iso-test` 跑，日志确实落到 `/tmp/dsh-iso-test/{realtime.log,xianyu_2026-10-04.log}`。
+* 守卫：`tests/test_log_paths.py::TestGateIsolatesProductionLogs` 3 条（阳性 + 第 3 道阳性对照 + 检测器阴性对照）。
+
+守卫（B）：`tests/test_manual_drag_recorder.py::AutoDriveLabelingTest` 6 条，含**鼠标驱动白名单**结构守卫 —— 将来新增鼠标驱动会当场红，防止机器轨迹被标成 `auto=false`（= 伪装成真人）。
+
+### 12.3 首份拖动样本（记录器实证）与它的解释边界
+
+`trajectory_history/manual_drags/言情诗心_verdict_failure_20261004_003400_058596.json`（00:34:00 落盘，3 条）：
+
+| # | n | dur | y_span | dy_abs_mean | dt_med | 判读 |
+|---|---|---|---|---|---|---|
+| 1 | 143 | 4889ms | 459.1 | 12.848 | 24.7ms | **机器**（`_perform_pre_drag_random_activity` 的随机游走/点击） |
+| 2 | 50 | 1078ms | 6 | 0.265 | 16.0ms | 动力学落进真人区间（真人：y_span p50≈10、dy_abs_mean ≤0.43、dt_med≈16.6ms） |
+| 3 | 19 | 428ms | 5 | 0.611 | 17.0ms | 像真人，但 `dy_abs_mean` 超出真人上限 0.43 |
+
+★ **不要把这张表当「真人 y(t) 已到手」**：该文件是**改动前**的记录器落的，没有 `auto` 字段，
+第 2/3 条的归属**无法确证**（只能凭指标）。它们是**候选**；要拿到**可确证**的真人 y(t)，
+等下一份带 `auto=false` 的记录。
+
+### 12.4 重启后的自动链路实测（00:33:32–00:35:05）
+
+1. 00:33:32 首轮 Token 刷新 → 风控 → 滑块；00:33:33 新代码生效（`init_browser:2866`、`run:14097`、`solve_slider:10459` —— 行号已随新代位移）。
+2. 00:33:34 注入 65 Cookie + **full 级反检测（页面级 + 上下文级）**；00:33:35–37 `_warmup_slider_context` 预热 goofish.com → goofish.com/im；**00:33:37.532 导航到 punish URL**。
+3. **00:33:45.159 在 Frame 0 找到真滑块**（`#nc_1_n1z` + `#nc_1_n1t`）—— 自动链路**确实拖了**，不是「跳过」。
+4. 00:33:46.699「近期失败压力过高 ⇒ 改用真人风格高保真轨迹」68 点 / 258.3px；00:33:52–56 拖完。
+5. 00:33:59.958 判 nc 判负（「验证失败，点击框体重试」）；00:34:00.014 `stage_state=nc_rejected_retry_state`（§11.3 的换段态在**自动**分支也落到了）。
+6. 00:34:00.398 `_should_abort_token_refresh_slider_flow_after_failure`（`slider_stealth.py:1539-1558`）命中**已知 hard reject(6fsv4)** ⇒ **提前结束、不再重试**。
+7. 00:34:00.680 因 VNC 在场 ⇒ **转人工等待 600 秒**（`c20131a` 的修复生效）。
+8. **00:34:22.119 判定人工接管成功**（依据「滑块容器已消失」）；**00:34:38 拿到新 x5sec（长度 190）+ x5sectag=516945**（`[已变化]` 是硬证据）；**00:34:45.143 Token刷新成功**。
+9. 00:35:05 浏览器刷新 Cookie：`tfstk` 等更新。
+
+★ 关于「闲鱼的滑块是不是被跳过了」（用户当天两次追问）——三层回答，都有出处：
+
+* **token_refresh 链路里没有「闲鱼页滑块」这一步**：`_warmup_slider_context`（`slider_stealth.py:2645`）只把 goofish.com / goofish.com/im 当**预热**（goto + 随机鼠标移动），**不查找、不处理**那里的任何滑块；真正的入口 URL 来自 token 接口响应（`_handle_captcha_verification` 读 `data.url`），`run()` 直接 `导航到URL` 到阿里 punish 页。**不是被跳过，是这一步不存在。**
+* goofish /im 上那个 baxia 弹窗滑块，按 §3-1 的 41 份快照，就是**同一条 punish 链接装在 iframe 里** —— 同一个滑块的两种装法，不是「闲鱼滑块 → 阿里滑块」两段。
+* 观众看到的「跳过」还有第二层含义：命中**已知 hard reject** 时 `solve_slider` **提前结束、不重试**（上面第 6 步）。这是有意设计（注释：尽快交还外层走账密恢复），但**外层没接** —— 见 §12.6-1。
+
+⇒ 自动成功率结论不变：**首拖仍判负（当天 attempt_1 累计已 215 次 / 成功 0）**，人工接管又一次把会话救回来了。
+「连续 3 天自动全败而人工每次都能过」计数**目前仍是 2 天（10-02、10-03）**；10-04 当天尚未结束。
+
+### 12.5 本棒踩的坑（可执行）
+
+1. **别拿「我以为现在几点」判断日志是否停更**：本棒一度以为生产日志「冻结 15 分钟」，实际是我把本地时刻估错了 —— 远端 `date -u` 与本地 UTC 只差 2 秒。**先量当前时刻，再判「陈旧」。**
+2. **`Invoke-Rsh` 会给输出追加 `---EXIT:n---`**：拿它做「有没有输出」的判据会**恒真**（本棒第一版清理提示就这么写成假阳性）。要先 `-replace '---EXIT:\d+---',''`。
+3. **`.ps1` 一旦被容器用例读，它就不再是「纯 Windows 侧工具」**：`gate.ps1` 的「部署源一致性」原本把 `*.ps1` 全排除，本棒为 `tools/gate.ps1` 开了单文件例外 —— 否则用例读的是**过期副本**，守卫形同虚设。
+4. **TS 里没有 Python 式的相邻字面量拼接**：写多行替换串时用相邻字符串会直接 `Expected ',', got 'string literal'`；多行内容用数组 `.join("\n")`。
+5. **复盘 · 我自己造成的生产副作用（如实记）**：为定位日志污染，我**直接在生产容器跑了那条 `runtime-check`**，副作用是 ①生产日志多 4 行（00:23:06）②打开了生产库并执行 `CREATE INDEX IF NOT EXISTS`（幂等 DDL，无数据变更）。更干净的等价做法：先带 `-e XY_LOG_DIR=/tmp/...` 跑一遍证明「日志会落到那里」，再对照 `gate.ps1` 缺该参数 —— 结论一样、**零生产写入**。
+
+### 12.6 待用户拍板 / 未做
+
+1. **硬拒绝后自动走账密恢复**：用户已拍板**接上**，但本棒**未实装**（只做到确认它会提前结束）。现状：判硬拒绝后返回，外层 `_refresh_token_impl` 只做 `slider_failed` 600s 退避，**没有**触发 `login_with_password_playwright`。
+2. **`dt` / `back_steps` 仍未动**：需要**真 NC 控件**上的对照 —— 探针页的 `dt_med=16.6ms` 是 VNC/X 60Hz 采样产物，`back_steps=0` 可能是探针页轨道有边界造成的任务假象。拿它们调生成器 = **过拟合测量装置**。
+3. **`y_span` 建模**：等带 `auto=false` 的样本，先看真人 y(t) 的原始形状，**不要继续调参**。
+4. 上游三项（`362938fa` / `b490495c` / `b82a6a0c`）仍未实装；`static/` 是否纳入身份扫描仍待定。
+
+### 12.7 定时提醒（本棒已在新会话重建）
+
+* id：`schedule-58737d5a-a107-4c5f-a8fa-28ac5ae0a97c`；daily 10:00:00 Asia/Shanghai。
+* 旧会话的 `schedule-b6c6d0de-…` 随旧会话归档；新提醒正文在原内容上补了 ⑤（manual_drags 复查）与 ⑥（门禁日志隔离的复查动作：跑完门禁生产日志**不应**新增「Web服务器启动」行）。
+
