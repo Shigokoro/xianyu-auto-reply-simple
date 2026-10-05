@@ -18278,6 +18278,17 @@ class XianyuLive:
                     async with await self._create_websocket_connection(headers) as websocket:
                         self.ws = websocket
                         self._connection_guard.bind(websocket)   # ★ F-1 单连接原则
+                        # ★ 2026-10-05 修（实测事故，见交接 §13）：ws 在 init() 之前就绑定了，而
+                        #   _liveness_probe 的 is_connected = bool(ws) and not closed ⇒ **init() 期间
+                        #   看门狗已把它当"已连接"**；但心跳基线要到 init() 成功之后（下面几行）才复位
+                        #   ⇒ 新连接沿用**上一代**的基线，久断之后任何一个 30 秒看门狗节拍都会判
+                        #   「心跳失联 N 秒，连接已不可用」把刚建立的连接当场掐掉。
+                        #   实测：2026-10-05 08:19:21.878 reconnecting→connecting，
+                        #         08:19:22.587 connecting→reconnecting「心跳失联8367秒」
+                        #         （8367 秒 ≈ 上一代连接 05:59:55 的最后心跳），那本该是一次恢复机会。
+                        #   修法：绑定 ws 后**立刻**把流活性基线重置到"此刻"；init() 成功时仍会再复位一次。
+                        self.last_successful_connection = time.time()
+                        self._reset_stream_activity_state(self.last_successful_connection)
                         logger.info(f"【{self.cookie_id}】WebSocket连接建立成功，开始初始化...")
 
                         try:

@@ -12,6 +12,7 @@
 之所以用源码契约而不是跑真实循环：跑 watchdog 需要拉起 XianyuLive
 （连带 playwright / DrissionPage / DB），成本高且脆弱。
 """
+import ast
 import io
 import os
 import re
@@ -158,6 +159,62 @@ class TestHeartbeatSingleEntry(unittest.TestCase):
                          "_execute_cookie_refresh 里又出现裸 cancel")
         self.assertNotIn("self . heartbeat_task = asyncio . create_task", body,
                          "_execute_cookie_refresh 里又直接覆盖心跳任务引用")
+
+class WsBindResetsLivenessBaselineTest(unittest.TestCase):
+    """★ 2026-10-05 修：绑定 ws 之后必须**先**复位流活性基线，再进 init()。
+
+    事故（实测，非推测）：主循环里 `self.ws = websocket` 发生在 `await self.init(websocket)`
+    **之前**，而 `_liveness_probe` 的 `is_connected = bool(ws) and not ws.closed` ⇒
+    **init() 期间看门狗已把新连接当成"已连接"**；但心跳基线（last_heartbeat_response /
+    last_successful_connection）要到 init() **成功之后**才复位 ⇒ 新连接沿用**上一代**的基线，
+    长时间掉线后任何一个 30 秒节拍都会判「心跳失联 N 秒，连接已不可用」，把刚建立的连接掐掉。
+
+    实测：2026-10-05 08:19:21.878 reconnecting→connecting，08:19:22.587 connecting→reconnecting
+    「心跳失联8367秒」（8367 秒 ≈ 上一代连接 05:59:55 的最后心跳）—— 那本该是一次恢复机会。
+
+    之所以用 AST 而不是跑真实循环：跑 watchdog 要拉起 XianyuLive（连带 playwright / DB），
+    成本高且脆弱（与本文件其余守卫同一取舍）。
+    """
+
+    @staticmethod
+    def _self_call(node, name: str, first_arg: str = None) -> bool:
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+            return False
+        if node.func.attr != name:
+            return False
+        value = node.func.value
+        if not (isinstance(value, ast.Name) and value.id == "self"):
+            return False
+        if first_arg is not None:
+            args = node.args
+            if not (args and isinstance(args[0], ast.Name) and args[0].id == first_arg):
+                return False
+        return True
+
+    def test_baseline_reset_precedes_init(self):
+        with io.open(APP, encoding="utf-8") as fh:
+            tree = ast.parse(fh.read())
+        target = None
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            calls_init = any(self._self_call(sub, "init", "websocket") for sub in ast.walk(node))
+            binds_ws = any(
+                isinstance(sub, ast.Assign)
+                and any(isinstance(t, ast.Attribute) and t.attr == "ws" for t in sub.targets)
+                for sub in ast.walk(node)
+            )
+            if calls_init and binds_ws:
+                target = node
+                break
+        self.assertIsNotNone(target, "找不到「绑定 ws 并调用 init(websocket)」的函数（阳性对照不成立）")
+        init_lines = [s.lineno for s in ast.walk(target) if self._self_call(s, "init", "websocket")]
+        reset_lines = [s.lineno for s in ast.walk(target) if self._self_call(s, "_reset_stream_activity_state")]
+        self.assertTrue(bool(init_lines), "该函数里没有 init(websocket) 调用")
+        self.assertTrue(bool(reset_lines), "该函数里没有 _reset_stream_activity_state() 调用")
+        self.assertTrue(min(reset_lines) < min(init_lines),
+                        "必须在进 init() 之前复位流活性基线 —— 否则 init() 期间看门狗会拿上一代的"
+                        "心跳基线把新连接判成 HEARTBEAT_STALE 当场掐掉（实测 2026-10-05 08:19:22）")
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
