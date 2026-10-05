@@ -15,6 +15,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+from loguru import logger as _logger
+
 from kernel.slider_stealth import XianyuSliderStealth
 
 
@@ -291,6 +293,53 @@ class AutoDriveLabelingTest(unittest.TestCase):
         self.assertGreaterEqual(src.count("with self._auto_drive_window():"), 3,
                                 "至少 3 处调用点（solve_slider ×2、run ×1）要在窗口内")
         self.assertIn("_slide_ok = self.simulate_slide(", src)
+
+class HarvestZeroResultDiagnosticTest(unittest.TestCase):
+    """★ 2026-10-05：采不到样本时，必须能说清是哪一种原因。
+
+    实测事故：22:02:50 人工拖动**确认发生**（用户口述，10-05 22:38），_record_manual_takeover_success
+    也确实调了 _harvest_manual_drag_samples，却**一份样本都没落**。而旧代码把三种完全不同的
+    原因 —— ① 记录器没注入到该 frame ② 记录器在但没有新 run ③ 新 run 都因 <8 点被丢 ——
+    **共用同一个静默 `return 0`** ⇒ 事后无法判定，只能猜。
+
+    2026-10-05 之后 harvest 采空时会落一行 INFO，把三者分开报出来。
+    """
+
+    def _capture(self, slider, env_dir):
+        messages = []
+        sink_id = _logger.add(lambda m: messages.append(str(m)), level="INFO")
+        try:
+            with mock.patch.dict(os.environ, {"XY_TRAJECTORY_DIR": env_dir}):
+                total = slider._harvest_manual_drag_samples(outcome="manual_success")
+        finally:
+            _logger.remove(sink_id)
+        return total, "".join(messages)
+
+    def test_reports_recorder_missing(self):
+        """① 记录器缺失 —— 必须能看出「有记录器 0 个」。"""
+        page = _FakePage(runs=None, frames=[_FakeFrame(None)])
+        slider = _slider(context=_FakeContext([page]))
+        total, log = self._capture(slider, tempfile.mkdtemp(prefix="dragrec-"))
+        self.assertEqual(total, 0)
+        self.assertIn("拖动样本落盘=0", log)
+        self.assertIn("有记录器 0 个", log)
+
+    def test_reports_short_runs_separately(self):
+        """③ 有新 run 但点数不足 —— 必须能看出「新 run 1 条」「丢弃 1 条」。"""
+        page = _FakePage(runs=[_run(3)], frames=[])
+        slider = _slider(context=_FakeContext([page]))
+        total, log = self._capture(slider, tempfile.mkdtemp(prefix="dragrec-"))
+        self.assertEqual(total, 0)
+        self.assertIn("新 run 1 条", log)
+        self.assertIn("丢弃 1 条", log)
+
+    def test_no_diagnostic_when_a_run_is_written(self):
+        """阴性对照：真写盘时**不得**打这行（否则日志被稀释、判据失效）。"""
+        page = _FakePage(runs=[_run(12)], frames=[])
+        slider = _slider(context=_FakeContext([page]))
+        total, log = self._capture(slider, tempfile.mkdtemp(prefix="dragrec-"))
+        self.assertEqual(total, 1)
+        self.assertNotIn("拖动样本落盘=0", log)
 
 if __name__ == "__main__":
     unittest.main()

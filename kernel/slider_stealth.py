@@ -2478,6 +2478,15 @@ class XianyuSliderStealth:
             " const out = R.runs.slice(R.harvested); R.harvested = R.runs.length; return out; }"
         )
         frames_payload = []
+        #   ★ 2026-10-05 修（实测：22:02:50 人工拖动**确认发生**，`_record_manual_takeover_success`
+        #     也确实调了本函数，却一份样本都没落）。旧代码把三种完全不同的失败原因 ——
+        #     ① 该 frame 里根本没有记录器  ② 记录器在但没有新 run  ③ 新 run 都因 <8 点被丢
+        #     —— **共用同一个静默 return 0**，事后无法判定，只能猜。
+        #     这里把三者分开计数，并在"什么都没采到"时落一行 INFO，供下一次人工拖动定位。
+        probed_frames = 0
+        recorder_frames = 0
+        new_runs = 0
+        short_runs = 0
         for pg in pages:
             candidates = []
             try:
@@ -2494,9 +2503,14 @@ class XianyuSliderStealth:
                     runs = frame.evaluate(probe_js)
                 except Exception:
                     continue
-                if not runs:
-                    continue
+                probed_frames += 1
+                if runs is None:
+                    continue                      # ① 这个 frame 没有记录器
+                recorder_frames += 1
+                runs = list(runs)
+                new_runs += len(runs)             # ② 有新 run 才会 > 0
                 good = [r for r in runs if isinstance(r, dict) and len(r.get("pts") or []) >= 8]
+                short_runs += len(runs) - len(good)   # ③ 点数不足被丢弃的
                 if not good:
                     continue
                 try:
@@ -2506,6 +2520,11 @@ class XianyuSliderStealth:
                 frames_payload.append({"frame_url": frame_url, "runs": good})
 
         if not frames_payload:
+            logger.info(
+                f"【{self.pure_user_id}】拖动样本落盘=0（{outcome}）："
+                f"探测 frame {probed_frames} 个 / 其中有记录器 {recorder_frames} 个 / "
+                f"新 run {new_runs} 条 / 点数不足 8 丢弃 {short_runs} 条"
+            )
             return 0
         try:
             target_dir = os.path.join(trajectory_dir(), self._DRAG_RECORDER_DIRNAME)
