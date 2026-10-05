@@ -2487,6 +2487,7 @@ class XianyuSliderStealth:
         recorder_frames = 0
         new_runs = 0
         short_runs = 0
+        frame_notes = []          # ★ 逐 frame 记录「有没有记录器 + 新 run 数 + URL」
         for pg in pages:
             candidates = []
             try:
@@ -2504,26 +2505,29 @@ class XianyuSliderStealth:
                 except Exception:
                     continue
                 probed_frames += 1
+                try:
+                    frame_url = str(getattr(frame, "url", "") or "")
+                except Exception:
+                    frame_url = ""
                 if runs is None:
+                    frame_notes.append("无记录器|" + frame_url[:70])
                     continue                      # ① 这个 frame 没有记录器
                 recorder_frames += 1
                 runs = list(runs)
                 new_runs += len(runs)             # ② 有新 run 才会 > 0
                 good = [r for r in runs if isinstance(r, dict) and len(r.get("pts") or []) >= 8]
                 short_runs += len(runs) - len(good)   # ③ 点数不足被丢弃的
+                frame_notes.append(f"有记录器(新run {len(runs)})|" + frame_url[:70])
                 if not good:
                     continue
-                try:
-                    frame_url = str(getattr(frame, "url", "") or "")
-                except Exception:
-                    frame_url = ""
                 frames_payload.append({"frame_url": frame_url, "runs": good})
 
         if not frames_payload:
             logger.info(
                 f"【{self.pure_user_id}】拖动样本落盘=0（{outcome}）："
                 f"探测 frame {probed_frames} 个 / 其中有记录器 {recorder_frames} 个 / "
-                f"新 run {new_runs} 条 / 点数不足 8 丢弃 {short_runs} 条"
+                f"新 run {new_runs} 条 / 点数不足 8 丢弃 {short_runs} 条 / "
+                f"逐 frame: " + " ;; ".join(frame_notes)
             )
             return 0
         try:

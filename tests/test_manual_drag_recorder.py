@@ -333,6 +333,23 @@ class HarvestZeroResultDiagnosticTest(unittest.TestCase):
         self.assertIn("新 run 1 条", log)
         self.assertIn("丢弃 1 条", log)
 
+    def test_reports_each_frame_with_and_without_recorder(self):
+        """★ 逐 frame 报出：哪几个 frame 有记录器、哪几个没有、各自 URL。
+
+        实测（2026-10-05 23:04:37）：诊断给出「探测 frame 5 个 / 其中有记录器 3 个 / 新 run 0 条」
+        ⇒ 不是注入失败，而是**有记录器的那几个 frame 里根本没发生指针事件**；而 5 个里有 2 个
+        **没有记录器** —— 必须知道滑块所在的 frame 属于哪一类，所以要把 URL 一并报出来。
+        """
+        with_rec = _FakeFrame([], url="https://h5api.m.goofish.com/_____tmd_____/punish?x5step=2")
+        without = _FakeFrame(None, url="https://example.com/other")
+        page = _FakePage(runs=None, frames=[with_rec, without])
+        slider = _slider(context=_FakeContext([page]))
+        total, log = self._capture(slider, tempfile.mkdtemp(prefix="dragrec-"))
+        self.assertEqual(total, 0)
+        self.assertIn("逐 frame:", log)
+        self.assertIn("无记录器|", log)
+        self.assertIn("有记录器(新run 0)", log)
+        self.assertIn("punish", log, "必须带 URL —— 否则定位不到滑块到底在哪个 frame")
     def test_no_diagnostic_when_a_run_is_written(self):
         """阴性对照：真写盘时**不得**打这行（否则日志被稀释、判据失效）。"""
         page = _FakePage(runs=[_run(12)], frames=[])
