@@ -5,7 +5,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
 from typing import List, Tuple, Optional, Dict, Any, Callable, Awaitable
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import unquote, urlparse, parse_qs  # 2026-10-06: 补 urlparse/parse_qs —— 此前 L3050/3051 直接调用却从未导入（NameError 高危，由 tests/test_no_undefined_names.py 抓出）
 from urllib import request as urllib_request, error as urllib_error
 import hashlib
 import secrets
