@@ -1337,7 +1337,7 @@ async def root():
 # ========================= 验证码API =========================
 
 @app.get('/captcha/generate')
-async def generate_captcha(request: Request):
+async def serve_captcha_image(request: Request):
     """生成验证码图片"""
     # 获取客户端IP
     # ★ C3 第五刀第 16 段：取值链搬到 services/login_flow.py（三个入口共用同一规则）
@@ -1922,7 +1922,7 @@ async def change_admin_password(request: ChangePasswordRequest, admin_user: Dict
 
 # 生成图形验证码接口
 @app.post('/generate-captcha')
-async def generate_captcha(request: CaptchaRequest):
+async def issue_captcha(request: CaptchaRequest):
     from db_manager import db_manager
 
     try:
@@ -8885,7 +8885,7 @@ def reload_cache(current_user: Dict[str, Any] = Depends(get_current_user)):
 # ==================== 商品管理 API ====================
 
 @app.get("/items")
-def get_all_items(current_user: Dict[str, Any] = Depends(get_current_user)):
+def list_items(current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取当前用户的所有商品信息"""
     user_id = current_user['user_id']
     from db_manager import db_manager
@@ -9005,7 +9005,7 @@ async def search_multiple_pages(
 
 
 @app.get("/items/cookie/{cookie_id}")
-def get_items_by_cookie(cookie_id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
+def list_items_by_cookie(cookie_id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取指定Cookie的商品信息"""
     user_id = current_user['user_id']
     from db_manager import db_manager
@@ -10031,7 +10031,7 @@ def export_log_file(file: str, admin_user: Dict[str, Any] = Depends(require_admi
 
 
 @app.get("/itemReplays")
-def get_all_items(current_user: Dict[str, Any] = Depends(get_current_user)):
+def list_item_replays(current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取当前用户的所有商品回复信息"""
     user_id = current_user['user_id']
     from db_manager import db_manager
@@ -10045,7 +10045,7 @@ def get_all_items(current_user: Dict[str, Any] = Depends(get_current_user)):
     return {"items": all_items}
 
 @app.get("/itemReplays/cookie/{cookie_id}")
-def get_items_by_cookie(cookie_id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
+def list_item_replays_by_cookie(cookie_id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取指定Cookie的商品信息"""
     user_id = current_user['user_id']
     from db_manager import db_manager
