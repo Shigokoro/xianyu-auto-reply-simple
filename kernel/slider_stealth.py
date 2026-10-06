@@ -2746,6 +2746,37 @@ class XianyuSliderStealth:
             )
         return features
 
+    def _forensic_pages(self, tag):
+        """页面取证（2026-10-07）：打出 ctx 内每个 page 的 id/URL 与 self.page 的身份。
+
+        用户投诉「关闭闲鱼的页面」。此前只能靠读代码推断"同一个 self.page 被导航走"；
+        本函数让运行时给出可对照的记录：self.page 的 id 与 URL、上下文里每个 page 的 id 与
+        URL（已关闭标 CLOSED）。与「★ 滑块页面 close 事件」的 page id 对照即可定位。
+        """
+        try:
+            pages = list(self.context.pages) if getattr(self, "context", None) else []
+            rows = []
+            for pg in pages:
+                try:
+                    rows.append((id(pg), "CLOSED" if pg.is_closed() else pg.url))
+                except Exception:
+                    rows.append((id(pg), "?"))
+            self_url = "None"
+            try:
+                if self.page is None:
+                    self_url = "None"
+                elif self.page.is_closed():
+                    self_url = "CLOSED"
+                else:
+                    self_url = self.page.url
+            except Exception:
+                self_url = "?"
+            logger.info(
+                f"【{self.pure_user_id}】[页面取证:{tag}] self.page id={id(self.page) if self.page else None} url={self_url} | ctx 共 {len(rows)} 页: {rows}"
+            )
+        except Exception as _fx_e:
+            logger.debug(f"【{self.pure_user_id}】页面取证异常({tag}): {_fx_e}")
+
     def _warmup_slider_context(self, target_url: Optional[str] = None):
         if not self.page:
             return
@@ -14238,6 +14269,7 @@ class XianyuSliderStealth:
                 self._warmup_slider_context(url)
             
             # 导航到目标URL，快速加载
+            self._forensic_pages("导航前")
             logger.info(f"【{self.pure_user_id}】导航到URL: {url}")
             try:
                 self.page.goto(url, wait_until="domcontentloaded", timeout=30000)
@@ -14246,6 +14278,7 @@ class XianyuSliderStealth:
                 # 如果页面加载失败，尝试等待一下
                 time.sleep(2)
 
+            self._forensic_pages("导航后")
             self._captcha_page_entry_ts = time.time()
             
             # 短暂延迟，快速处理
