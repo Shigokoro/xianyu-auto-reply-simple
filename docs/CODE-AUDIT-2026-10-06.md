@@ -45,7 +45,16 @@ python tools/code_audit_dupes.py     # 本次新增并入库，幂等只读
 | `_normalize_bool` ×2 | `blacklist_service` ≡ `message_filter_service` | ✅ **已合并**（`utils/value_utils.py`，`64a77b5`） |
 | `_status_from_result` ×2 | `auto_rate_task` ≡ `auto_red_flower_task` | 待处理 |
 | `root` ≡ `login_page` | `reply_server.py` L1328 / L1407 | 待处理 |
-| `generate_mid` / `generate_uuid` / `generate_device_id` / `generate_sign` ×4 | `kernel/slider_fallback` ≡ `kernel/xianyu_utils` | ⚠️ **先确认 `slider_fallback` 是否刻意自包含的兜底**，再决定 |
+| `generate_mid` / `generate_uuid` / `generate_device_id` / `generate_sign` ×4 | `kernel/slider_fallback` ≡ `kernel/xianyu_utils` | ✅ **已查证：不合并**（见下） |
+
+**★ 2026-10-06 查证结论：这 4 组刻意重复，不应合并。** 证据三条 ——
+1. `kernel/slider_orchestrator.py:229` 有 `from kernel.slider_fallback import DrissionHandler` ⇒ **模块在被实际使用**；
+2. `docs/handoff/L4-NOTES.md:184`：`kernel/slider_fallback.py \| 2,162 \| **A 保留**（已就位）` ⇒ **此前分级时被明确保留**；
+3. `slider_fallback` 走的是 **DrissionPage**（另一套浏览器自动化库），与主路径的 Playwright **本就解耦**
+   ⇒ 兜底模块**不依赖主路径的助手函数**是设计意图，复制签名函数是有意为之。
+
+**⇒ 判据补充：判定"重复"之前必须先分清三类 —— ① 功能相同名字不同 ⇒ 合并；② 功能不同碰巧同名 ⇒ 改名；
+③ 为解耦/兜底而刻意复制 ⇒ 不动。** 只看"函数体相同"就会把第 ③ 类误合并，破坏兜底独立性。
 | `tools/*::call` ×10、`main.check` ×5 | 独立工具脚本 | **建议不动** |
 
 ### 2.3 近似重复 ≥0.85（**共 44 对，登录链内 30+**）
