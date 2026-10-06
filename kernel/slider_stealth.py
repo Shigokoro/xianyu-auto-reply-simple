@@ -8469,11 +8469,17 @@ class XianyuSliderStealth:
                     current_y = start_y + y
                     
                     if use_upstream_steps:
+                        # 2026-10-06 上游 362938fa 探针：量 mouse.move 的实际调用耗时。
+                        #   计划停顿里不含 move 开销 ⇒ 只有量出来，才能判断「实际耗时 > 计划」是 move 固有
+                        #   开销，还是机器性能把时间轴拉长（决定 362938fa 是否适用）。
+                        _mv_t0 = time.perf_counter()
                         self.page.mouse.move(
                             current_x,
                             current_y,
                             steps=random.randint(1, 3)
                         )
+                        _mv_dt = time.perf_counter() - _mv_t0
+                        logger.debug(f'【{self.pure_user_id}】★ move 耗时 {_mv_dt*1000:.1f}ms 第{i+1}/{len(trajectory)}点')
                     else:
                         # 🔧 关键改进：直接移动到目标点，不使用 steps 插值
                         # 如果位移过大（>30px），分多次小步移动以更自然
