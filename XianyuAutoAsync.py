@@ -8779,6 +8779,23 @@ class XianyuLive:
                                 XianyuLive.set_password_login_failure_backoff(self.cookie_id, 'slider_failed', 600)
                                 self.last_token_refresh_error_message = "滑块验证失败，未获取到新Cookie"
                                 logger.warning(f"【{self.cookie_id}】已进入滑块失败退避期: slider_failed, 600秒")
+                                # ★ 2026-10-06 实装 handoff §12.6-1（用户已拍板）：命中硬拒绝时不再只进退避，转交账密恢复。
+                                #   判据与 slider_orchestrator:305 / slider_stealth:1548 一致（平台硬拒绝文案），
+                                #   避免把普通的滑块失败也拉进账密恢复。
+                                if (
+                                    allow_password_login_recovery
+                                    and '验证失败，点击框体重试' in str(getattr(self, 'last_slider_result_message', '') or '')
+                                ):
+                                    logger.warning(
+                                        f'【{self.cookie_id}】命中硬拒绝 ⇒ 转入账密恢复（ignore_slider_failed_backoff=True）'
+                                    )
+                                    try:
+                                        _hard_reject_recovered = await self._try_password_login_refresh(
+                                            '滑块硬拒绝', ignore_slider_failed_backoff=True,
+                                        )
+                                        logger.warning(f'【{self.cookie_id}】账密恢复返回: {_hard_reject_recovered}')
+                                    except Exception as _hard_reject_e:
+                                        logger.error(f'【{self.cookie_id}】账密恢复异常: {self._safe_str(_hard_reject_e)}')
 
                                 # 更新风控日志为失败状态
                                 if 'log_id' in locals() and log_id:
@@ -8811,6 +8828,23 @@ class XianyuLive:
                             XianyuLive.set_password_login_failure_backoff(self.cookie_id, 'slider_failed', 600)
                             self.last_token_refresh_error_message = self._safe_str(captcha_e)
                             logger.warning(f"【{self.cookie_id}】滑块验证异常后进入退避期: slider_failed, 600秒")
+                            # ★ 2026-10-06 实装 handoff §12.6-1（用户已拍板）：命中硬拒绝时不再只进退避，转交账密恢复。
+                            #   判据与 slider_orchestrator:305 / slider_stealth:1548 一致（平台硬拒绝文案），
+                            #   避免把普通的滑块失败也拉进账密恢复。
+                            if (
+                                allow_password_login_recovery
+                                and '验证失败，点击框体重试' in str(getattr(self, 'last_slider_result_message', '') or '')
+                            ):
+                                logger.warning(
+                                    f'【{self.cookie_id}】命中硬拒绝 ⇒ 转入账密恢复（ignore_slider_failed_backoff=True）'
+                                )
+                                try:
+                                    _hard_reject_recovered = await self._try_password_login_refresh(
+                                        '滑块硬拒绝', ignore_slider_failed_backoff=True,
+                                    )
+                                    logger.warning(f'【{self.cookie_id}】账密恢复返回: {_hard_reject_recovered}')
+                                except Exception as _hard_reject_e:
+                                    logger.error(f'【{self.cookie_id}】账密恢复异常: {self._safe_str(_hard_reject_e)}')
 
                             # 更新风控日志为异常状态
                             captcha_duration = time.time() - captcha_start_time if 'captcha_start_time' in locals() else 0
