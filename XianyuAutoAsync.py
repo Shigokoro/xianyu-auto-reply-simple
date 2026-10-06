@@ -7519,6 +7519,27 @@ class XianyuLive:
 
 
 
+    def _x5_fingerprint(self, cookie_str: "str | None" = None) -> str:
+        """回显凭证里的 x5sec / x5sectag 指纹 —— 用于事后判定「这次操作是否用了最新凭证」。
+
+        ★ 2026-10-06 加（用户指板「判定不了那就说明 debug 日志记录的还不够，那就加」）：
+          长度 / 字段数**证明不了新鲜度** —— 第 65 个字段是 x5secdata，按设计不落库，
+          长度与字段数都会因此失真（实测 15:28 合并出 65 字段、后续操作读到 64，
+          差的正是这条被丢弃的临时通行证，无法据此判定新旧）。
+          只有 x5sec 的**取值**能与「滑块成功那一刻」的取值直接对表：
+          一致 ⇒ 用了新凭证；不一致 ⇒ 「拿旧凭证去操作」成立。
+        """
+        raw = cookie_str if cookie_str is not None else (getattr(self, "cookies_str", "") or "")
+        x5 = "(无)"
+        tag = "(无)"
+        for pair in str(raw).split("; "):
+            pair = pair.strip()
+            if pair.startswith("x5sec="):
+                x5 = pair[6:30]
+            elif pair.startswith("x5sectag="):
+                tag = pair[9:]
+        return f"x5sec={x5} x5sectag={tag}"
+
     def _reload_latest_cookies_from_db(self, reason: str = "") -> bool:
         """从数据库重载当前账号最新 Cookie。"""
         try:
@@ -8700,6 +8721,8 @@ class XianyuLive:
 
                             if new_cookies_str:
                                 logger.info(f"【{self.cookie_id}】滑块验证成功，准备重启实例...")
+                                # ★ 2026-10-06 加：作为「新凭证」的对表基准（指纹）
+                                logger.info(f"【{self.cookie_id}】★ 滑块成功凭证指纹(基准): {self._x5_fingerprint(new_cookies_str)}")
 
                                 # 更新风控日志为成功状态
                                 if 'log_id' in locals() and log_id:
@@ -12578,6 +12601,9 @@ class XianyuLive:
                 # 获取当前账号的cookie字符串
                 cookie_string = self.cookies_str
                 logger.warning(f"【{self.cookie_id}】使用Cookie长度: {len(cookie_string) if cookie_string else 0}")
+                # ★ 2026-10-06 加：内存面(self.cookies_str) vs DB 面可能不同步，
+                #   这里回显**实际带上**的凭证指纹，供与滑块成功那一刻对表。
+                logger.warning(f"【{self.cookie_id}】订单抓取使用的凭证指纹: {self._x5_fingerprint(cookie_string)}")
 
                 # 确定是否使用有头模式（调试用）
                 headless_mode = True if debug_headless is None else debug_headless
@@ -15691,6 +15717,8 @@ class XianyuLive:
             logger.info(f"【{self.cookie_id}】开始通过浏览器刷新Cookie...")
             logger.info(f"【{self.cookie_id}】刷新前Cookie长度: {len(self.cookies_str)}")
             logger.info(f"【{self.cookie_id}】刷新前Cookie字段数: {len(self.cookies)}")
+            # ★ 2026-10-06 加：长度/字段数判不了新旧（见 _x5_fingerprint 说明），补指纹。
+            logger.info(f"【{self.cookie_id}】刷Cookie使用的凭证指纹: {self._x5_fingerprint()}")
 
             # 使用统一的Playwright启动方法
             playwright = await _start_playwright_safe(self.cookie_id)
