@@ -2275,11 +2275,6 @@ Cookie数量: {cookie_count}
         else:
             return cursor.execute(sql)
 
-    def _executemany_sql(self, cursor, sql: str, params_list):
-        """批量执行SQL并记录日志"""
-        self._log_sql(sql, f"批量执行 {len(params_list)} 条记录", "EXECUTEMANY")
-        return cursor.executemany(sql, params_list)
-    
     def execute_query(self, sql: str, params: tuple = None):
         """执行查询并返回结果"""
         with self.lock:

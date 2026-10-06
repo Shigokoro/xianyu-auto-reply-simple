@@ -11612,14 +11612,6 @@ class XianyuLive:
         except Exception:
             return 0.0
 
-    def _get_notification_template(self, template_type: str) -> str:
-        """获取通知模板，如果没有自定义模板则返回默认模板"""
-        return get_notification_template_text(template_type)
-
-    def _format_template(self, template: str, **kwargs) -> str:
-        """格式化模板，将变量替换为实际值"""
-        return format_notification_template(template, **kwargs)
-
     async def send_notification(self, send_user_name: str, send_user_id: str, send_message: str, item_id: str = None, chat_id: str = None):
         """发送消息通知"""
         try:

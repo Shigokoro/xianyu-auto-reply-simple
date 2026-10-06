@@ -4499,23 +4499,6 @@ class XianyuSliderStealth:
             logger.error(f"【{self.pure_user_id}】获取滑块验证成功后的cookie失败: {str(e)}")
             return None
     
-    def _save_cookies_to_file(self, cookies):
-        """保存cookie到文件"""
-        try:
-            # 确保目录存在
-            cookie_dir = f"slider_cookies/{self.user_id}"
-            os.makedirs(cookie_dir, exist_ok=True)
-
-            # 保存cookie到JSON文件
-            cookie_file = f"{cookie_dir}/cookies_{int(time.time())}.json"
-            with open(cookie_file, 'w', encoding='utf-8') as f:
-                json.dump(cookies, f, ensure_ascii=False, indent=2)
-
-            logger.info(f"【{self.pure_user_id}】Cookie已保存到文件: {cookie_file}")
-
-        except Exception as e:
-            logger.error(f"【{self.pure_user_id}】保存cookie到文件失败: {str(e)}")
-
     # 关键 Cookie 名称列表（用于判定"有意义的刷新"）
     _KEY_COOKIE_NAMES = {
         '_m_h5_tk', '_m_h5_tk_enc', 'cookie2', 'unb', 'sgcookie',
@@ -4670,19 +4653,6 @@ class XianyuSliderStealth:
                     session.detach()
                 except Exception:
                     pass
-
-    def _snapshot_context_cookies_via_cdp(self, context=None, page=None) -> Dict[str, str]:
-        """通过 CDP 兜底抓取 Chromium 全量 Cookie，补齐 Playwright context.cookies() 可能遗漏的票据。"""
-        raw_cookies = self._snapshot_context_cookies_via_cdp_raw(context, page)
-        if not raw_cookies:
-            return {}
-        merged = {}
-        for item in raw_cookies:
-            name = str(item.get("name") or "").strip()
-            if not name:
-                continue
-            merged[name] = str(item.get("value") or "")
-        return merged
 
     def _flatten_cookies_by_domain_preference(
         self,
@@ -5703,12 +5673,6 @@ class XianyuSliderStealth:
         except Exception:
             return ''
 
-    def _safe_page_title(self, page) -> str:
-        try:
-            return str(page.title() or '')
-        except Exception:
-            return ''
-
     def _get_context_pages(self, context=None, fallback_page=None) -> List[Any]:
         pages = []
         seen = set()
@@ -6614,23 +6578,6 @@ class XianyuSliderStealth:
         finally:
             self.page = original_page
 
-    def _cleanup_verification_screenshots(self):
-        try:
-            import glob
-
-            screenshots_dir = 'static/uploads/images'
-            all_screenshots = glob.glob(os.path.join(screenshots_dir, f'face_verify_{self.pure_user_id}_*.jpg'))
-            all_screenshots += glob.glob(os.path.join(screenshots_dir, f'face_verify_{self.pure_user_id}_*.png'))
-            for screenshot_file in all_screenshots:
-                try:
-                    if os.path.exists(screenshot_file):
-                        os.remove(screenshot_file)
-                        logger.info(f"【{self.pure_user_id}】✅ 已删除验证截图: {screenshot_file}")
-                except Exception as e:
-                    logger.warning(f"【{self.pure_user_id}】⚠️ 删除截图失败: {e}")
-        except Exception as e:
-            logger.error(f"【{self.pure_user_id}】删除截图时出错: {e}")
-
     def _finalize_logged_in_cookies(
         self,
         context,
@@ -7408,23 +7355,6 @@ class XianyuSliderStealth:
     # ★ 2.3（2026-10-01）：此处原有一份 **被下方同名定义覆盖**的 _get_stealth_script 死代码
     #   （6712-7039，328 行）。Python 里后定义覆盖先定义，所以真正生效的一直是下面那份；
     #   保留它只会让人改错地方（本次已实际踩坑）。已删除，并加用例钉住"同名定义只能有一份"。
-    def _bezier_curve(self, p0, p1, p2, p3, t):
-        """三次贝塞尔曲线 - 生成更自然的轨迹"""
-        return (1-t)**3 * p0 + 3*(1-t)**2*t * p1 + 3*(1-t)*t**2 * p2 + t**3 * p3
-    
-    def _easing_function(self, t, mode='easeOutQuad'):
-        """缓动函数 - 模拟真实人类滑动的速度变化"""
-        if mode == 'easeOutQuad':
-            return t * (2 - t)
-        elif mode == 'easeInOutCubic':
-            return 4*t**3 if t < 0.5 else 1 - pow(-2*t + 2, 3) / 2
-        elif mode == 'easeOutBack':
-            c1 = 1.70158
-            c3 = c1 + 1
-            return 1 + c3 * pow(t - 1, 3) + c1 * pow(t - 1, 2)
-        else:
-            return t
-    
     def _build_client_hint_profile(self, browser_features: Dict[str, Any]) -> Dict[str, Any]:
         """Client Hints 画像 —— 实现已收归 utils/browser_identity（★ 单一真源）。
 
@@ -7697,31 +7627,6 @@ class XianyuSliderStealth:
                 delete window.phantom;
             }})();
         """
-
-    def _generate_physics_trajectory(self, distance: float):
-        """基于物理加速度模型生成轨迹 - 极速模式（增强随机性）
-        
-        优化策略：
-        1. 极少轨迹点（5-8步）：快速完成
-        2. 持续加速：一气呵成，不减速
-        3. 确保超调50%以上：保证滑动到位
-        4. 无回退：单向滑动
-        5. 每次都有随机变化：步数、速度、曲线都随机
-        
-        注意：此方法已被参数化版本取代，保留用于兼容性
-        """
-        # 生成随机参数
-        overshoot_ratio = random.uniform(2.0, 2.2)
-        steps = random.randint(5, 8)
-        base_delay = random.uniform(0.0002, 0.0006)
-        acceleration_curve = random.uniform(1.3, 1.8)
-        y_jitter_max = random.uniform(1, 3)
-        
-        # 调用参数化版本
-        return self._generate_physics_trajectory_with_params(
-            distance, overshoot_ratio, steps, base_delay,
-            acceleration_curve, y_jitter_max
-        )
 
     def _get_effective_learning_ranges(self, optimized_params: Dict[str, Any]) -> Dict[str, Tuple[float, float]]:
         """统一整理学习参数边界，确保不同重试分支使用一致口径"""
@@ -14614,21 +14519,6 @@ class XianyuSliderStealth:
         在独立线程中运行同步的 Playwright，避免事件循环冲突
         """
         import asyncio
-
-        def _run_in_thread():
-            """在独立线程中运行同步代码"""
-            import asyncio
-            # 确保线程中没有运行的事件循环
-            try:
-                loop = asyncio.get_running_loop()
-                # 如果有运行中的循环，创建新循环
-                asyncio.set_event_loop(asyncio.new_event_loop())
-            except RuntimeError:
-                # 没有运行中的循环，正常
-                pass
-
-            # 调用同步的 run 方法
-            return self.run(url)
 
         # 使用 asyncio.to_thread 在独立线程中运行
         return await self._run_sync_method_on_fresh_thread(self.run, url)
