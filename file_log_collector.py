@@ -73,6 +73,27 @@ class FileLogCollector:
             logs_dir = Path(_LOG_DIR)
             logs_dir.mkdir(parents=True, exist_ok=True)
             
+            # 2026-10-07：移除 loguru 的**默认 stderr sink**（它的级别是 DEBUG）——
+            #   它把每一行（含每 15 秒一轮的心跳 DEBUG）都写进容器的 stdout/stderr，
+            #   由 Docker 的 json-file 驱动**无限累积**：实测 452970 行 / 105.7 MB。
+            #   改为只把 WARNING 及以上送 stderr（docker logs 仍可排障，但不再膨胀）；
+            #   INFO/DEBUG 全部保留在下面的文件 sink 里 —— 面板日志页读的正是文件
+            #   （reply_server.py:9277 → file_log_collector.get_logs），**不读 docker**，
+            #   所以本次改动不会让面板变哑。
+            try:
+                logger.remove(0)   # id 0 = loguru 启动时自带的默认 stderr sink
+            except Exception:
+                pass
+            try:
+                import sys as _sys
+                logger.add(
+                    _sys.stderr,
+                    level='WARNING',
+                    format='{time:YYYY-MM-DD HH:mm:ss} | {level} | {name}:{function}:{line} - {message}'
+                )
+            except Exception:
+                pass
+            
             # 添加实时日志文件输出（用于Web界面实时监控）
             logger.add(
                 self.log_file,
