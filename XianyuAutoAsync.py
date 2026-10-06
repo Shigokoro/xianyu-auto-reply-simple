@@ -15378,7 +15378,7 @@ class XianyuLive:
                 return False
 
         except Exception as e:
-            logger.error(f"【{target_cookie_id}】使用扫码cookie获取真实cookie失败: {self._safe_str(e)}")
+            logger.opt(exception=True).error(f"【{target_cookie_id}】使用扫码cookie获取真实cookie失败: {self._safe_str(e)}")
             return False
         finally:
             # 确保资源清理
