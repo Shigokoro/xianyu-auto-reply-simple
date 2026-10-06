@@ -8782,9 +8782,15 @@ class XianyuLive:
                                 # ★ 2026-10-06 实装 handoff §12.6-1（用户已拍板）：命中硬拒绝时不再只进退避，转交账密恢复。
                                 #   判据与 slider_orchestrator:305 / slider_stealth:1548 一致（平台硬拒绝文案），
                                 #   避免把普通的滑块失败也拉进账密恢复。
+                                # 判据与 kernel/slider_stealth.py:1535 的 _should_abort_token_refresh_slider_flow_after_failure 对齐：
+                                #   既要**重试失败文案**，也要**错误码**（fail_code / error:）。只判文案会把普通滑块失败
+                                #   （阿里系常先落该文案，见 slider_stealth.py:2897）也拉进账密恢复。
+                                #   该函数第 1 条（risk_trigger_scene == token_refresh）在此处按构造成立。
+                                _hr_msg = str(getattr(self, 'last_slider_result_message', '') or '')
                                 if (
                                     allow_password_login_recovery
-                                    and '验证失败，点击框体重试' in str(getattr(self, 'last_slider_result_message', '') or '')
+                                    and '验证失败，点击框体重试' in _hr_msg
+                                    and 'error:' in _hr_msg.lower()
                                 ):
                                     logger.warning(
                                         f'【{self.cookie_id}】命中硬拒绝 ⇒ 转入账密恢复（ignore_slider_failed_backoff=True）'
@@ -8831,9 +8837,15 @@ class XianyuLive:
                             # ★ 2026-10-06 实装 handoff §12.6-1（用户已拍板）：命中硬拒绝时不再只进退避，转交账密恢复。
                             #   判据与 slider_orchestrator:305 / slider_stealth:1548 一致（平台硬拒绝文案），
                             #   避免把普通的滑块失败也拉进账密恢复。
+                            # 判据与 kernel/slider_stealth.py:1535 的 _should_abort_token_refresh_slider_flow_after_failure 对齐：
+                            #   既要**重试失败文案**，也要**错误码**（fail_code / error:）。只判文案会把普通滑块失败
+                            #   （阿里系常先落该文案，见 slider_stealth.py:2897）也拉进账密恢复。
+                            #   该函数第 1 条（risk_trigger_scene == token_refresh）在此处按构造成立。
+                            _hr_msg = str(getattr(self, 'last_slider_result_message', '') or '')
                             if (
                                 allow_password_login_recovery
-                                and '验证失败，点击框体重试' in str(getattr(self, 'last_slider_result_message', '') or '')
+                                and '验证失败，点击框体重试' in _hr_msg
+                                and 'error:' in _hr_msg.lower()
                             ):
                                 logger.warning(
                                     f'【{self.cookie_id}】命中硬拒绝 ⇒ 转入账密恢复（ignore_slider_failed_backoff=True）'
