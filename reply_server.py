@@ -3834,6 +3834,30 @@ def _build_live_runtime_status(cookie_id: str) -> Dict[str, Any]:
         or token_refresh_status in vnc_relevant_token_statuses
     )
 
+    # ★ 2026-10-06 §6-C（观测盲区 C）：把四条链路的**就绪输入**落盘 —— 面板显示 0/4 或部分
+    #   未就绪时，能立刻看出差的是哪一项、差多少秒，而不是翻七八条日志反推。
+    #   判据来源：ws_ready/session_ready/token_ready/message_stream_ready 均由"最近时间戳 + 窗口"算出。
+    try:
+        import time as _rs_time
+        _rs_now = _rs_time.time()
+
+        def _rs_age(_v):
+            try:
+                return "%.0fs前" % (_rs_now - float(_v))
+            except Exception:
+                return repr(_v)
+
+        logger.info(
+            "【链路就绪】ws=%s(心跳 %s / 窗口 %ss) | session=%s(保活 %s / 窗口 %ss) | "
+            "token=%s(刷新 %s / 窗口 %ss) | 业务流=%s"
+            % (ws_ready, _rs_age(heartbeat_response_at), ws_ready_window,
+               session_ready, _rs_age(session_keepalive_at), session_ready_window,
+               token_ready, _rs_age(token_refreshed_at), token_ready_window,
+               message_stream_ready)
+        )
+    except Exception as _rs_e:
+        logger.debug(f"链路就绪输入落盘失败: {_rs_e}")
+
     runtime_status.update({
         'instance_exists': True,
         'running': True,
