@@ -96,6 +96,39 @@ launch(headless=True) → new_context(UA=resolve_user_agent, viewport) → add_c
 
 它是**生产实际在跑的那一个**（`d208fa5` 修的就是它）—— 2026-10-06 那次"全绿后 12 秒又开浏览器"
 就是它。兄弟函数 `_page` 当天只跑了 2 次。**先搬在跑的那份，才不会再犯"改错地方"**。
+
+### 7.6 ★ 施工中的口径修订（2026-10-06 续轮，**先别按 7.3 第 2 步做**）
+
+**B-1 已完成**（`3158e1b`）：`_refresh_cookies_via_browser` 抽出为
+`_refresh_cookies_via_browser_core(self, on_success=None)` + 薄封装，行为逐行等价，门禁 918 全绿。
+
+**但 7.3 第 2 步（把 `_refresh_cookies_via_browser_page` 也改成薄封装）经查证不可直接照做。**
+
+骨架级差异表（7.2）说"差异面窄"，那只对 `_via_browser` 成立。**控制流级**再看 `_page`，
+它的 `restart_on_success` 是**中段二选一 + 提前返回**，不是末尾回调：
+
+```python
+15668  if not changed_cookies and not new_cookies:
+15669      if restart_on_success:
+15670          logger.warning("Cookie无变化，可能当前cookie已失效")
+15671          return False                      # ← 中段提前返回
+15678  if restart_on_success:
+15681      update_success = await self._update_cookies_and_restart(real_cookies_str)
+15685      return True / 15688 return False      # ← 中段提前返回
+15690  old_cookies_str = self.cookies_str          # ← 仅 restart_on_success=False 才走到
+```
+
+⇒ `on_success`（末尾触发）**无法表达**这种结构；硬套 core 会**改变行为**（这正是"不得留下
+半应用的重构"要防的）。
+
+**修订后的做法（推荐）**：不追求"三个整体薄封装"，改为抽**共享中段**——
+把三份真正重复的部分（launch → new_context → add_cookies → new_page → goto("/im") →
+滑块守卫 → reload → context.cookies() → protected_merge）抽成一个 helper，
+**各自保留自己的成功/失败收尾**（`_page` 的中段二选一、`_via_browser` 的 on_success、
+`_qr_login` 的 x5 陈旧字段丢弃 + 账号切换判定）。
+
+**验收不变**：每步独立提交 + 门禁 918 全绿；用 `刷Cookie使用的凭证指纹` 与
+`★ 滑块成功凭证指纹(基准)` 对表验证凭证仍新鲜。
 **⇒ 判据补充：判定"重复"之前必须先分清三类 —— ① 功能相同名字不同 ⇒ 合并；② 功能不同碰巧同名 ⇒ 改名；
 ③ 为解耦/兜底而刻意复制 ⇒ 不动。** 只看"函数体相同"就会把第 ③ 类误合并，破坏兜底独立性。
 | `tools/*::call` ×10、`main.check` ×5 | 独立工具脚本 | **建议不动** |
