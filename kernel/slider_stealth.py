@@ -2469,8 +2469,10 @@ class XianyuSliderStealth:
                 pages = [page]
 
         probe_js = (
-            "() => { const R = window.__dshDragRec; if (!R) { return null; }"
-            " const out = R.runs.slice(R.harvested); R.harvested = R.runs.length; return out; }"
+            '() => { const R = window.__dshDragRec; if (!R) { return null; }'
+            ' const out = R.runs.slice(R.harvested);'
+            ' const meta = { total: R.runs.length, harvested: R.harvested };'
+            ' R.harvested = R.runs.length; return { runs: out, meta: meta }; }'
         )
         frames_payload = []
         #   ★ 2026-10-05 修（实测：22:02:50 人工拖动**确认发生**，`_record_manual_takeover_success`
@@ -2496,7 +2498,7 @@ class XianyuSliderStealth:
                     continue
                 seen.add(id(frame))
                 try:
-                    runs = frame.evaluate(probe_js)
+                    payload = frame.evaluate(probe_js)
                 except Exception:
                     continue
                 probed_frames += 1
@@ -2504,15 +2506,16 @@ class XianyuSliderStealth:
                     frame_url = str(getattr(frame, "url", "") or "")
                 except Exception:
                     frame_url = ""
-                if runs is None:
+                if payload is None:
                     frame_notes.append("无记录器|" + frame_url[:70])
                     continue                      # ① 这个 frame 没有记录器
                 recorder_frames += 1
-                runs = list(runs)
+                runs = list((payload or {}).get('runs') or [])
+                _probe_meta = (payload or {}).get('meta') or {}
                 new_runs += len(runs)             # ② 有新 run 才会 > 0
                 good = [r for r in runs if isinstance(r, dict) and len(r.get("pts") or []) >= 8]
                 short_runs += len(runs) - len(good)   # ③ 点数不足被丢弃的
-                frame_notes.append(f"有记录器(新run {len(runs)})|" + frame_url[:70])
+                frame_notes.append('有记录器(总{}/已取{}/新{})|'.format(_probe_meta.get('total'), _probe_meta.get('harvested'), len(runs)) + frame_url[:70])
                 if not good:
                     continue
                 frames_payload.append({"frame_url": frame_url, "runs": good})

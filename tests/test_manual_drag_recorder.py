@@ -28,7 +28,13 @@ class _FakeFrame:
 
     def evaluate(self, _js):
         self.evaluated += 1
-        return self._runs
+        if self._runs is None:
+            # 阴性对照：页面里没有记录器
+            return None
+        # ★ 2026-10-06：探针改为回 {runs, meta} —— 多回 total / harvested 两个计数，
+        #   用于区分「页面从没记录到拖动」(total=0) 与「记录到但已被 harvest 消费」
+        #   (harvested=total)。两者修法不同，原先只报「新 run N 条」分不清。
+        return {"runs": self._runs, "meta": {"total": len(self._runs), "harvested": 0}}
 
 
 class _FakePage(_FakeFrame):
@@ -348,7 +354,9 @@ class HarvestZeroResultDiagnosticTest(unittest.TestCase):
         self.assertEqual(total, 0)
         self.assertIn("逐 frame:", log)
         self.assertIn("无记录器|", log)
-        self.assertIn("有记录器(新run 0)", log)
+        # ★ 2026-10-06：格式由「有记录器(新run N)」扩展为「有记录器(总A/已取B/新C)」，
+        #   断言同时加强 —— 本用例的意图（逐 frame 报出记录器有无 + URL）不变。
+        self.assertIn("有记录器(总0/已取0/新0)", log)
         self.assertIn("punish", log, "必须带 URL —— 否则定位不到滑块到底在哪个 frame")
     def test_no_diagnostic_when_a_run_is_written(self):
         """阴性对照：真写盘时**不得**打这行（否则日志被稀释、判据失效）。"""
