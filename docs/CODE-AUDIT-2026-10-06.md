@@ -127,6 +127,24 @@ launch(headless=True) → new_context(UA=resolve_user_agent, viewport) → add_c
 **各自保留自己的成功/失败收尾**（`_page` 的中段二选一、`_via_browser` 的 on_success、
 `_qr_login` 的 x5 陈旧字段丢弃 + 账号切换判定）。
 
+## 附：批次 D 结论（2026-10-06 续轮 4）—— 同步/异步双份**不合并**
+
+审计曾用函数体相似度把它列为 0.87 / 0.95 的近似重复。**逐行 diff 后结论相反。**
+
+小对 `run_slider_strict` 与 `run_slider_async_strict`：共用逻辑只有 2 行 `validate_slider_result(...)`，
+差异是**两套底层 API** —— 一个调 `slider.run`，一个 `await slider.async_run`。本质不同，不是重复。
+
+大对 `run_slider_with_fallback`(83 行) 与 `run_slider_async_with_fallback`(103 行)：**diff 51 行**，
+且差异是本质的异步适配 **加上异步版独有的行为** —— 异步版把兜底引擎包进 `asyncio.wait_for`，
+并在 `except asyncio.TimeoutError` 时**直接返回主引擎结果**。**这一整段语义只存在于异步版。**
+合并会把它删掉。
+
+**判据补充（与 §2.2 的三类并列）：相似度高是文本指标，不是语义指标。** 判定重复必须看控制流
+与行为差异；**同步/异步双 API 是设计，不是屎山**。
+
+**结论：批次 D 关闭，不合并。** 日后若要收敛，正确做法是给同步版**补上**超时保护（加能力），
+而不是把两份合成一份（删能力）。
+
 **验收不变**：每步独立提交 + 门禁 918 全绿；用 `刷Cookie使用的凭证指纹` 与
 `★ 滑块成功凭证指纹(基准)` 对表验证凭证仍新鲜。
 **⇒ 判据补充：判定"重复"之前必须先分清三类 —— ① 功能相同名字不同 ⇒ 合并；② 功能不同碰巧同名 ⇒ 改名；
@@ -205,7 +223,7 @@ XianyuAutoAsync.py:15783  _refresh_cookies_via_browser   ← 生产实际在跑�
 | **A** | 2.2 剩余 7 组逐字节相同去重（`_status_from_result` / `root≡login_page` / `signature`×4 等） | 低 |
 | **B** | **登录链 `/im` 三份合一** + 统一「遇滑块即停 + 留痕」+ 并掉 `order_detail_fetcher` 的滑块处理 | 中 |
 | **C** | **第 4 节的凭证新鲜度修复**（订单抓取改用 DB 最新凭证；写回后同步内存面） | **中高（登录链核心）** |
-| **D** | 同步/异步 orchestrator 双份合一 | 中 |
+| **D** | 同步/异步 orchestrator 双份合一 | 已查证：不合并（见文末 D 结论） |
 | **E** | 死代码 5 个删除 | 低 |
 | **F** | 3 组同名改名（只改名、不动路由） | 零 |
 | **G** | `reply_server` CRUD 提取公共部分 | 低优先（量大收益中） |
