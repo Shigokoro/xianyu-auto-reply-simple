@@ -968,10 +968,6 @@ class DrissionHandler:
         except Exception as e:
             logger.warning(f"验证后行为模拟失败: {e}")
 
-    def ease_out_expo(self, t):
-        """缓动函数，使滑动轨迹更自然"""
-        return 1 - pow(2, -10 * t) if t != 1 else 1
-
     def get_tracks(self, distance, target_points=None):
         """
         生成更真实的人类滑动轨迹

@@ -69,11 +69,3 @@ class CrossLoopLock:
         return False
 
     # ---------------- 同步用法（给非 async 场景/测试） ----------------
-    def acquire_sync(self, timeout: Optional[float] = None) -> bool:
-        return self._lock.acquire(timeout=timeout) if timeout is not None else self._lock.acquire(blocking=False)
-
-    def release_sync(self) -> None:
-        try:
-            self._lock.release()
-        except RuntimeError:
-            pass

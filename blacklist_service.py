@@ -77,9 +77,6 @@ class BlacklistService:
     def toggle_personal(self, record_id: int, user_id: int, is_enabled: bool) -> bool:
         return self.db.toggle_personal_blacklist(record_id, user_id, is_enabled)
 
-    def list_platform(self, user_id: int, page: int = 1, page_size: int = 20) -> Dict[str, Any]:
-        return self.db.list_platform_blacklist(user_id=user_id, page=page, page_size=page_size)
-
     def is_buyer_blacklisted(
         self,
         user_id: int,

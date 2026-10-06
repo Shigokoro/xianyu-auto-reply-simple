@@ -13026,8 +13026,6 @@ async def refresh_order_status(order_id: str, current_user: Dict[str, Any] = Dep
 REMOTE_UPDATE_DISABLED_DETAIL = "本项目已脱离远端版本，在线更新通道已关闭；请直接维护本地代码。"
 
 
-async def remote_update_disabled(current_user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
-    raise HTTPException(status_code=410, detail=REMOTE_UPDATE_DISABLED_DETAIL)
 from pydantic import BaseModel as PydanticBaseModel
 
 

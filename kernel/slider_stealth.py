@@ -771,11 +771,6 @@ class SliderConcurrencyManager:
             self._initialized = True
             logger.info(f"滑块验证并发管理器初始化: 最大并发数={self.max_concurrent}, 等待超时={self.wait_timeout}秒")
     
-    def can_start_instance(self, user_id: str) -> bool:
-        """检查是否可以启动新实例"""
-        with self.instance_lock:
-            return self._can_start_locked(user_id)
-
     def _find_same_account_active_locked(self, user_id: str):
         """查找同账号的活跃实例，避免同账号并发滑块互相踩踏"""
         pure_user_id = self._extract_pure_user_id(user_id)

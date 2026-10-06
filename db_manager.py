@@ -4348,30 +4348,6 @@ Cookie数量: {cookie_count}
 
     # ==================== 用户管理方法 ====================
 
-    def create_user(self, username: str, email: str, password: str) -> bool:
-        """创建新用户"""
-        with self.lock:
-            try:
-                cursor = self.conn.cursor()
-                password_hash = hashlib.sha256(password.encode()).hexdigest()
-
-                cursor.execute('''
-                INSERT INTO users (username, email, password_hash)
-                VALUES (?, ?, ?)
-                ''', (username, email, password_hash))
-
-                self.conn.commit()
-                logger.info(f"创建用户成功: {username} ({email})")
-                return True
-            except sqlite3.IntegrityError as e:
-                logger.error(f"创建用户失败，用户名或邮箱已存在: {e}")
-                self.conn.rollback()
-                return False
-            except Exception as e:
-                logger.error(f"创建用户失败: {e}")
-                self.conn.rollback()
-                return False
-
     def get_user_by_username(self, username: str) -> Optional[Dict[str, Any]]:
         """根据用户名获取用户信息"""
         with self.lock:
@@ -4490,10 +4466,6 @@ Cookie数量: {cookie_count}
                 self.conn.rollback()
                 return False
 
-    def generate_verification_code(self) -> str:
-        """生成6位数字验证码"""
-        return ''.join(random.choices(string.digits, k=6))
-
     def generate_captcha(self) -> Tuple[str, str]:
         """生成图形验证码
         返回: (验证码文本, base64编码的图片)
@@ -4609,26 +4581,6 @@ Cookie数量: {cookie_count}
                     return False
             except Exception as e:
                 logger.error(f"验证图形验证码失败: {e}")
-                return False
-
-    def save_verification_code(self, email: str, code: str, code_type: str = 'register', expires_minutes: int = 10) -> bool:
-        """保存邮箱验证码"""
-        with self.lock:
-            try:
-                cursor = self.conn.cursor()
-                expires_at = time.time() + (expires_minutes * 60)
-
-                cursor.execute('''
-                INSERT INTO email_verifications (email, code, type, expires_at)
-                VALUES (?, ?, ?, ?)
-                ''', (email, code, code_type, expires_at))
-
-                self.conn.commit()
-                logger.info(f"保存验证码成功: {email} ({code_type})")
-                return True
-            except Exception as e:
-                logger.error(f"保存验证码失败: {e}")
-                self.conn.rollback()
                 return False
 
     def verify_email_code(self, email: str, code: str, code_type: str = 'register') -> bool:
@@ -8415,37 +8367,6 @@ Cookie数量: {cookie_count}
                     f"sid={sid}, buyer_id={buyer_id}, item_id={item_id}, error={e}"
                 )
                 return []
-
-    def update_order_chat_id(self, order_id: str, chat_id: str):
-        """
-        更新订单的chat_id（用于后续回调通知）
-        
-        Args:
-            order_id: 订单ID
-            chat_id: 聊天ID
-        
-        Returns:
-            bool: 是否更新成功
-        """
-        with self.lock:
-            try:
-                cursor = self.conn.cursor()
-                
-                # 检查是否存在chat_id字段，如果不存在则添加
-                try:
-                    cursor.execute("SELECT chat_id FROM orders LIMIT 1")
-                except:
-                    logger.info("为orders表添加chat_id字段...")
-                    cursor.execute("ALTER TABLE orders ADD COLUMN chat_id TEXT")
-                    self.conn.commit()
-                
-                cursor.execute("UPDATE orders SET chat_id = ? WHERE order_id = ?", (chat_id, order_id))
-                self.conn.commit()
-                return True
-                
-            except Exception as e:
-                logger.error(f"更新订单chat_id失败: {order_id} - {e}")
-                return False
 
     def delete_table_record(self, table_name: str, record_id: str):
         """删除指定表的指定记录"""

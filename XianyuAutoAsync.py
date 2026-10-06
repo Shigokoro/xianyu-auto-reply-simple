@@ -113,10 +113,6 @@ class _DummyChildWatcher:
 
 class _DockerEventLoopPolicy(asyncio.DefaultEventLoopPolicy):
     """Docker环境下的自定义事件循环策略"""
-    def get_child_watcher(self):
-        return _DummyChildWatcher()
-
-
 def _is_docker_env() -> bool:
     """检测是否在Docker环境中运行"""
     return bool(os.getenv('DOCKER_ENV') or os.path.exists('/.dockerenv'))
@@ -3716,34 +3712,6 @@ class XianyuLive:
             return False
 
         return True
-
-    def mark_delivery_sent(self, order_id: str, context: str = "自动发货完成"):
-        """标记订单已发货"""
-        self.delivery_sent_orders.add(order_id)
-        self.last_delivery_time[order_id] = time.time()
-        logger.info(f"【{self.cookie_id}】订单 {order_id} 已标记为发货")
-        
-        # 更新订单状态为已发货
-        logger.info(f"【{self.cookie_id}】检查自动发货订单状态处理器: handler_exists={self.order_status_handler is not None}")
-        if self.order_status_handler:
-            logger.info(f"【{self.cookie_id}】准备调用订单状态处理器.handle_auto_delivery_order_status: {order_id}")
-            try:
-                success = self.order_status_handler.handle_auto_delivery_order_status(
-                    order_id=order_id,
-                    cookie_id=self.cookie_id,
-                    context=context
-                )
-                logger.info(f"【{self.cookie_id}】订单状态处理器.handle_auto_delivery_order_status返回结果: {success}")
-                if success:
-                    logger.info(f"【{self.cookie_id}】订单 {order_id} 状态已更新为已发货")
-                else:
-                    logger.warning(f"【{self.cookie_id}】订单 {order_id} 状态更新为已发货失败")
-            except Exception as e:
-                logger.error(f"【{self.cookie_id}】订单状态更新失败: {self._safe_str(e)}")
-                import traceback
-                logger.error(f"【{self.cookie_id}】详细错误信息: {traceback.format_exc()}")
-        else:
-            logger.warning(f"【{self.cookie_id}】订单状态处理器为None，跳过自动发货状态更新: {order_id}")
 
     def _activate_delivery_lock(self, lock_key: str, delay_minutes: int = 10):
         """在发货成功后激活订单延迟锁，避免重复发货。"""

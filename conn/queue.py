@@ -273,10 +273,6 @@ class BoundedMessageQueue:
             self._cond.notify()
             return True
 
-    def put_nowait_sync(self, item: QueueItem) -> None:
-        """供 worker 重新入队（例如 websocket 已换、需要延后重试）时使用。"""
-        self._items.append(item)
-
     def _handle_full(self, incoming: QueueItem, reason: str) -> None:
         """满队列时先尝试腾地方：清掉已过期的噪声项。"""
         self._purge_expired(time.time())
