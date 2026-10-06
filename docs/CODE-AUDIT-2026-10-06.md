@@ -53,6 +53,49 @@ python tools/code_audit_dupes.py     # 本次新增并入库，幂等只读
 3. `slider_fallback` 走的是 **DrissionPage**（另一套浏览器自动化库），与主路径的 Playwright **本就解耦**
    ⇒ 兜底模块**不依赖主路径的助手函数**是设计意图，复制签名函数是有意为之。
 
+## 7. ★ 批次 B 施工单（2026-10-06 差异表已完成，下一步照此执行）
+
+### 7.1 已查明的骨架（三段**完全一致**）
+
+```
+launch(headless=True) → new_context(UA=resolve_user_agent, viewport) → add_cookies
+→ new_page → goto("https://www.goofish.com/im") → [滑块守卫：detect_slider] → reload
+→ context.cookies() → protected_merge_cookie_dicts → 写回 → close
+```
+
+### 7.2 差异只在四处（合并时必须参数化）
+
+| 差异点 | `refresh_cookies_from_qr_login` (442行, L14999) | `_refresh_cookies_via_browser_page` (296行, L15442) | `_refresh_cookies_via_browser` (370行, L15751) |
+|---|---|---|---|
+| 入参 | `qr_cookies_str, cookie_id, user_id` | `current_cookies_str, restart_on_success` | `triggered_by_refresh_token` |
+| cookie 来源 | 传入的扫码串 | 传入的当前串 | `self.cookies_str` |
+| 日志/凭据标识 | `target_cookie_id` / `target_user_id` | `self.cookie_id` | `self.cookie_id` + `_x5_fingerprint` |
+| 额外处理 | x5 陈旧字段丢弃、账号切换判定、字段详单 | — | `browser_cookie_refreshed` 标志 |
+| 写回时机 | 直接写库 | 按 `restart_on_success` | 按 `triggered_by_refresh_token` |
+
+### 7.3 施工步骤（每步独立提交 + 门禁 918）
+
+1. **抽 core**：新增 `_refresh_cookies_via_browser_core(self, cookies_str, *, log_id, on_success=None)`，
+   把 `_refresh_cookies_via_browser`（**生产实际在跑的那个**，先以它为准）的骨架原样搬入，
+   差异点全部参数化；**此时不删任何旧函数**。
+2. **改第一个调用方**：`_refresh_cookies_via_browser` 改成薄封装（`on_success` 里设置
+   `browser_cookie_refreshed` 标志）。跑门禁 + 用**凭证指纹日志**验证它仍拿新凭证。
+3. **改第二个**：`_refresh_cookies_via_browser_page` 薄封装（`restart_on_success` 映射到 `on_success`）。
+4. **改第三个**：`refresh_cookies_from_qr_login` 薄封装（x5 陈旧字段丢弃 + 账号切换判定
+   放进它的前置/后置处理，不塞进 core）。
+5. **删冗余**：确认三个薄封装都工作后，删掉 core 里已无用的分支与重复日志。
+
+### 7.4 验收判据（缺一即不算完成）
+
+- 每步门禁 918 全绿；
+- `xianyu_slider_debug_<日期>.log` 里 `刷Cookie使用的凭证指纹` 与 `★ 滑块成功凭证指纹(基准)` **一致**；
+- `距上次滑块成功不足 … 跳过本次浏览器刷Cookie` 仍会命中（C-5② 未被破坏）；
+- `★ 退避计算输入` / `【链路就绪】` 等观测行不减少。
+
+### 7.5 为什么必须先以 `_refresh_cookies_via_browser` 为准
+
+它是**生产实际在跑的那一个**（`d208fa5` 修的就是它）—— 2026-10-06 那次"全绿后 12 秒又开浏览器"
+就是它。兄弟函数 `_page` 当天只跑了 2 次。**先搬在跑的那份，才不会再犯"改错地方"**。
 **⇒ 判据补充：判定"重复"之前必须先分清三类 —— ① 功能相同名字不同 ⇒ 合并；② 功能不同碰巧同名 ⇒ 改名；
 ③ 为解耦/兜底而刻意复制 ⇒ 不动。** 只看"函数体相同"就会把第 ③ 类误合并，破坏兜底独立性。
 | `tools/*::call` ×10、`main.check` ×5 | 独立工具脚本 | **建议不动** |
