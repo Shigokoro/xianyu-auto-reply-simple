@@ -15121,6 +15121,23 @@ class XianyuLive:
             # 使用更灵活的页面访问策略
             try:
                 # 首先尝试较短超时
+                # ★ 2026-10-06（同类缺陷补齐）：本函数（扫码 Cookie 刷新）与
+                #   _refresh_cookies_via_browser / _page 一样访问 goofish.com/im，但**一直没有滑块处理**
+                #   —— 账号被风控时该页弹挑战，它会既不检测也不等人，拿完 cookie 就 close。
+                #   与 d208fa5 / 2753ec8 同一修法：**遇滑块即停 + 留痕**。
+                _slider_hits = []
+                for _sel in ("#baxia-dialog-content", ".nc-container", "[class*='baxia-dialog']", "#nc_1_n1z"):
+                    try:
+                        if await page.query_selector(_sel) is not None:
+                            _slider_hits.append(_sel)
+                    except Exception:
+                        pass
+                if _slider_hits:
+                    logger.warning(
+                        f"【{self.cookie_id}】⚠️ 扫码Cookie刷新页({target_url})出现滑块 {_slider_hits} —— "
+                        f"停止本次刷新并留痕（不再静默取 cookie 就关）"
+                    )
+                    raise RuntimeError(f"qr_cookie_refresh_blocked_by_slider: {_slider_hits}")
                 await page.goto(target_url, wait_until='domcontentloaded', timeout=15000)
                 logger.info(f"【{target_cookie_id}】页面访问成功")
             except Exception as e:
@@ -15128,11 +15145,45 @@ class XianyuLive:
                     logger.warning(f"【{target_cookie_id}】页面访问超时，尝试降级策略...")
                     try:
                         # 降级策略：只等待基本加载
+                        # ★ 2026-10-06（同类缺陷补齐）：本函数（扫码 Cookie 刷新）与
+                        #   _refresh_cookies_via_browser / _page 一样访问 goofish.com/im，但**一直没有滑块处理**
+                        #   —— 账号被风控时该页弹挑战，它会既不检测也不等人，拿完 cookie 就 close。
+                        #   与 d208fa5 / 2753ec8 同一修法：**遇滑块即停 + 留痕**。
+                        _slider_hits = []
+                        for _sel in ("#baxia-dialog-content", ".nc-container", "[class*='baxia-dialog']", "#nc_1_n1z"):
+                            try:
+                                if await page.query_selector(_sel) is not None:
+                                    _slider_hits.append(_sel)
+                            except Exception:
+                                pass
+                        if _slider_hits:
+                            logger.warning(
+                                f"【{self.cookie_id}】⚠️ 扫码Cookie刷新页({target_url})出现滑块 {_slider_hits} —— "
+                                f"停止本次刷新并留痕（不再静默取 cookie 就关）"
+                            )
+                            raise RuntimeError(f"qr_cookie_refresh_blocked_by_slider: {_slider_hits}")
                         await page.goto(target_url, wait_until='load', timeout=20000)
                         logger.info(f"【{target_cookie_id}】页面访问成功（降级策略）")
                     except Exception as e2:
                         logger.warning(f"【{target_cookie_id}】降级策略也失败，尝试最基本访问...")
                         # 最后尝试：不等待任何加载完成
+                        # ★ 2026-10-06（同类缺陷补齐）：本函数（扫码 Cookie 刷新）与
+                        #   _refresh_cookies_via_browser / _page 一样访问 goofish.com/im，但**一直没有滑块处理**
+                        #   —— 账号被风控时该页弹挑战，它会既不检测也不等人，拿完 cookie 就 close。
+                        #   与 d208fa5 / 2753ec8 同一修法：**遇滑块即停 + 留痕**。
+                        _slider_hits = []
+                        for _sel in ("#baxia-dialog-content", ".nc-container", "[class*='baxia-dialog']", "#nc_1_n1z"):
+                            try:
+                                if await page.query_selector(_sel) is not None:
+                                    _slider_hits.append(_sel)
+                            except Exception:
+                                pass
+                        if _slider_hits:
+                            logger.warning(
+                                f"【{self.cookie_id}】⚠️ 扫码Cookie刷新页({target_url})出现滑块 {_slider_hits} —— "
+                                f"停止本次刷新并留痕（不再静默取 cookie 就关）"
+                            )
+                            raise RuntimeError(f"qr_cookie_refresh_blocked_by_slider: {_slider_hits}")
                         await page.goto(target_url, timeout=25000)
                         logger.info(f"【{target_cookie_id}】页面访问成功（最基本策略）")
                 else:
