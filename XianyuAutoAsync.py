@@ -15465,6 +15465,9 @@ class XianyuLive:
 
             # 解析当前的cookie
             current_cookies_dict = trans_cookies(current_cookies_str)
+            # 2026-10-06: 补凭证指纹(使用前) -- 本函数原先无此日志, 合并后无法用 x5sec 对表验证新鲜度;
+            #   长度/字段数会被 x5secdata 进出搞失真, 只有 x5sec 取值能与滑块成功基准直接对表。
+            logger.info(f"【{self.cookie_id}】刷Cookie使用的凭证指纹(使用前): {self._x5_fingerprint(current_cookies_str)}")
             logger.info(f"【{self.cookie_id}】当前cookie字段数: {len(current_cookies_dict)}")
 
             # 使用统一的Playwright启动方法
