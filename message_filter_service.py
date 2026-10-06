@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 from loguru import logger
 
 from db_manager import db_manager
+from utils.value_utils import normalize_bool
 
 
 class MessageFilterService:
@@ -21,19 +22,6 @@ class MessageFilterService:
             return ''
         return str(value).strip()
 
-    def _normalize_bool(self, value: Any, default: bool = False) -> bool:
-        if value is None:
-            return default
-        if isinstance(value, bool):
-            return value
-        if isinstance(value, (int, float)):
-            return value != 0
-        text = str(value).strip().lower()
-        if text in {'1', 'true', 'yes', 'y', 'on', '启用', '是', '开启'}:
-            return True
-        if text in {'0', 'false', 'no', 'n', 'off', '禁用', '否', '关闭'}:
-            return False
-        return default
 
     def _normalize_patterns(self, value: Any) -> List[str]:
         if value is None:
@@ -107,7 +95,7 @@ class MessageFilterService:
         }
         for field_name, default in bool_fields.items():
             if not partial or field_name in payload:
-                data[field_name] = self._normalize_bool(payload.get(field_name), default)
+                data[field_name] = normalize_bool(payload.get(field_name), default)
 
         if not partial or 'action_pause_minutes' in payload:
             try:

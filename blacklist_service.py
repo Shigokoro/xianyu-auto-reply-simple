@@ -7,6 +7,7 @@ import pandas as pd
 from loguru import logger
 
 from db_manager import db_manager
+from utils.value_utils import normalize_bool
 
 
 PERSONAL_BLACKLIST_EXPORT_COLUMNS = [
@@ -23,19 +24,6 @@ class BlacklistService:
     def __init__(self, db=db_manager):
         self.db = db
 
-    def _normalize_bool(self, value: Any, default: bool = True) -> bool:
-        if value is None:
-            return default
-        if isinstance(value, bool):
-            return value
-        if isinstance(value, (int, float)):
-            return value != 0
-        text = str(value).strip().lower()
-        if text in {'1', 'true', 'yes', 'y', 'on', '启用', '是', '开启'}:
-            return True
-        if text in {'0', 'false', 'no', 'n', 'off', '禁用', '否', '关闭'}:
-            return False
-        return default
 
     def _clean_text(self, value: Any) -> str:
         if value is None:
@@ -154,7 +142,7 @@ class BlacklistService:
                     cookie_id=self._clean_text(row.get('账号ID')) or None,
                     item_id=self._clean_text(row.get('商品ID')) or None,
                     reason=self._clean_text(row.get('拉黑原因')),
-                    is_enabled=self._normalize_bool(row.get('是否启用'), True),
+                    is_enabled=normalize_bool(row.get('是否启用'), True),
                     buyer_nick=self._clean_text(row.get('买家昵称')),
                 )
                 created += int(result.get('created') or 0)
