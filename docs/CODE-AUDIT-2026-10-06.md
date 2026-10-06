@@ -373,6 +373,30 @@ attempt_3_ultra_fast_optimized: total   4  success 0  fail   4
 即可把 (1) 与 (2) 分开：若 move 耗时稳定 ⇒ 差额是 (1)，`362938fa` **不适用**；
 若 move 耗时本身波动大 / 有尖峰 ⇒ 差额是 (2)，**适用**，再谈 deadline 驱动 + 丢点追赶。
 
+### 9.4 ① 硬拒绝判据的修正与**实证校验**（2026-10-06 续轮 6-7）
+
+**问题**：① 的初版只判「文案含 `验证失败，点击框体重试`」；而本仓既有的硬拒绝判定
+（`slider_stealth.py:1535`）要求三条同时成立（场景 = token_refresh / 该文案 / **有错误码**）。
+只判文案会**把普通滑块失败也拉进账密恢复** —— 因为 `slider_stealth.py:2897` 明写
+「阿里系 nocaptcha **常先落在**该文案态」⇒ 该文案在正常流程里也会出现。
+
+**修正**（`8ace3ab`）：两处站点补上 `error:` 判定，复刻既有判据里此处可判的部分
+（第 1 条按构造成立，已注释写明）。
+
+**实证校验（200/200 条真实失败记录，`言情诗心_failure.json`）**：
+
+```
+有 feedback 的记录                : 200 / 200
+  有 fail_code                    : 200
+  文案含 error:                   : 200
+  两者都有                        : 200
+  只有 fail_code（修正后会漏判）  : 0      ← 无漏判
+  文案含重试失败提示              : 200
+真实格式样例: message = 验证失败，点击框体重试(error:NRuAw)   fail_code = NRuAw
+```
+
+⇒ 修正后**既不误判（普通失败不会被拉进恢复）也不漏判（error: 与 fail_code 恒同时出现）** ✓
+
 **附带发现（需修正 §9.1 的措辞）**：失败记录里的 `strategy` 字段分布与 `strategy_stats.json`
 **是两套命名** —— 记录侧为 `upstream_three_phase`(118) / `learned_with_jitter`(71) /
 `standard`(6) / `aggressive`(5)；统计侧为 `attempt_N_ultra_fast_optimized`。
