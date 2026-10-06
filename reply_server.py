@@ -3959,14 +3959,21 @@ async def _run_live_instance_on_manager_loop(
 
 
 @app.get("/cookies")
+def _load_user_cookies(current_user: Dict[str, Any]):
+    """取 user_id / user_cookies / db_manager（2026-10-06 批次 G）。"""
+    # 只抽这三行；两条 detail 文案（CookieManager 未就绪 / 无权限操作该Cookie）刻意
+    # 留在各路由内 —— api_contract 的 error_details 门禁把它们钉在路由级（见审计报告附二）。
+    user_id = current_user['user_id']
+    from db_manager import db_manager
+    return user_id, db_manager.get_all_cookies(user_id), db_manager
+
+
 def list_cookies(current_user: Dict[str, Any] = Depends(get_current_user)):
     if cookie_manager.manager is None:
         return []
 
     # 获取当前用户的cookies
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
     return list(user_cookies.keys())
 
 
@@ -7682,9 +7689,7 @@ def update_auto_confirm(cid: str, update_data: AutoConfirmUpdate, current_user: 
     """更新账号的自动确认发货设置"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限操作该Cookie")
@@ -7710,9 +7715,7 @@ def get_auto_confirm(cid: str, current_user: Dict[str, Any] = Depends(get_curren
     """获取账号的自动确认发货设置"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限操作该Cookie")
@@ -7772,9 +7775,7 @@ def update_auto_comment(cid: str, update_data: AutoCommentUpdate, current_user: 
     """更新账号的自动好评设置"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限操作该Cookie")
@@ -7796,9 +7797,7 @@ def get_auto_comment(cid: str, current_user: Dict[str, Any] = Depends(get_curren
     """获取账号的自动好评设置"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限操作该Cookie")
@@ -7816,9 +7815,7 @@ def get_comment_templates(cid: str, current_user: Dict[str, Any] = Depends(get_c
     """获取账号的好评模板列表"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限操作该Cookie")
@@ -7835,9 +7832,7 @@ def add_comment_template(cid: str, template_data: CommentTemplateCreate, current
     """添加好评模板"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限操作该Cookie")
@@ -7863,9 +7858,7 @@ def update_comment_template(cid: str, template_id: int, template_data: CommentTe
     """更新好评模板"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限操作该Cookie")
@@ -7890,9 +7883,7 @@ def delete_comment_template(cid: str, template_id: int, current_user: Dict[str, 
     """删除好评模板"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限操作该Cookie")
@@ -7912,9 +7903,7 @@ def activate_comment_template(cid: str, template_id: int, current_user: Dict[str
     """激活指定的好评模板"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限操作该Cookie")
@@ -7934,9 +7923,7 @@ def update_cookie_remark(cid: str, update_data: RemarkUpdate, current_user: Dict
     """更新账号备注"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限操作该Cookie")
@@ -7958,9 +7945,7 @@ def get_cookie_remark(cid: str, current_user: Dict[str, Any] = Depends(get_curre
     """获取账号备注"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限操作该Cookie")
@@ -7981,9 +7966,7 @@ def update_cookie_pause_duration(cid: str, update_data: PauseDurationUpdate, cur
     """更新账号自动回复暂停时间"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限操作该Cookie")
@@ -8009,9 +7992,7 @@ def get_cookie_pause_duration(cid: str, current_user: Dict[str, Any] = Depends(g
     """获取账号自动回复暂停时间"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限操作该Cookie")
@@ -8039,9 +8020,7 @@ def get_keywords(cid: str, current_user: Dict[str, Any] = Depends(get_current_us
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
 
     # 检查cookie是否属于当前用户
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限访问该Cookie")
@@ -8069,9 +8048,7 @@ def get_keywords_with_item_id(cid: str, current_user: Dict[str, Any] = Depends(g
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
 
     # 检查cookie是否属于当前用户
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限访问该Cookie")
@@ -8100,9 +8077,7 @@ def update_keywords(cid: str, body: KeywordIn, current_user: Dict[str, Any] = De
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
 
     # 检查cookie是否属于当前用户
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         log_with_user('warning', f"尝试操作其他用户的Cookie关键字: {cid}", current_user)
@@ -8123,9 +8098,7 @@ def update_keywords_with_item_id(cid: str, body: KeywordWithItemIdIn, current_us
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
 
     # 检查cookie是否属于当前用户
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         log_with_user('warning', f"尝试操作其他用户的Cookie关键字: {cid}", current_user)
@@ -8208,9 +8181,7 @@ def get_items_list(cid: str, current_user: Dict[str, Any] = Depends(get_current_
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
 
     # 检查cookie是否属于当前用户
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限访问该Cookie")
@@ -8249,9 +8220,7 @@ def export_keywords(cid: str, current_user: Dict[str, Any] = Depends(get_current
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
 
     # 检查cookie是否属于当前用户
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限访问该Cookie")
@@ -8336,9 +8305,7 @@ async def import_keywords(cid: str, file: UploadFile = File(...), current_user: 
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
 
     # 检查cookie是否属于当前用户
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限访问该Cookie")
@@ -8911,9 +8878,7 @@ def reload_cache(current_user: Dict[str, Any] = Depends(get_current_user)):
 @app.get("/items")
 def list_items(current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取当前用户的所有商品信息"""
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     all_items = []
     for cookie_id in user_cookies.keys():
@@ -9031,9 +8996,7 @@ async def search_multiple_pages(
 @app.get("/items/cookie/{cookie_id}")
 def list_items_by_cookie(cookie_id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取指定Cookie的商品信息"""
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cookie_id not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限访问该Cookie")
@@ -9045,9 +9008,7 @@ def list_items_by_cookie(cookie_id: str, current_user: Dict[str, Any] = Depends(
 @app.get("/items/{cookie_id}/{item_id}")
 def get_item_detail(cookie_id: str, item_id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取商品详情"""
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cookie_id not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限访问该Cookie")
@@ -9070,9 +9031,7 @@ def update_item_detail(
     current_user: Dict[str, Any] = Depends(get_current_user)
 ):
     """更新商品详情"""
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cookie_id not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限操作该Cookie")
@@ -10057,9 +10016,7 @@ def export_log_file(file: str, admin_user: Dict[str, Any] = Depends(require_admi
 @app.get("/itemReplays")
 def list_item_replays(current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取当前用户的所有商品回复信息"""
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     all_items = []
     for cookie_id in user_cookies.keys():
@@ -10071,9 +10028,7 @@ def list_item_replays(current_user: Dict[str, Any] = Depends(get_current_user)):
 @app.get("/itemReplays/cookie/{cookie_id}")
 def list_item_replays_by_cookie(cookie_id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取指定Cookie的商品信息"""
-    user_id = current_user['user_id']
-    from db_manager import db_manager
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cookie_id not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限访问该Cookie")
