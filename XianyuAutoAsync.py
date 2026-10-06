@@ -15472,7 +15472,8 @@ class XianyuLive:
             account_info = db_manager.get_cookie_details(self.cookie_id) or {}
             show_browser = bool(account_info.get('show_browser', False))
             browser = await playwright.chromium.launch(
-                headless=not show_browser,
+                # ★ 2026-10-06 C-5①：同上 —— 后台 Cookie 稳定化也一律无头。
+                headless=True,
                 args=browser_args
             )
 
@@ -15729,6 +15730,18 @@ class XianyuLive:
                 logger.info(f"【{self.cookie_id}】跳过本次浏览器Cookie刷新")
                 return False
 
+            # ★ 2026-10-06 C-5②：刚过完滑块不久就不要再刷 —— 凭证已是最新（16:13 的 x5sec 指纹
+            #   对表已证：基准与本次使用完全一致），这次刷新收益≈0，却要**再访问一次
+            #   goofish.com/im**（实测：滑块成功后 39 秒又开一次，12 秒后关闭）。
+            #   窗口取 600 秒（与滑块验证窗口同量级）；判据复用 _has_recent_slider_success，
+            #   其时间戳由 _mark_slider_success_recovery（滑块成功路径 L9380）写入。
+            if self._has_recent_slider_success(window_seconds=600):
+                logger.info(
+                    f"【{self.cookie_id}】距上次滑块成功不足 600 秒，**跳过**本次浏览器刷Cookie"
+                    f"（凭证已是最新，避免再访问一次 /im）"
+                )
+                return False
+
             logger.info(f"【{self.cookie_id}】开始通过浏览器刷新Cookie...")
             logger.info(f"【{self.cookie_id}】刷新前Cookie长度: {len(self.cookies_str)}")
             logger.info(f"【{self.cookie_id}】刷新前Cookie字段数: {len(self.cookies)}")
@@ -15785,7 +15798,10 @@ class XianyuLive:
             account_info = db_manager.get_cookie_details(self.cookie_id) or {}
             show_browser = bool(account_info.get('show_browser', False))
             browser = await playwright.chromium.launch(
-                headless=not show_browser,
+                # ★ 2026-10-06 C-5①：本函数是**后台定时任务**，却沿用账号的 show_browser
+                #   开关 ⇒ 在 VNC 上表现为"浏览器莫名弹出、/im 上的滑块还没渲染完就被关掉"，
+                #   干扰人工接管，且多一次可见的 /im 访问（风控负面信号）。后台任务一律无头。
+                headless=True,
                 args=browser_args
             )
 
