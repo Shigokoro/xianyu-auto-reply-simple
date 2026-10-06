@@ -364,6 +364,12 @@ class OrderDetailFetcher:
                                     f"⚠️ 订单详情页({url})出现滑块挑战 {_slider_hits} —— "
                                     f"本次抓取拿不到有效内容，且**人工无法介入**；已留痕（订单 {order_id}）"
                                 )
+                                # ★ 2026-10-06（第二步·即停）：已核对该函数结构 ——
+                                #   `for retry in range(max_retries+1): try: … except Exception as e:`
+                                #   ⇒ 在此 `raise` 会被 :373 的 except 吞掉并**重试**（反而多刷页面，
+                                #     与修复意图相反）；而 `return None` 是本函数既有的失败出口
+                                #     （与 :385 / :389 / :395 同）⇒ 用它才是真正的"遇滑块即停"。
+                                return None
 
                             if response and response.status == 200:
                                 break
