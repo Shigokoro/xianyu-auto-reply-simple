@@ -64,6 +64,29 @@ utils/product_sku.py::build_sku_payload_fields (L248)
 ```
 注：初版扫描报「115 个未被引用」是**假阳性** —— 绝大多数是 FastAPI 路由 handler（被框架按装饰器引用）。加"排除带装饰器"后只剩 5 个。
 
+**★★ 2026-10-06 订正（本节的"5 个"是错的）**：
+
+上述口径在**统计名字出现次数**时只统计了「能成功解析的文件」，漏掉的文件导致**计数偏低** ⇒
+把一个**在仓内出现 3 次**的活函数（`kernel/slider_orchestrator.py::has_x5_cookie`）误判为死代码。
+删除脚本的"断言命中次数"在写盘前就中止了它（**未改任何文件**，`git status` 已确认干净）。
+
+**修正口径**（无论能否解析，全部 .py 都计入名字统计；297 个文件）后真实结果：**35 个**，
+其中大块头：
+
+| 位置 | 行数 | 说明 |
+|---|---|---|
+| `kernel/slider_stealth.py::login_with_password_headful` | **368** | **整条"有头密码登录"实现都是死的**（现行是 `login_with_password_playwright`） |
+| `utils/item_search.py::search_items` | **168** | 死 |
+| `utils/product_sku.py::build_sku_payload_fields` | 71 | 死 |
+| `db_manager.py::send_verification_email` | 54 | 死 |
+| `kernel/slider_stealth.py::_select_preferred_browser_profile` | 42 | 死 |
+| `kernel/slider_fallback.py::adjust_y_offset_settings` | 32 | 死 |
+| 其余 29 个 | 2–31 | 死（`db_manager` / `slider_stealth` / `conn/*` 等） |
+
+**教训（已按 §12 归位：项目级）**：任何"未被引用"的判定，**名字统计必须覆盖全部文件**，
+不能只覆盖"解析成功的文件"—— 否则计数偏低会把活代码判成死的。**且删除脚本必须先断言命中次数、
+断言不过就整批放弃**（本条正是靠这道断言避免了误删线上代码）。
+
 ## 3. ★ "同一件事写了多份"（登录链的屎山主体）
 
 **"开浏览器 → 访问 `https://www.goofish.com/im` → 取 cookie" 至少 3 份**：
