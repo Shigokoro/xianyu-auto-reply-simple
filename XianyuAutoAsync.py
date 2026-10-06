@@ -15788,6 +15788,28 @@ class XianyuLive:
                 # 首先尝试较短超时
                 await page.goto(target_url, wait_until='domcontentloaded', timeout=15000)
                 logger.info(f"【{self.cookie_id}】页面访问成功")
+
+                # ★ 2026-10-06 修（用户实测 + 代码取证）：本函数访问的正是
+                #   https://www.goofish.com/im（见上方 target_url）—— 账号被风控时该页会弹滑块，
+                #   而本函数**没有任何滑块分支** ⇒「被挑战却无响应 + 人工完全插不上手 + 拿完 cookie 就关」。
+                #   实测：全绿(15:28:33)之后 12 秒（15:28:45.759 本函数"页面访问成功"）又开了一次浏览器。
+                #   ★ 注意：兄弟函数 `_refresh_cookies_via_browser_page` 上一轮已修，但**生产实际在跑的
+                #     是本函数**（日志 name=_refresh_cookies_via_browser）⇒ 上一轮**改错了地方**。
+                #     同类陷阱见工作区 AGENTS.md §11「改代码前先证明你改的是生效的那一份」。
+                _slider_hits = []
+                for _sel in ("#baxia-dialog-content", ".nc-container", "[class*='baxia-dialog']", "#nc_1_n1z"):
+                    try:
+                        if await page.query_selector(_sel) is not None:
+                            _slider_hits.append(_sel)
+                    except Exception:
+                        pass
+                if _slider_hits:
+                    logger.warning(
+                        f"【{self.cookie_id}】⚠️ 浏览器刷Cookie页({target_url})出现滑块 {_slider_hits} —— "
+                        f"停止本次刷新并留痕（不再静默取 cookie 就关，不再让挑战无人响应）"
+                        f"[page id={id(page)} ctx id={id(context)}]"
+                    )
+                    raise RuntimeError(f"cookie_refresh_blocked_by_slider: {_slider_hits}")
             except Exception as e:
                 if 'timeout' in str(e).lower():
                     logger.warning(f"【{self.cookie_id}】页面访问超时，尝试降级策略...")
