@@ -11,6 +11,7 @@ import ast
 import io
 import json
 import os
+import shutil
 import tempfile
 import unittest
 from unittest import mock
@@ -61,10 +62,30 @@ def _run(points=10, target="nc_1_n1z"):
     return {"t": target, "pts": [[float(i), 2.0, float(i) * 16.7] for i in range(points)]}
 
 
-class HarvestManualDragTest(unittest.TestCase):
+class _TmpDirMixin:
+    """2026-10-07：测试临时目录统一回收。
+
+    原先 HarvestManualDragTest.setUp 写的是 addCleanup(lambda: None) —— **什么都不做**，
+    于是每次跑门禁都往容器可写层漏下大量 /tmp/dragrec-* 目录（实测 docker diff 里
+    4 个目录各 302 项、合计 1315/1316 条变更），最终把 NAS 的「容器详情页」撑到打不开。
+    现在首次创建即登记回收，测试跑完自动 rmtree。
+    """
+
+    def _mkdtemp(self):
+        if not hasattr(self, "_tmp_dirs"):
+            self._tmp_dirs = []
+            self.addCleanup(self._cleanup_tmp_dirs)
+        d = tempfile.mkdtemp(prefix="dragrec-")
+        self._tmp_dirs.append(d)
+        return d
+
+    def _cleanup_tmp_dirs(self):
+        for d in getattr(self, "_tmp_dirs", []):
+            shutil.rmtree(d, ignore_errors=True)
+
+class HarvestManualDragTest(_TmpDirMixin, unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="dragrec-")
-        self.addCleanup(lambda: None)
+        self.tmp = self._mkdtemp()
 
     def _hits(self):
         d = os.path.join(self.tmp, "manual_drags")
@@ -149,7 +170,7 @@ class HarvestManualDragTest(unittest.TestCase):
         self.assertTrue(all(ok for _who, ok in calls))
 
 
-class RecorderStructureTest(unittest.TestCase):
+class RecorderStructureTest(_TmpDirMixin, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -197,7 +218,7 @@ class RecorderStructureTest(unittest.TestCase):
             self.assertNotIn(banned, script, f"记录器不得出现 {banned}")
 
 
-class AutoDriveLabelingTest(unittest.TestCase):
+class AutoDriveLabelingTest(_TmpDirMixin, unittest.TestCase):
     """★ 2026-10-04 追加：拖动样本必须能区分「自动化合成」与「真人」。
 
     动机（实测，非推测）：首份样本
@@ -251,7 +272,7 @@ class AutoDriveLabelingTest(unittest.TestCase):
         frame = _FakeFrame([run])
         page = _FakePage(runs=[], frames=[frame])
         slider = _slider(context=_FakeContext([page]))
-        tmp = tempfile.mkdtemp(prefix="dragrec-")
+        tmp = self._mkdtemp()
         with mock.patch.dict(os.environ, {"XY_TRAJECTORY_DIR": tmp}):
             self.assertEqual(slider._harvest_manual_drag_samples(outcome="verdict_failure"), 1)
         d = os.path.join(tmp, "manual_drags")
@@ -300,7 +321,7 @@ class AutoDriveLabelingTest(unittest.TestCase):
                                 "至少 3 处调用点（solve_slider ×2、run ×1）要在窗口内")
         self.assertIn("_slide_ok = self.simulate_slide(", src)
 
-class HarvestZeroResultDiagnosticTest(unittest.TestCase):
+class HarvestZeroResultDiagnosticTest(_TmpDirMixin, unittest.TestCase):
     """★ 2026-10-05：采不到样本时，必须能说清是哪一种原因。
 
     实测事故：22:02:50 人工拖动**确认发生**（用户口述，10-05 22:38），_record_manual_takeover_success
@@ -325,7 +346,7 @@ class HarvestZeroResultDiagnosticTest(unittest.TestCase):
         """① 记录器缺失 —— 必须能看出「有记录器 0 个」。"""
         page = _FakePage(runs=None, frames=[_FakeFrame(None)])
         slider = _slider(context=_FakeContext([page]))
-        total, log = self._capture(slider, tempfile.mkdtemp(prefix="dragrec-"))
+        total, log = self._capture(slider, self._mkdtemp())
         self.assertEqual(total, 0)
         self.assertIn("拖动样本落盘=0", log)
         self.assertIn("有记录器 0 个", log)
@@ -334,7 +355,7 @@ class HarvestZeroResultDiagnosticTest(unittest.TestCase):
         """③ 有新 run 但点数不足 —— 必须能看出「新 run 1 条」「丢弃 1 条」。"""
         page = _FakePage(runs=[_run(3)], frames=[])
         slider = _slider(context=_FakeContext([page]))
-        total, log = self._capture(slider, tempfile.mkdtemp(prefix="dragrec-"))
+        total, log = self._capture(slider, self._mkdtemp())
         self.assertEqual(total, 0)
         self.assertIn("新 run 1 条", log)
         self.assertIn("丢弃 1 条", log)
@@ -350,7 +371,7 @@ class HarvestZeroResultDiagnosticTest(unittest.TestCase):
         without = _FakeFrame(None, url="https://example.com/other")
         page = _FakePage(runs=None, frames=[with_rec, without])
         slider = _slider(context=_FakeContext([page]))
-        total, log = self._capture(slider, tempfile.mkdtemp(prefix="dragrec-"))
+        total, log = self._capture(slider, self._mkdtemp())
         self.assertEqual(total, 0)
         self.assertIn("逐 frame:", log)
         self.assertIn("无记录器|", log)
@@ -362,7 +383,7 @@ class HarvestZeroResultDiagnosticTest(unittest.TestCase):
         """阴性对照：真写盘时**不得**打这行（否则日志被稀释、判据失效）。"""
         page = _FakePage(runs=[_run(12)], frames=[])
         slider = _slider(context=_FakeContext([page]))
-        total, log = self._capture(slider, tempfile.mkdtemp(prefix="dragrec-"))
+        total, log = self._capture(slider, self._mkdtemp())
         self.assertEqual(total, 1)
         self.assertNotIn("拖动样本落盘=0", log)
 
