@@ -14323,16 +14323,31 @@ class XianyuSliderStealth:
                                     slider_button = None
                                     time.sleep(1)
                                 else:
-                                    success = True
-                                    self._manual_success_cookies = self._snapshot_context_cookies(
+                                    # 2026-10-07：容器消失**还不够**，必须真拿到新凭据才算人工完成。
+                                    #   实测：00:49:45 开始等待(599秒) → 00:49:56 就判"容器已消失，验证成功" → break 关窗，
+                                    #   人工来不及操作；预热导航(goofish.com→/im)或页面刷新都会让 .nc-container 假消失。
+                                    #   判据复用既有 _has_fresh_x5_credential（与启动基线比对、值变才算新），与 token 路径同口径。
+                                    _manual_cookies_now = self._snapshot_context_cookies(
                                         self.context,
                                         page=self.page,
                                         preferred_domain_suffixes=('goofish.com',),
                                     )
-                                    logger.info(f"【{self.pure_user_id}】已即时保存人工验证成功Cookie")
-                                    logger.success(f"【{self.pure_user_id}】人工滑块验证成功")
-                                    self._record_manual_takeover_success(note="vnc_manual_wait")
-                                    break
+                                    if not self._has_fresh_x5_credential(_manual_cookies_now):
+                                        if time.time() - _false_success_notice >= 30:
+                                            _false_success_notice = time.time()
+                                            logger.warning(
+                                                f'【{self.pure_user_id}】滑块容器已消失，但平台**未签发新 x5 凭据**'
+                                                f'（疑似页面跳转/刷新导致的假消失）——不判定成功，继续保持窗口等待你完成验证'
+                                            )
+                                        slider_button = None
+                                        time.sleep(1)
+                                    else:
+                                        success = True
+                                        self._manual_success_cookies = _manual_cookies_now
+                                        logger.info(f'【{self.pure_user_id}】已即时保存人工验证成功Cookie')
+                                        logger.success(f'【{self.pure_user_id}】人工滑块验证成功')
+                                        self._record_manual_takeover_success(note='vnc_manual_wait')
+                                        break
                         except Exception as manual_check_error:
                             logger.debug(
                                 f"【{self.pure_user_id}】等待人工滑块结果: {manual_check_error}"

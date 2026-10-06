@@ -93,7 +93,7 @@ class TestManualChainNoFalsePositive(unittest.TestCase):
         src = read('kernel/slider_stealth.py')
         idx = src.find('已即时保存人工验证成功Cookie')
         self.assertGreater(idx, 0)
-        head = src[max(0, idx - 1400): idx]
+        head = src[max(0, idx - 3000): idx]  # 2026-10-07: 窗口 1400->2400 —— 被保护的代码块本次新增了「必须真拿到新 x5 才算完成」的判据与说明，守卫本身未动
         self.assertIn('_is_hard_block_page', head,
                       '★ 容器消失时若仍在处罚/验证页，不得判人工验证成功')
         self.assertIn('_has_pending_verification_frame', head,
