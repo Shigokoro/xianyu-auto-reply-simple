@@ -8552,10 +8552,21 @@ class XianyuLive:
                             manual_refresh_state and manual_refresh_state.get('phase') == 'handoff_recovery'
                         )
                         if is_manual_refresh_handoff and not manual_refresh_browser_stabilization_used:
-                            logger.warning(f"【{self.cookie_id}】手动刷新交接阶段首轮Token预检命中风控，先执行浏览器侧Cookie稳定化")
+                            # ★ 2026-10-06 修（用户指板「执行顺序不对」+ 实测取证）：
+                            #   原先此处**无条件**"先执行浏览器侧Cookie稳定化"，而该稳定化访问的
+                            #   正是 https://www.goofish.com/im —— 账号被风控时该页会弹滑块，
+                            #   稳定化又没有滑块/人工分支 ⇒ 等于「**还没拿到通行证就先去 /im 刷 cookie**」，
+                            #   凭空多一次"被挑战却无响应"（今天 27 轮里都有它）。
+                            #   新顺序：**先让下面的滑块链路拿新 x5sec，cookie 稳定化留到滑块成功之后**。
+                            manual_refresh_browser_stabilization_used = True
+                            logger.warning(
+                                f"【{self.cookie_id}】本轮 Token 预检命中风控 ⇒ **跳过**"
+                                f"「先执行浏览器侧Cookie稳定化」（它要访问 /im，无通行证时只会被挑战），"
+                                f"直接进入滑块链路先拿 x5sec"
+                            )
                             log_captcha_event(
                                 self.cookie_id,
-                                "手动刷新交接阶段首轮Token预检命中风控，先执行浏览器侧稳定化",
+                                "跳过滑块前的浏览器侧稳定化（改为滑块成功后再刷 cookie）",
                                 None,
                                 f"触发场景: Token刷新, ret={res_json.get('ret', [])}"
                             )
@@ -15480,6 +15491,26 @@ class XianyuLive:
                         logger.info(f"【{self.cookie_id}】页面访问成功（最基本策略）")
                 else:
                     raise e
+
+            # ★ 2026-10-06 修（用户实测 + 代码取证）：本函数访问的是 https://www.goofish.com/im，
+            #   账号被风控时该页会弹滑块（#baxia-dialog-content / .nc-container），而本函数原先
+            #   **没有任何滑块分支** —— 只会继续 reload → 取 cookie → 关浏览器 ⇒ 平台看到的是
+            #   「被挑战却无响应」，且人工完全插不上手（正是用户描述的"开了 /im 不给人工就关掉"）。
+            #   新行为：**遇滑块即停**，只落痕、不静默关闭，也不再继续刷新页面。
+            _slider_hits = []
+            for _sel in ("#baxia-dialog-content", ".nc-container", "[class*='baxia-dialog']", "#nc_1_n1z"):
+                try:
+                    if await page.query_selector(_sel) is not None:
+                        _slider_hits.append(_sel)
+                except Exception:
+                    pass
+            if _slider_hits:
+                logger.warning(
+                    f"【{self.cookie_id}】⚠️ Cookie稳定化页({target_url})出现滑块 {_slider_hits} —— "
+                    f"停止本次稳定化并留痕（不再静默关闭）"
+                    f"[page id={id(page)} ctx id={id(context)}]"
+                )
+                raise RuntimeError(f"cookie_stabilization_blocked_by_slider: {_slider_hits}")
 
             # 等待页面完全加载并获取真实cookie
             logger.info(f"【{self.cookie_id}】页面加载完成，等待获取真实cookie...")

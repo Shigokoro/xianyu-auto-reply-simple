@@ -10514,7 +10514,24 @@ class XianyuSliderStealth:
                     vnc_miss = 0
                 try:
                     if self.page is None or self.page.is_closed():
-                        logger.warning(f"【{self.pure_user_id}】人工滑块等待中页面已被关闭")
+                        # ★ 2026-10-06 加标识（用户指板「必须排查为什么…直接关闭」）：
+                        #   实测 13:25:59 这里为真、而同 context 2.5 秒后仍在收 Set-Cookie
+                        #   ⇒ context 活着、page 被关/被换。原先只打一句话，无法判定是谁关的。
+                        try:
+                            _pg_id = id(self.page) if self.page is not None else None
+                            _pg_url = self.page.url if self.page is not None else None
+                        except Exception:
+                            _pg_url = "<读取失败>"
+                        try:
+                            _ctx_id = id(self.context) if self.context is not None else None
+                            _ctx_pages = len(self.context.pages) if self.context is not None else -1
+                        except Exception:
+                            _ctx_pages = -1
+                        logger.warning(
+                            f"【{self.pure_user_id}】人工滑块等待中页面已被关闭 "
+                            f"[page id={_pg_id} url={_pg_url!r} ctx id={_ctx_id} ctx现存页面数={_ctx_pages}] "
+                            f"—— ctx现存页面数>=1 说明 page 被换掉；=0 说明整个 context 被关"
+                        )
                         break
                     if slider_button is None:
                         _, slider_button, _ = self.find_slider_elements(fast_mode=True)
