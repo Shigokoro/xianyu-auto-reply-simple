@@ -8475,6 +8475,17 @@ class XianyuLive:
                     res_json = await response.json(content_type=None)
                     # 简化日志输出
                     ret_info = res_json.get('ret', [])
+                    # 2026-10-06 连续非法请求/风控计数。实测：滑块当日成功 12 次 + 多次刷 Cookie，
+                    #   login.token 仍持续 FAIL_SYS_ILLEGAL_ACCESS::非法请求；而用户扫码重新认证一次即恢复
+                    #   (20:16:23 Token刷新成功 -> 20:16:27 WebSocket 就绪)。会话在服务端已失效，
+                    #   只有重新认证能重建。本步只建计数，零行为变更。
+                    self._illegal_access_streak = getattr(self, '_illegal_access_streak', 0)
+                    _ret_text = ' '.join(str(_x) for _x in ret_info)
+                    if 'FAIL_SYS_ILLEGAL_ACCESS' in _ret_text or 'RGV587_ERROR' in _ret_text:
+                        self._illegal_access_streak += 1
+                        logger.warning(f'【{self.cookie_id}】Token刷新遇非法请求/风控(连续第 {self._illegal_access_streak} 次)')
+                    else:
+                        self._illegal_access_streak = 0
                     logger.debug(f"【{self.cookie_id}】Token刷新响应: status={response.status}, ret={ret_info}")
 
                     response_set_cookies = self._extract_set_cookie_updates(response.headers)
