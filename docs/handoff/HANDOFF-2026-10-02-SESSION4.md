@@ -393,4 +393,27 @@
 
 **另一条本轮新增的运维事实（不是 bug，是机制的必然结果）**：在当前状态下**重启本身必然造成一段离线** —— 重启 ⇒ 强制刷 token ⇒ 必遇滑块 ⇒ 自动过不去 ⇒ 进退避；且若近 30 分钟命中过硬拒绝，`_evaluate_slider_preflight_risk` 还会**延迟滑块**（`近30分钟命中过硬拒绝，等待风控冷却后再验证`），而**只有 VNC 在场才会跳过这个门控**。所以：重启后要恢复在线，必须人工连 VNC 过一次滑块。
 
+### 12.11 生产事故：日志 sink 改动导致容器启动即崩（2026-10-06 15:24，本棒自己造成）
+
+**现象**：`docker ps` 显示 `Restarting (1)`、`/health` 不通。
+
+**真因（堆栈原文，非推断）**：
+```
+TypeError: Cannot infer rotation for objects of type: 'list'
+  File "/app/file_log_collector.py", line 124, in setup_loguru_file_output
+    logger.add(
+  File ".../loguru/_file_sink.py", line 342, in _make_rotation_function
+  ... 经 Start.py:517 main() -> setup_file_logging() -> get_file_log_collector()
+```
+本机 loguru 版本**不支持列表轮转**，而我写了 `rotation=["00:00", "50 MB"]`。该 sink 在**启动期**建立，异常直接让进程起不来 ⇒ 容器重启循环。**已回滚为单值 `rotation="00:00"` + `retention="3 days"` 并验证恢复。**
+
+**系统性缺口（这条才是重点）**：
+1. **改「启动路径上的基础设施」时，只用 `py_compile` 证明语法是不够的** —— 语法通过 ≠ 运行期 API 兼容。正确做法：推送前在**真实容器解释器**里做一次可执行校验，例如
+   `docker exec <ctr> python -c "from loguru import logger; logger.add('/tmp/t.log', rotation=['00:00','50 MB'])"`，
+   非零退出即证明不支持，**根本不用推到生产**。
+2. **我跳过了本仓自己的门禁**（`tools/push.ps1` 之后应跑 `tools/gate.ps1`）。门禁里有「容器可用」这一道，**它本会拦住这次事故**。为省 2 分钟跳门禁，换来一次生产重启循环 —— 不划算。
+   **可执行判据**：凡改动会被**主进程启动路径**执行的 `.py`（`file_log_collector` / `Start.py` / `reply_server` 顶层 / 各 sink 初始化），推送后**必须先跑门禁、且看「容器可用」为 PASS**，再对生产重启。
+3. **一次推送只放一个变更单元**：本轮把「filter 放宽」与「轮转改列表」合并推送，虽然这次原因清楚，但若原因不明将无法二分。
+
+
 

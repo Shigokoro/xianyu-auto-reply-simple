@@ -98,6 +98,47 @@ class FileLogCollector:
             )
             
             logger.info("文件日志收集器已启动（实时日志 + 按日期轮转日志）")
+
+            # ★ 2026-10-06 加（用户指板「自动模式的日志也记录下来，即当前为 debug 等级的日志」）：
+            #   上面两个 sink 都是 level="INFO" ⇒ kernel/slider_stealth.py 里 **117 条 logger.debug**
+            #   一条都没落盘，其中就包含自动拖动最关键的诊断（轨迹策略/学习步数/滑动行为参数），
+            #   导致"自动为什么一直失败"在日志里无法回看。
+            #   这里加**独立 DEBUG sink**：只放行滑块模块（filter）、写单独文件、单独保留期，
+            #   不会污染主日志；默认开启，设 XY_SLIDER_DEBUG=0 可明确关闭。
+            # ★ 2026-10-06（用户指板「Debug 放行所有影响登录的部分」）：
+            #   登录链路的 DEBUG 分散在下列模块，主 sink 是 INFO ⇒ 它们一条都不落盘。
+            #   这里按模块前缀整批放行。**排除 db_manager**：它是 SQL 语句级噪声
+            #   （SQL 日志已在 INFO 落盘），与"登录逻辑"无关，放进来只会淹掉有用的行。
+            _login_debug_prefixes = (
+                "kernel.slider_stealth",   # 滑块 / 验证码 / 人工等待 / 拖动轨迹
+                "XianyuAutoAsync",         # token 刷新 / 风控处理 / cookie 刷新 / 密码登录编排
+                "reply_server",            # 密码登录路由 / 手动刷新 / VNC 接管状态
+                "qr_login",                # 扫码登录
+                "qr_login_lite",
+                "auth_session",            # 登录会话
+                "kernel.xianyu_utils",     # cookie 解析
+                "xianyu_utils",
+                "utils.browser_identity",  # UA / 指纹（直接影响登录态）
+            )
+            if str(os.getenv("XY_SLIDER_DEBUG", "1")).strip().lower() not in ("0", "false", "no", "off"):
+                logger.add(
+                    os.path.join(_LOG_DIR, "xianyu_slider_debug_{time:YYYY-MM-DD}.log"),
+                    format="{time:YYYY-MM-DD HH:mm:ss.SSS} | {level: <8} | {function}:{line} - {message}",
+                    level="DEBUG",
+                    filter=lambda record: str(record["name"]).startswith(_login_debug_prefixes),
+                    # ★ 2026-10-06 修：本机 loguru 版本**不支持列表轮转** ——
+                    #   原先写 rotation=["00:00", "50 MB"] 直接抛
+                    #   TypeError: Cannot infer rotation for objects of type: 'list'
+                    #   ⇒ 容器启动即崩（生产事故，已回滚）。只能给单值；
+                    #   为限制放行整条登录链路后的体积，保留期收紧到 3 天。
+                    rotation="00:00",
+                    retention="3 days",
+                    compression="zip",
+                    enqueue=False,
+                    buffering=1,
+                    encoding="utf-8",
+                )
+                logger.info("登录链路 DEBUG 日志已开启：logs/xianyu_slider_debug_<日期>.log（滑块/自动回复/扫码/会话共 9 个模块；设 XY_SLIDER_DEBUG=0 关闭）")
             
         except ImportError:
             pass

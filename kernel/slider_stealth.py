@@ -3091,6 +3091,28 @@ class XianyuSliderStealth:
             if not self.page:
                 raise Exception("页面创建失败")
             logger.info(f"【{self.pure_user_id}】页面创建成功（{'最大化窗口模式' if not self.headless else '无头模式'}）")
+
+            # ★ 2026-10-06 加：**页面关闭事件监听** —— 无论谁关掉这个页面都会留下一条。
+            #   取证背景：13:25:59.743 人工等待中 self.page.is_closed() 为真，而同一 context
+            #   2.5 秒后仍在收 Set-Cookie（⇒ 页面被关/被换）；但全部候选关闭点
+            #   （close_browser / 密码登录收尾 / verify_page / fresh_page / probe_page /
+            #   init_failure_cleanup …）都不打日志 ⇒ 现有证据无法指名。
+            #   本监听 + close_browser 的标识日志 = 关闭者无处可藏。
+            try:
+                def _on_slider_page_closed(*_a):
+                    try:
+                        _ctx_pages = len(self.context.pages) if self.context is not None else -1
+                    except Exception:
+                        _ctx_pages = -1
+                    logger.warning(
+                        f"【{self.pure_user_id}】★ 滑块页面 close 事件 [page id={id(self.page)} "
+                        f"ctx id={id(self.context)} ctx现存页面数={_ctx_pages}] "
+                        f"—— ctx现存页面数=0 说明整个 context 被关；>=1 说明只关了这一个 page"
+                    )
+                self.page.on("close", _on_slider_page_closed)
+                logger.info(f"【{self.pure_user_id}】已挂载页面关闭事件监听（定位『谁关了页面』用）")
+            except Exception as _hook_err:
+                logger.warning(f"【{self.pure_user_id}】挂载页面关闭事件监听失败: {_hook_err}")
             
             # 添加增强反检测脚本
             logger.info(f"【{self.pure_user_id}】添加反检测脚本...")
@@ -11090,6 +11112,16 @@ class XianyuSliderStealth:
     def close_browser(self):
         """安全关闭浏览器并清理资源"""
         logger.info(f"【{self.pure_user_id}】开始清理资源...")
+        # ★ 2026-10-06 加标识：close_browser 是"关页面"的头号候选，原先不打标识无法与
+        #   页面 close 事件对表（见 init_browser 里挂的 close 监听）。
+        try:
+            logger.info(
+                f"【{self.pure_user_id}】close_browser 被调用 "
+                f"[page id={id(self.page) if self.page is not None else None} "
+                f"ctx id={id(self.context) if self.context is not None else None}]"
+            )
+        except Exception:
+            pass
 
         # 先释放槽位，避免后续任一清理步骤卡死把同账号任务永久堵住。
         self._release_concurrency_slot("close_browser开始")
