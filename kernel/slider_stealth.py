@@ -4655,7 +4655,7 @@ class XianyuSliderStealth:
     def _flatten_cookies_by_domain_preference(
         self,
         raw_cookies,
-        preferred_domain_suffixes=None,
+        preferred_domain_suffixes=('goofish.com',),
     ) -> Dict[str, str]:
         """将 [{name, value, domain, ...}] 压扁为 {name: value}。
 
@@ -4669,6 +4669,16 @@ class XianyuSliderStealth:
         """
         if not raw_cookies:
             return {}
+        # 2026-10-06: 记录 _m_h5_tk 的域来源 —— 签名用哪一份此前只能靠推断
+        try:
+            _h5tk_domains = [
+                (str(_c.get('domain') or ''), len(str(_c.get('value') or '')))
+                for _c in raw_cookies if str(_c.get('name')) == '_m_h5_tk'
+            ]
+            if _h5tk_domains:
+                logger.debug(f'【{self.pure_user_id}】_m_h5_tk 候选(域,长度)={_h5tk_domains}')
+        except Exception:
+            pass
         if not preferred_domain_suffixes:
             return {c['name']: c['value'] for c in raw_cookies if c.get('name')}
 
@@ -4696,7 +4706,7 @@ class XianyuSliderStealth:
         self,
         context=None,
         page=None,
-        preferred_domain_suffixes=None,
+        preferred_domain_suffixes=('goofish.com',),
     ) -> Dict[str, str]:
         """快照浏览器上下文中的所有 Cookie，返回 {name: value} 字典。
 
