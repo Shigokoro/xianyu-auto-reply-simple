@@ -9105,6 +9105,16 @@ class XianyuLive:
             for keyword in captcha_keywords:
                 if keyword in error_msg:
                     logger.info(f"【{self.cookie_id}】检测到需要滑块验证的关键词: {keyword}")
+                    # ★ 2026-10-06 加（观测盲区 B）：原先只落**命中的关键词**，平台返回的完整 ret/
+                    #   正文全丢 ⇒ "自动滑块为什么一直失败"结构上答不了（已 200 条失败 / 181 种
+                    #   fail_code，且 fail_code 不是原因码）。此处把响应体落盘（截断 1200 字，防刷屏）。
+                    try:
+                        logger.warning(
+                            f"【{self.cookie_id}】★ 触发风控的原始响应体: "
+                            f"{json.dumps(res_json, ensure_ascii=False)[:1200]}"
+                        )
+                    except Exception as _raw_e:
+                        logger.warning(f"【{self.cookie_id}】原始响应体落盘失败: {_raw_e}")
                     return True
 
             # 检查data字段中是否包含验证URL
@@ -18658,6 +18668,17 @@ class XianyuLive:
                     
                     # 确保清理 WebSocket 引用
                     if self.ws:
+                        # ★ 2026-10-06 加（观测盲区 A）：本处**已拿到 self.ws 却只判 `close_code is None`，
+                        #   从不记录它的值** —— 而"被踢/被顶号"唯一的一手依据正是关闭帧的 code+reason。
+                        #   补上后可区分：正常重连 / 服务端主动断开 / 顶号（三者 code+reason 不同）。
+                        try:
+                            logger.warning(
+                                f"【{self.cookie_id}】★ WebSocket 关闭帧: "
+                                f"close_code={getattr(self.ws, 'close_code', '(无属性)')!r} "
+                                f"close_reason={getattr(self.ws, 'close_reason', '(无属性)')!r}"
+                            )
+                        except Exception as _ws_log_e:
+                            logger.debug(f"【{self.cookie_id}】记录关闭帧失败: {_ws_log_e}")
                         try:
                             # 检查 WebSocket 是否仍然打开
                             if hasattr(self.ws, 'close_code') and self.ws.close_code is None:
