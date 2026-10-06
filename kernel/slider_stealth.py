@@ -13860,6 +13860,41 @@ class XianyuSliderStealth:
         )
         return any(marker in page_text for marker in text_markers)
 
+    # ---------------------------------------------------------------- 人工"有无操作"判据
+    _MANUAL_ACTIVITY_COOKIE_KEYS = (
+        "x5sec", "x5secdata", "x5sectag", "tfstk", "_m_h5_tk", "_m_h5_tk_enc",
+    )
+
+    def _manual_activity_fingerprint(self):
+        """人工等待期间的"有操作"指纹（2026-10-07 新增，配套 XY_MANUAL_IDLE_CLOSE_SECONDS）。
+
+        为什么需要：实测 2026-10-07 01:22 那次，滑块 17 秒就被判负并关窗，人工来不及操作；
+        而平台判负的文案（「验证失败，点击框体重试」）本身是**可重试态**，不该立刻放弃。
+        但也不能无限留窗（浏览器满载 CPU 实测约 172%）。
+
+        判据取"可观测的进展"，任一变化即视为用户仍在介入：
+          · 通行凭据（x5 系 / tfstk / _m_h5_tk）是否变化 —— 对应"真的推进了"；
+          · 页面态（是否关闭 / URL）是否变化 —— 对应"点了重试、页面跳转了"。
+        取不到快照时返回 (None, ...) 不影响判断（相等即视为没变化）。
+        """
+        cookies_part = None
+        try:
+            _ck = self._snapshot_context_cookies(
+                self.context, page=self.page, preferred_domain_suffixes=("goofish.com",),
+            ) or {}
+            cookies_part = tuple(
+                (k, str(_ck.get(k))[:64]) for k in self._MANUAL_ACTIVITY_COOKIE_KEYS
+            )
+        except Exception:
+            cookies_part = None
+        page_part = None
+        try:
+            _alive = bool(self.page) and not self.page.is_closed()
+            page_part = (_alive, self.page.url if _alive else "")
+        except Exception:
+            page_part = None
+        return (cookies_part, page_part)
+
     def _manual_login_wait(self, timeout_seconds: Optional[int] = None, *, reason: str = '人工接管') -> bool:
         """人工接管期间保持浏览器打开，等待用户在窗口内完成淘宝登录/风控验证。
 
@@ -14300,8 +14335,28 @@ class XianyuSliderStealth:
                     last_progress = 0
                     vnc_miss = 0
                     _false_success_notice = 0.0
+                    # ★ 2026-10-07（修 B）：空闲计时 —— 凭据与页面态**都**无变化满 N 秒才收口。
+                    #   默认 180 秒（XY_MANUAL_IDLE_CLOSE_SECONDS）；为避免"人还在、窗已关"，
+                    #   任一变化都会把计时器重置。
+                    _idle_limit = max(60, int(os.environ.get('XY_MANUAL_IDLE_CLOSE_SECONDS', '180') or 180))
+                    _last_activity = time.time()
+                    _last_fp = None
+                    _last_fp_at = 0.0
                     while time.time() < deadline:
                         now = time.time()
+                        # 每 5 秒取一次活动指纹（同时把原先每轮都做的 CDP 快照降频，压 CPU）
+                        if now - _last_fp_at >= 5:
+                            _last_fp_at = now
+                            _fp = self._manual_activity_fingerprint()
+                            if _fp != _last_fp:
+                                _last_fp = _fp
+                                _last_activity = now
+                        if now - _last_activity >= _idle_limit:
+                            logger.warning(
+                                f"【{self.pure_user_id}】人工滑块等待：连续 {_idle_limit} 秒无任何操作迹象"
+                                f"（通行凭据与页面态均无变化），关闭验证窗口"
+                            )
+                            break
                         if now - last_progress >= 30:
                             last_progress = now
                             remaining = max(0, int(deadline - now))
