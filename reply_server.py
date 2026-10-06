@@ -7014,9 +7014,7 @@ def update_cookie_status(cid: str, status_data: CookieStatusIn, current_user: Di
 @app.get('/default-replies/{cid}')
 def get_default_reply(cid: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取指定账号的默认回复设置"""
-    from db_manager import db_manager
-    user_id = current_user['user_id']
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限访问该Cookie")
@@ -7031,9 +7029,7 @@ def get_default_reply(cid: str, current_user: Dict[str, Any] = Depends(get_curre
 @app.put('/default-replies/{cid}')
 def update_default_reply(cid: str, reply_data: DefaultReplyIn, current_user: Dict[str, Any] = Depends(get_current_user)):
     """更新指定账号的默认回复设置"""
-    from db_manager import db_manager
-    user_id = current_user['user_id']
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限操作该Cookie")
@@ -7045,9 +7041,7 @@ def update_default_reply(cid: str, reply_data: DefaultReplyIn, current_user: Dic
 @app.get('/default-replies')
 def get_all_default_replies(current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取当前用户所有账号的默认回复设置"""
-    from db_manager import db_manager
-    user_id = current_user['user_id']
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     all_replies = db_manager.get_all_default_replies()
     # 过滤只属于当前用户的回复设置
@@ -7058,9 +7052,7 @@ def get_all_default_replies(current_user: Dict[str, Any] = Depends(get_current_u
 @app.delete('/default-replies/{cid}')
 def delete_default_reply(cid: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """删除指定账号的默认回复设置"""
-    from db_manager import db_manager
-    user_id = current_user['user_id']
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限操作该Cookie")
@@ -7075,9 +7067,7 @@ def delete_default_reply(cid: str, current_user: Dict[str, Any] = Depends(get_cu
 @app.post('/default-replies/{cid}/clear-records')
 def clear_default_reply_records(cid: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """清空指定账号的默认回复记录"""
-    from db_manager import db_manager
-    user_id = current_user['user_id']
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限操作该Cookie")
@@ -7103,9 +7093,7 @@ except Exception as _notification_routes_error:      # 注册失败不能让服�
 @app.get('/message-notifications')
 def get_all_message_notifications(current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取当前用户所有账号的消息通知配置"""
-    from db_manager import db_manager
-    user_id = current_user['user_id']
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     all_notifications = db_manager.get_all_message_notifications()
     # 过滤只属于当前用户的通知配置
@@ -7116,9 +7104,7 @@ def get_all_message_notifications(current_user: Dict[str, Any] = Depends(get_cur
 @app.get('/message-notifications/{cid}')
 def get_account_notifications(cid: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """获取指定账号的消息通知配置"""
-    from db_manager import db_manager
-    user_id = current_user['user_id']
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限访问该Cookie")
@@ -7129,9 +7115,7 @@ def get_account_notifications(cid: str, current_user: Dict[str, Any] = Depends(g
 @app.post('/message-notifications/{cid}')
 def set_message_notification(cid: str, notification_data: MessageNotificationIn, current_user: Dict[str, Any] = Depends(get_current_user)):
     """设置账号的消息通知"""
-    from db_manager import db_manager
-    user_id = current_user['user_id']
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
 
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限操作该Cookie")
@@ -7151,9 +7135,7 @@ def set_message_notification(cid: str, notification_data: MessageNotificationIn,
 @app.delete('/message-notifications/account/{cid}')
 def delete_account_notifications(cid: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """删除账号的所有消息通知配置"""
-    from db_manager import db_manager
-    user_id = current_user['user_id']
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
@@ -7735,8 +7717,7 @@ def update_auto_red_flower(cid: str, update_data: AutoRedFlowerUpdate, current_u
     """更新账号的自动求小红花设置"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    user_id = current_user['user_id']
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
@@ -7756,8 +7737,7 @@ def get_auto_red_flower(cid: str, current_user: Dict[str, Any] = Depends(get_cur
     """获取账号的自动求小红花设置"""
     if cookie_manager.manager is None:
         raise HTTPException(status_code=500, detail="CookieManager 未就绪")
-    user_id = current_user['user_id']
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
     if cid not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限操作该Cookie")
 
@@ -10067,8 +10047,7 @@ def delete_item_reply(cookie_id: str, item_id: str, current_user: Dict[str, Any]
     """
     删除指定账号cookie_id和商品item_id的商品回复
     """
-    user_id = current_user['user_id']
-    user_cookies = db_manager.get_all_cookies(user_id)
+    user_id, user_cookies, db_manager = _load_user_cookies(current_user)
     if cookie_id not in user_cookies:
         raise HTTPException(status_code=403, detail="无权限访问该Cookie")
 
