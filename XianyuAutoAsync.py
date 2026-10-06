@@ -18585,6 +18585,17 @@ class XianyuLive:
                     logger.error(f"【{self.cookie_id}】初始化鉴权失败 ({self.init_auth_failures}/{self._init_auth_failure_threshold})")
                     logger.error(f"【{self.cookie_id}】初始化失败原因: {error_msg}")
 
+                    # ★ 2026-10-06 §6-E（观测盲区 E）：原先只打结果（"将在 N 秒后重试"），**输入从不落盘**，
+                    #   每次都要反推"为什么这次是 599 秒/60 秒"。此处记下输入与分支判据，延迟即可推导。
+                    #   _calculate_retry_delay 六条分支：人工接管→max(60,XY_MANUAL_RETRY_DELAY_SECONDS=300)｜
+                    #   账号暂停→max(300,token重试等待)｜扫码宽限→max(60,剩余)｜三种 *_wait 状态→max(60,token重试等待)｜
+                    #   "no close frame"→min(3*失败数,15)｜连接拒绝/超时→min(10*失败数,60)｜其他→max(60,min(5*失败数,60))
+                    logger.warning(
+                        f"【{self.cookie_id}】退避计算输入: error={str(error_msg)[:120]!r} "
+                        f"connection_failures={getattr(self, 'connection_failures', None)} "
+                        f"last_token_refresh_status={getattr(self, 'last_token_refresh_status', None)!r} "
+                        f"manual_takeover={self._manual_takeover_active()}"
+                    )
                     retry_delay = self._calculate_retry_delay(error_msg)
                     circuit_until = init_auth_state.get('circuit_until', 0)
                     if circuit_until and time.time() < circuit_until:
@@ -18736,6 +18747,17 @@ class XianyuLive:
                         return  # 退出当前连接循环，等待被取消
 
                     # 计算重试延迟
+                    # ★ 2026-10-06 §6-E（观测盲区 E）：原先只打结果（"将在 N 秒后重试"），**输入从不落盘**，
+                    #   每次都要反推"为什么这次是 599 秒/60 秒"。此处记下输入与分支判据，延迟即可推导。
+                    #   _calculate_retry_delay 六条分支：人工接管→max(60,XY_MANUAL_RETRY_DELAY_SECONDS=300)｜
+                    #   账号暂停→max(300,token重试等待)｜扫码宽限→max(60,剩余)｜三种 *_wait 状态→max(60,token重试等待)｜
+                    #   "no close frame"→min(3*失败数,15)｜连接拒绝/超时→min(10*失败数,60)｜其他→max(60,min(5*失败数,60))
+                    logger.warning(
+                        f"【{self.cookie_id}】退避计算输入: error={str(error_msg)[:120]!r} "
+                        f"connection_failures={getattr(self, 'connection_failures', None)} "
+                        f"last_token_refresh_status={getattr(self, 'last_token_refresh_status', None)!r} "
+                        f"manual_takeover={self._manual_takeover_active()}"
+                    )
                     retry_delay = self._calculate_retry_delay(error_msg)
                     logger.warning(f"【{self.cookie_id}】将在 {retry_delay} 秒后重试连接...")
 
