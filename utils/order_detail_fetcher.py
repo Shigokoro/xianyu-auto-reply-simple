@@ -342,6 +342,29 @@ class OrderDetailFetcher:
                         try:
                             response = await self.page.goto(url, wait_until='networkidle', timeout=timeout * 1000)
 
+                            # ★ 2026-10-06 C-4（第一步：留痕）：本函数全文原先**没有任何滑块处理** ——
+                            #   账号被风控时本页会弹挑战，而它既不检测也不等人，拿不到内容就
+                            #   page/context/browser 无条件 close（实测今天「需要浏览器获取」14 次、
+                            #   「浏览器已关闭」73 次；15:28:41 那次就在四链路全绿后 8 秒）。
+                            #   与 d208fa5 / 2753ec8 同类缺陷。
+                            #   ※ 这里**只做检测与留痕，不 raise / 不 break** —— 因为本行外层是
+                            #     `for retry in range(max_retries + 1)` 重试循环，其 except 分支尚未核对，
+                            #     贸然中断可能让它反复重刷页面（与本次修复意图相反）。
+                            #     「遇滑块即停」待看清该函数的重试与收尾结构后再补。
+                            _slider_hits = []
+                            for _sel in ("#baxia-dialog-content", ".nc-container",
+                                         "[class*='baxia-dialog']", "#nc_1_n1z"):
+                                try:
+                                    if await self.page.query_selector(_sel) is not None:
+                                        _slider_hits.append(_sel)
+                                except Exception:
+                                    pass
+                            if _slider_hits:
+                                logger.warning(
+                                    f"⚠️ 订单详情页({url})出现滑块挑战 {_slider_hits} —— "
+                                    f"本次抓取拿不到有效内容，且**人工无法介入**；已留痕（订单 {order_id}）"
+                                )
+
                             if response and response.status == 200:
                                 break
                             else:
