@@ -84,7 +84,8 @@ class TestManualChainNoFalsePositive(unittest.TestCase):
         src = read('kernel/slider_stealth.py')
         idx = src.find('def _manual_login_wait')
         self.assertGreater(idx, 0)
-        body = src[idx: idx + 6000]
+        # 2026-10-07：窗口 6000->9000（同一原因：该函数本轮新增「空闲计时」判据，判据整体后移）
+        body = src[idx: idx + 9000]
         self.assertIn('_min_dwell', body, '★ 人工等待必须有最短驻留，否则"站点已登录"会 0.67 秒就关窗')
         self.assertIn('_changed_keys', body, '★ 判定"人做完了"必须要求新的通行凭据（tfstk/x5sec/_m_h5_tk 变化）')
         self.assertIn('XY_MANUAL_MIN_DWELL_SECONDS', body, '最短驻留必须可配（默认 60 秒）')
@@ -104,7 +105,9 @@ class TestManualChainNoFalsePositive(unittest.TestCase):
         src = read('kernel/slider_stealth.py')
         idx = src.find('def _manual_login_wait')
         self.assertGreater(idx, 0)
-        body = src[idx: idx + 7000]
+        # 2026-10-07：窗口 7000->9000 —— 该函数本轮新增了「空闲计时」判据（约 20 行），
+        # 被检查的完成判定分支整体后移；**断言本身未动**，只调取样跨度。
+        body = src[idx: idx + 9000]
         self.assertIn('_entry_snapshot_ok', body,
                       '入口快照失败必须显式记录，否则 _entry_pass={} 会让"变化"恒为真')
         self.assertIn('elif not _entry_snapshot_ok:', body,

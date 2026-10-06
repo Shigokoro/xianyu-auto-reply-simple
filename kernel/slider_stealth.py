@@ -13945,8 +13945,27 @@ class XianyuSliderStealth:
             f"【{self.pure_user_id}】{reason}：浏览器将保持打开 {wait_seconds} 秒，"
             f"请在 VNC 窗口中完成淘宝登录/验证（完成登录后会自动收 Cookie 并继续）"
         )
+        # ★ 2026-10-07（修 B 第二处）：与人工滑块等待同一判据 —— 凭据与页面态**都**无变化
+        #   满 N 秒才收口。实测 02:54 那次在这里空等了 6.5 分钟（页面上无任何可操作物），
+        #   最后还打了假的"超时 1800 秒"。
+        _idle_limit2 = max(60, int(os.environ.get('XY_MANUAL_IDLE_CLOSE_SECONDS', '180') or 180))
+        _last_activity2 = time.time()
+        _last_fp2 = None
+        _last_fp_at2 = 0.0
         while time.time() < deadline:
             now = time.time()
+            if now - _last_fp_at2 >= 5:
+                _last_fp_at2 = now
+                _fp2 = self._manual_activity_fingerprint()
+                if _fp2 != _last_fp2:
+                    _last_fp2 = _fp2
+                    _last_activity2 = now
+            if now - _last_activity2 >= _idle_limit2:
+                logger.warning(
+                    f"【{self.pure_user_id}】{reason}：连续 {_idle_limit2} 秒无任何操作迹象"
+                    f"（通行凭据与页面态均无变化），结束人工等待"
+                )
+                return False
             # ★ OPEN-3（验收评审）：入口快照失败会让本轮退化成"等满 1800 秒"、
             #   白占浏览器与并发槽位（并发=1 时其它账号全被堵）。这里在前几轮重试补基线。
             if not _entry_snapshot_ok and (now - _entry_retry_at) >= 10:
