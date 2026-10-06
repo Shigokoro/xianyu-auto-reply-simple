@@ -1,0 +1,105 @@
+# 代码审计报告 · 2026-10-06（**登录链为重点**）
+
+> 触发：用户指板「给我完整审计一遍，清理掉屎山」「混乱的调用就是当前问题的重要原因」「先记录，之后一并处理」。
+> 状态：**只审计、未清理**（除 `normalize_bool` 一例已随 `64a77b5` 合并）。
+
+## 0. 方法与可重跑
+
+```bash
+python tools/code_audit_dupes.py     # 本次新增并入库，幂等只读
+```
+
+输出五节：① 同作用域同名重复定义 ② 函数体逐字节相同 ③ 近似重复(≥0.85) ④ 真死代码 ⑤ 登录链浏览器生命周期责任图。
+
+**三条判据（血泪，别删错）**：
+1. **同名重复 ≠ 死代码**：FastAPI 的 `@app.get(...)` **在定义时即注册路由**，前一份函数**名字被覆盖但路由仍活着** ⇒ 删它 = 删线上接口。判据：先看 `decorator_list`（本次 3 组同名**全部带不同路由**）。
+2. **函数体 md5 相同 ⇒ 真重复**，按「功能相同只应有一份定义」合并。
+3. **近似(≥0.85)但不同 ⇒ 提取公共部分 + 薄封装**，不要直接删（`get_all_items` ×2 相似度 0.99 但分别服务 `/items` 与 `/itemReplays`）。
+
+## 1. ★ 登录链浏览器生命周期责任图（本次审计的核心）
+
+| 模块 | 开 ctx | 开 page | 关 page | 关 ctx | 滑块分支 |
+|---|---|---|---|---|---|
+| `XianyuAutoAsync.py` | 4 | 4 | **0** | 5 | 132 |
+| `kernel/slider_stealth.py` | 5 | 10 | 6 | 4 | 225 |
+| 其余登录链模块 | 0 | 0 | 0 | 0 | — |
+| **合计** | **9** | **14** | **6** | **9** | |
+
+**结论（这就是"谁关了页面"查不清的结构性根源）**：
+- 登录链里 **9 个开上下文 / 14 个开页面 / 6 个关页面 / 9 个关上下文**，散落在两个大文件里；
+- **`XianyuAutoAsync.py` 开了 4 个 ctx、4 个 page，`page.close()` 却是 0** —— 关页面全靠 `browser.close()/context.close()` ⇒ 任何 `page.is_closed()` 都可能是"上下文被整体关掉"的副作用，而**调用点互不知情**；
+- **只有 `slider_stealth` 有滑块分支**；`XianyuAutoAsync` 自己的 4 个浏览器**完全没有**滑块处理（今天两个 bug 全在这里：`_refresh_cookies_via_browser` 与 `_refresh_cookies_via_browser_page`）。
+
+## 2. 三类重复 + 死代码
+
+### 2.1 同作用域同名重复定义（3 组，**均带不同路由 ⇒ 只能改名**）
+| 函数 | 定义 1 | 定义 2 |
+|---|---|---|
+| `generate_captcha` | `@app.get('/captcha/generate')` L1340 | `@app.post('/generate-captcha')` L1925 |
+| `get_all_items` | `@app.get("/items")` L8888 | `@app.get("/itemReplays")` L10034 |
+| `get_items_by_cookie` | `/items/cookie/{cookie_id}` L9008 | `/itemReplays/cookie/{cookie_id}` L10048 |
+
+### 2.2 函数体逐字节相同（真重复 → 各留一份）
+| 组 | 位置 | 状态 |
+|---|---|---|
+| `_normalize_bool` ×2 | `blacklist_service` ≡ `message_filter_service` | ✅ **已合并**（`utils/value_utils.py`，`64a77b5`） |
+| `_status_from_result` ×2 | `auto_rate_task` ≡ `auto_red_flower_task` | 待处理 |
+| `root` ≡ `login_page` | `reply_server.py` L1328 / L1407 | 待处理 |
+| `generate_mid` / `generate_uuid` / `generate_device_id` / `generate_sign` ×4 | `kernel/slider_fallback` ≡ `kernel/xianyu_utils` | ⚠️ **先确认 `slider_fallback` 是否刻意自包含的兜底**，再决定 |
+| `tools/*::call` ×10、`main.check` ×5 | 独立工具脚本 | **建议不动** |
+
+### 2.3 近似重复 ≥0.85（**共 44 对，登录链内 30+**）
+- **`reply_server.py` 内部是主体**：message_filter / personal_blacklist / comment_template / auto_comment / auto_red_flower / cookie 更新 / risk_control_logs / stream_* —— **典型"复制粘贴式 CRUD"**（0.81–0.99）；
+- `slider_orchestrator.run_slider_with_fallback` ↔ `run_slider_async_with_fallback`（**0.87**）、`run_slider_strict` ↔ `run_slider_async_strict`（**0.95**）⇒ **同步/异步双份，正是"改错地方"的同源陷阱**；
+- `XianyuAutoAsync.log_captcha_event` ↔ `slider_fallback.log_captcha_event`（0.90）；
+- `auto_rate_task_loop` ↔ `auto_red_flower_task_loop`（0.95）。
+
+### 2.4 真死代码（无装饰器 + 全仓仅 1 次出现 + 函数体>1 行）—— **仅 5 个**
+```
+kernel/slider_orchestrator.py::has_x5_cookie (L113)
+kernel/slider_stealth.py::get_slider_stats (L14792)
+services/notification_preview.py::missing_test_data_types (L103)
+services/notification_preview.py::leftover_placeholders (L109)
+utils/product_sku.py::build_sku_payload_fields (L248)
+```
+注：初版扫描报「115 个未被引用」是**假阳性** —— 绝大多数是 FastAPI 路由 handler（被框架按装饰器引用）。加"排除带装饰器"后只剩 5 个。
+
+## 3. ★ "同一件事写了多份"（登录链的屎山主体）
+
+**"开浏览器 → 访问 `https://www.goofish.com/im` → 取 cookie" 至少 3 份**：
+```
+XianyuAutoAsync.py:15084  _refresh_cookies_via_browser_page 的兄弟段（15102 前）
+XianyuAutoAsync.py:15472  _refresh_cookies_via_browser_page
+XianyuAutoAsync.py:15783  _refresh_cookies_via_browser   ← 生产实际在跑的那个
+```
+外加 `kernel/slider_stealth.py` 内 `/im` 访问点：`:6138 goto_im`、`:6151 fresh_page`、`:6481 probe_page`、`:5151 goto_im`、`:13550 target_url`。
+
+⇒ **同一件事 6+ 处实现，各自管理浏览器生命周期，且只有 `slider_stealth` 那份有滑块处理**。
+
+## 4. ★★ "不拿已获取的有效凭证去操作"（本轮新增维度，**待深挖**）
+
+**凭证有两个面**：
+- **内存面**：`self.cookies_str` / `self.cookies`（`XianyuAutoAsync.py:2101/2105` 初始化，`:3680-3681` 刷新时更新）
+- **DB 面**：`update_config_cookies()`（`:9565`）写回；`_reload_latest_cookies_from_db()`（`:7522`）读回
+
+**已知 reload（读 DB）点**：8147 轻量保活前 / 8363 token刷新前 / 8581 / 8735 滑块成功后稳定窗口 / 8882 / 8912 / **16654 `{api_name}调用前`**
+**已知写回（写 DB）点**：7653 / 9334 / 9528 / 9554 / **15612** / **15945**（后两个就在 `_refresh_cookies_via_browser*` 内部）
+
+**⇒ 必须查清的具体问题（下一步）**：
+1. **`fetch_order_detail_info`（`XianyuAutoAsync.py:12545`，→ `:12588 fetch_order_detail_simple(...)`）在开浏览器前，传给 `order_detail_fetcher` 的 `cookie_string` 是「DB 最新」还是「内存 `self.cookies_str`」？** 该函数在 12545–12590 之间**没有** `_reload_latest_cookies_from_db` 调用（上表未列出）⇒ **高度可疑**。
+2. **为什么这条要紧**：今天 **15:28:22** 滑块成功并写回 DB → **15:28:41**（19 秒后）`order_detail_fetcher` 开浏览器（`已设置 64 个Cookie`）→ 15:28:49「无法获取订单状态」→ 关浏览器。**若它拿的是旧快照，就是标准的"不拿已获取的有效凭证去操作"** ⇒ 用旧凭证访问 goofish ⇒ 再被挑战 ⇒ 零滑块处理 ⇒ 直接关。**与你观察到的现象完全同形。**
+3. 同类待查：`:15612` / `:15945` 内部写回 DB 之后，**`self.cookies_str` 是否同步更新**（否则内存面继续用旧值）。
+
+## 5. 建议清理批次（每批独立变更单元：基线 → 改 → 门禁 918 → 单独提交）
+
+| 批 | 内容 | 风险 |
+|---|---|---|
+| **A** | 2.2 剩余 7 组逐字节相同去重（`_status_from_result` / `root≡login_page` / `signature`×4 等） | 低 |
+| **B** | **登录链 `/im` 三份合一** + 统一「遇滑块即停 + 留痕」+ 并掉 `order_detail_fetcher` 的滑块处理 | 中 |
+| **C** | **第 4 节的凭证新鲜度修复**（订单抓取改用 DB 最新凭证；写回后同步内存面） | **中高（登录链核心）** |
+| **D** | 同步/异步 orchestrator 双份合一 | 中 |
+| **E** | 死代码 5 个删除 | 低 |
+| **F** | 3 组同名改名（只改名、不动路由） | 零 |
+| **G** | `reply_server` CRUD 提取公共部分 | 低优先（量大收益中） |
+
+**不动的**：`tools/*.py` 内的 `call()` 重复（独立脚本，合并反增耦合）；FastAPI 同名不同路由（**改名可、合并不可**）。
