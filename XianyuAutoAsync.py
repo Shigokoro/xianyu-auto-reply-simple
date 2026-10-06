@@ -15748,11 +15748,15 @@ class XianyuLive:
         remaining_time = max(0, self.qr_cookie_refresh_cooldown - time_since_qr_refresh)
         return int(remaining_time)
 
-    async def _refresh_cookies_via_browser(self, triggered_by_refresh_token: bool = False):
-        """通过浏览器访问指定页面刷新Cookie
+    async def _refresh_cookies_via_browser_core(self, on_success=None):
+        """通过浏览器访问指定页面刷新Cookie —— **共用实现**（★ 2026-10-06 批次 B-1）。
+
+        原先本函数与 refresh_cookies_from_qr_login / _refresh_cookies_via_browser_page
+        是三份近似实现；此处先把"成功后的额外动作"参数化，薄封装见
+        _refresh_cookies_via_browser（行为与抽取前逐行等价）。
 
         Args:
-            triggered_by_refresh_token: 是否由refresh_token方法触发，如果是True则设置browser_cookie_refreshed标志
+            on_success: 成功写库后要执行的协程（None = 旧版的 else 分支行为）。
         """
 
         playwright = None
@@ -16047,27 +16051,10 @@ class XianyuLive:
             # 更新数据库中的Cookie
             await self.update_config_cookies()
 
-            # 只有当由refresh_token触发时才设置浏览器Cookie刷新成功标志
-            if triggered_by_refresh_token:
-                self.browser_cookie_refreshed = True
-                logger.info(f"【{self.cookie_id}】由refresh_token触发，浏览器Cookie刷新成功标志已设置为True")
-
-                # 兜底：直接在此处触发实例重启，避免外层协程在返回后被取消导致未重启
-                try:
-                    # 标记"刷新流程内已触发重启"，供外层去重
-                    self.restarted_in_browser_refresh = True
-
-                    logger.info(f"【{self.cookie_id}】Cookie刷新成功，准备重启实例...(via _refresh_cookies_via_browser)")
-                    await self._restart_instance()
-                    
-                    # ⚠️ _restart_instance() 已触发重启，当前任务即将被取消
-                    # 不要等待或执行耗时操作
-                    logger.info(f"【{self.cookie_id}】重启请求已触发(via _refresh_cookies_via_browser)")
-                    
-                    # 标记重启标志（无需主动关闭WS，重启由管理器处理）
-                    self.connection_restart_flag = True
-                except Exception as e:
-                    logger.error(f"【{self.cookie_id}】兜底重启失败: {self._safe_str(e)}")
+            # ★ 2026-10-06 批次 B-1：原 `if triggered_by_refresh_token:` 分支整体改为回调，
+            #   由薄封装 _refresh_cookies_via_browser 传入；行为逐行等价。
+            if on_success is not None:
+                await on_success()
             else:
                 logger.info(f"【{self.cookie_id}】由定时任务触发，不设置浏览器Cookie刷新成功标志")
 
@@ -16118,6 +16105,31 @@ class XianyuLive:
                         await self._force_close_resources(browser, playwright)
                     except Exception:
                         pass
+
+    async def _refresh_cookies_via_browser(self, triggered_by_refresh_token: bool = False):
+        """通过浏览器访问指定页面刷新Cookie（薄封装，逻辑见 core）。
+
+        Args:
+            triggered_by_refresh_token: True 时设置 browser_cookie_refreshed 标志并兜底重启实例
+                （与抽取前的行为逐行等价）。
+        """
+        async def _on_success():
+            self.browser_cookie_refreshed = True
+            logger.info(f"【{self.cookie_id}】由refresh_token触发，浏览器Cookie刷新成功标志已设置为True")
+            # 兜底：直接在此处触发实例重启，避免外层协程在返回后被取消导致未重启
+            try:
+                self.restarted_in_browser_refresh = True
+                logger.info(f"【{self.cookie_id}】Cookie刷新成功，准备重启实例...(via _refresh_cookies_via_browser)")
+                await self._restart_instance()
+                # _restart_instance() 已触发重启，当前任务即将被取消
+                logger.info(f"【{self.cookie_id}】重启请求已触发(via _refresh_cookies_via_browser)")
+                self.connection_restart_flag = True
+            except Exception as e:
+                logger.error(f"【{self.cookie_id}】兜底重启失败: {self._safe_str(e)}")
+
+        return await self._refresh_cookies_via_browser_core(
+            on_success=_on_success if triggered_by_refresh_token else None,
+        )
 
     async def _async_close_browser(self, browser, playwright):
         """异步关闭：正常关闭，超时后强制关闭"""
