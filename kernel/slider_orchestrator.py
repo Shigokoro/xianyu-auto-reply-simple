@@ -110,6 +110,56 @@ def has_x5_cookie(cookies: Optional[Mapping[str, Any]]) -> bool:
     return bool(extract_x5_cookies(cookies))
 
 
+def _hard_reject_text(feedback) -> str:
+    """把 last_verification_feedback 归一成可判定的文本。"""
+    data = feedback if isinstance(feedback, dict) else {}
+    return " ".join([
+        str(data.get("message") or ""),
+        str(data.get("dom_error_text") or ""),
+    ]).strip()
+
+
+def is_hard_reject_feedback(feedback, *, require_error_code: bool = False) -> bool:
+    """平台「验证失败，点击框体重试(error:XXXX)」文案的**唯一**判据来源（2026-10-07 收敛）。
+
+    收敛前该判据在本仓有 5 份内联复制，且语义不一致：
+      · kernel/slider_stealth.py:1548            文案 + 错误码
+      · XianyuAutoAsync.py:8842 / :8897          文案 + 错误码
+      · kernel/slider_orchestrator.py:305 / :405 **只有文案**
+    差异是**有意的、保留**的（由 require_error_code 显式表达）：
+      · 挡「账密恢复」（token_refresh 场景）必须同时有错误码 —— 只凭文案会把
+        普通滑块失败（阿里系常先落该文案）也拉进账密恢复；
+      · 挡「DrissionPage 兜底引擎」只需文案 —— 兜底会自己开有头窗口拖动，
+        与正在操作的人工打架，代价更高，故宁可更早拦下。
+    改判据时只改这一处，不要再复制。
+
+    Args:
+        feedback: slider.last_verification_feedback（dict）或 None
+        require_error_code: True 时额外要求 fail_code 或文本里的 "error:"
+    """
+    return is_hard_reject_message(
+        _hard_reject_text(feedback),
+        require_error_code=require_error_code,
+        fail_code=str((feedback or {}).get("fail_code") or ""),
+    )
+
+
+def is_hard_reject_message(text, *, require_error_code: bool = False, fail_code: str = "") -> bool:
+    """字符串版入口：给只拿得到一行 message 的调用点用（如 XianyuAutoAsync）。"""
+    text = str(text or "")
+    if "验证失败，点击框体重试" not in text:
+        return False
+    if not require_error_code:
+        return True
+    if str(fail_code or "").strip():
+        return True
+    return "error:" in text.lower()
+
+
+def _is_hard_reject_feedback_here(feedback) -> bool:
+    """本文件内历史调用点的薄包装：本文件历史上只需要「文案」这一半（见上）。"""
+    return is_hard_reject_feedback(feedback, require_error_code=False)
+
 def validate_slider_result(
     success: bool,
     cookies: Optional[Union[Mapping[str, Any], str]],
@@ -302,7 +352,8 @@ def run_slider_with_fallback(
         str(feedback.get("message") or ""),
         str(feedback.get("dom_error_text") or ""),
     ]).strip()
-    is_hard_reject_feedback = "验证失败，点击框体重试" in feedback_text
+    # 2026-10-07 收敛：判据改由公共函数提供（本文件只需「文案」这一半，见其 docstring）
+    is_hard_reject_feedback = _is_hard_reject_feedback_here(feedback)
     if feedback_status in {"preflight_deferred", "hard_block", "manual_required_vnc_wait"} or is_hard_reject_feedback:
         message = str(feedback.get("message") or primary_result.message)
         return SliderVerificationResult(
@@ -402,7 +453,8 @@ async def run_slider_async_with_fallback(
         str(feedback.get("message") or ""),
         str(feedback.get("dom_error_text") or ""),
     ]).strip()
-    is_hard_reject_feedback = "验证失败，点击框体重试" in feedback_text
+    # 2026-10-07 收敛：判据改由公共函数提供（本文件只需「文案」这一半，见其 docstring）
+    is_hard_reject_feedback = _is_hard_reject_feedback_here(feedback)
     if feedback_status in {"preflight_deferred", "hard_block", "manual_required_vnc_wait"} or is_hard_reject_feedback:
         message = str(feedback.get("message") or primary_result.message)
         return SliderVerificationResult(

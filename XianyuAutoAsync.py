@@ -8837,10 +8837,10 @@ class XianyuLive:
                                 #   （阿里系常先落该文案，见 slider_stealth.py:2897）也拉进账密恢复。
                                 #   该函数第 1 条（risk_trigger_scene == token_refresh）在此处按构造成立。
                                 _hr_msg = str(getattr(self, 'last_slider_result_message', '') or '')
-                                if (
-                                    allow_password_login_recovery
-                                    and '验证失败，点击框体重试' in _hr_msg
-                                    and 'error:' in _hr_msg.lower()
+                                # 2026-10-07 收敛：判据唯一来源见 kernel/slider_orchestrator.is_hard_reject_message
+                                from kernel.slider_orchestrator import is_hard_reject_message as _is_hrm
+                                if allow_password_login_recovery and _is_hrm(
+                                    _hr_msg, require_error_code=True,
                                 ):
                                     logger.warning(
                                         f'【{self.cookie_id}】命中硬拒绝 ⇒ 转入账密恢复（ignore_slider_failed_backoff=True）'
@@ -8892,10 +8892,10 @@ class XianyuLive:
                             #   （阿里系常先落该文案，见 slider_stealth.py:2897）也拉进账密恢复。
                             #   该函数第 1 条（risk_trigger_scene == token_refresh）在此处按构造成立。
                             _hr_msg = str(getattr(self, 'last_slider_result_message', '') or '')
-                            if (
-                                allow_password_login_recovery
-                                and '验证失败，点击框体重试' in _hr_msg
-                                and 'error:' in _hr_msg.lower()
+                            # 2026-10-07 收敛：判据唯一来源见 kernel/slider_orchestrator.is_hard_reject_message
+                            from kernel.slider_orchestrator import is_hard_reject_message as _is_hrm
+                            if allow_password_login_recovery and _is_hrm(
+                                _hr_msg, require_error_code=True,
                             ):
                                 logger.warning(
                                     f'【{self.cookie_id}】命中硬拒绝 ⇒ 转入账密恢复（ignore_slider_failed_backoff=True）'

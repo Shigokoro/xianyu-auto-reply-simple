@@ -1545,9 +1545,9 @@ class XianyuSliderStealth:
         ]
         message_text = " ".join(part for part in message_parts if part)
 
-        has_retry_failure_message = "验证失败，点击框体重试" in message_text
-        has_error_code = bool(fail_code) or ("error:" in message_text.lower())
-        if has_retry_failure_message and has_error_code:
+        # 2026-10-07 收敛：判据唯一来源见 kernel/slider_orchestrator.is_hard_reject_feedback
+        from kernel.slider_orchestrator import is_hard_reject_feedback as _is_hr
+        if _is_hr(feedback, require_error_code=True):
             fail_code_note = fail_code or "unknown"
             return True, f"token_refresh 场景命中已知 hard reject({fail_code_note})，提前结束当前滑块流程"
 
