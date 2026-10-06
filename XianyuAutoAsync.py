@@ -8183,6 +8183,15 @@ class XianyuLive:
             data_val = '{}'
             data = {'data': data_val}
 
+            # 2026-10-06 诊断（零行为变更）：签名到底用了哪一份 _m_h5_tk。
+            #   _m_h5_tk 在 .goofish.com / .taobao.com 各有一份，而 cookies_str 是扁平串，
+            #   结构上只能留一份（trans_cookies 同名后者覆盖前者）。本仓注释
+            #   slider_stealth.py:4424/6602 记明：落到 .taobao.com 的那份会让
+            #   h5api.m.goofish.com 回 FAIL_SYS_ILLEGAL_ACCESS。只打前缀与长度，不打完整 token。
+            _h5tk_raw = trans_cookies(self.cookies_str).get('_m_h5_tk') or ''
+            logger.debug(
+                f'【{self.cookie_id}】签名用 _m_h5_tk: 存在={bool(_h5tk_raw)} 长度={len(_h5tk_raw)} 前缀={_h5tk_raw[:6]}'
+            )
             token = trans_cookies(self.cookies_str).get('_m_h5_tk', '').split('_')[0] if trans_cookies(self.cookies_str).get('_m_h5_tk') else ''
             params['sign'] = generate_sign(params['t'], token, data_val)
 
@@ -8409,6 +8418,15 @@ class XianyuLive:
             }
 
             # 获取token
+            # 2026-10-06 诊断（零行为变更）：签名到底用了哪一份 _m_h5_tk。
+            #   _m_h5_tk 在 .goofish.com / .taobao.com 各有一份，而 cookies_str 是扁平串，
+            #   结构上只能留一份（trans_cookies 同名后者覆盖前者）。本仓注释
+            #   slider_stealth.py:4424/6602 记明：落到 .taobao.com 的那份会让
+            #   h5api.m.goofish.com 回 FAIL_SYS_ILLEGAL_ACCESS。只打前缀与长度，不打完整 token。
+            _h5tk_raw = trans_cookies(self.cookies_str).get('_m_h5_tk') or ''
+            logger.debug(
+                f'【{self.cookie_id}】签名用 _m_h5_tk: 存在={bool(_h5tk_raw)} 长度={len(_h5tk_raw)} 前缀={_h5tk_raw[:6]}'
+            )
             token = trans_cookies(self.cookies_str).get('_m_h5_tk', '').split('_')[0] if trans_cookies(self.cookies_str).get('_m_h5_tk') else ''
 
             sign = generate_sign(params['t'], token, data_val)
@@ -11069,6 +11087,15 @@ class XianyuLive:
         }
 
         # 始终从最新的cookies中获取_m_h5_tk token（刷新后cookies会被更新）
+        # 2026-10-06 诊断（零行为变更）：签名到底用了哪一份 _m_h5_tk。
+        #   _m_h5_tk 在 .goofish.com / .taobao.com 各有一份，而 cookies_str 是扁平串，
+        #   结构上只能留一份（trans_cookies 同名后者覆盖前者）。本仓注释
+        #   slider_stealth.py:4424/6602 记明：落到 .taobao.com 的那份会让
+        #   h5api.m.goofish.com 回 FAIL_SYS_ILLEGAL_ACCESS。只打前缀与长度，不打完整 token。
+        _h5tk_raw = trans_cookies(self.cookies_str).get('_m_h5_tk') or ''
+        logger.debug(
+            f'【{self.cookie_id}】签名用 _m_h5_tk: 存在={bool(_h5tk_raw)} 长度={len(_h5tk_raw)} 前缀={_h5tk_raw[:6]}'
+        )
         token = trans_cookies(self.cookies_str).get('_m_h5_tk', '').split('_')[0] if trans_cookies(self.cookies_str).get('_m_h5_tk') else ''
 
         if token:
@@ -18984,6 +19011,15 @@ class XianyuLive:
         }
 
         # 始终从最新的cookies中获取_m_h5_tk token（刷新后cookies会被更新）
+        # 2026-10-06 诊断（零行为变更）：签名到底用了哪一份 _m_h5_tk。
+        #   _m_h5_tk 在 .goofish.com / .taobao.com 各有一份，而 cookies_str 是扁平串，
+        #   结构上只能留一份（trans_cookies 同名后者覆盖前者）。本仓注释
+        #   slider_stealth.py:4424/6602 记明：落到 .taobao.com 的那份会让
+        #   h5api.m.goofish.com 回 FAIL_SYS_ILLEGAL_ACCESS。只打前缀与长度，不打完整 token。
+        _h5tk_raw = trans_cookies(self.cookies_str).get('_m_h5_tk') or ''
+        logger.debug(
+            f'【{self.cookie_id}】签名用 _m_h5_tk: 存在={bool(_h5tk_raw)} 长度={len(_h5tk_raw)} 前缀={_h5tk_raw[:6]}'
+        )
         token = trans_cookies(self.cookies_str).get('_m_h5_tk', '').split('_')[0] if trans_cookies(self.cookies_str).get('_m_h5_tk') else ''
 
         logger.warning(f"准备获取商品列表，token: {token}")
