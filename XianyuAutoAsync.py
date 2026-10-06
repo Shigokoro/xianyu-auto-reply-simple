@@ -2344,6 +2344,10 @@ class XianyuLive:
             )
         except (TypeError, ValueError):
             self.manual_verify_cooldown_after_rounds = 2
+        # ★ 2026-10-06 C-3：内存凭证最后一次"外部写入"时刻 / 数据库最后一次成功落库时刻。
+        #   用于 _reload_latest_cookies_from_db 的「不得降级」守卫（见该函数）。
+        self._runtime_cookie_state_at = 0.0
+        self._last_db_cookie_write_at = 0.0
         self.last_slider_success_at = 0.0
         self.last_slider_success_cookie_length = 0
         self.slider_success_reentry_window = 30
@@ -7556,6 +7560,17 @@ class XianyuLive:
 
             account_info = db_manager.get_cookie_details(self.cookie_id)
             new_cookies_str = self._extract_cookie_value(account_info)
+            # ★ 2026-10-06 C-3「不得降级」守卫（"不拿已获取的有效凭证去操作"的真机制）：
+            #   本函数原先**唯一的守卫只是"与内存不相等"** —— 从不比较谁更新 ⇒ 内存比库新时
+            #   （例：滑块成功已更新内存，但 update_config_cookies 落库失败 —— 其 docstring
+            #   F-3 自己写明"返回 False 时内存/库已分叉"）会用**旧库值把新凭证冲回去**，
+            #   后续操作随即拿旧凭证去访问 ⇒ 再被挑战。
+            #   判据（只用进程内状态，不依赖库表结构）：内存最后外部写入晚于最后一次落库成功，
+            #   说明库**不可能**含这份更新 ⇒ 拒绝覆盖。跨入口（WebUI 手动导入/扫码）内存未写、
+            #   该时刻不推进，仍会正常采纳库值。
+            if self._runtime_cookie_state_at > self._last_db_cookie_write_at:
+                logger.warning(f"【{self.cookie_id}】拒绝用数据库旧凭证覆盖更新的内存凭证（内存 {self._runtime_cookie_state_at:.0f} > 落库 {self._last_db_cookie_write_at:.0f}） {reason}")
+                return False
             if new_cookies_str and new_cookies_str != self.cookies_str:
                 suffix = f" ({reason})" if reason else ""
                 logger.info(f"【{self.cookie_id}】检测到数据库中的cookie已更新，重新加载cookie{suffix}")
@@ -7592,6 +7607,11 @@ class XianyuLive:
         if not normalized_cookies:
             logger.warning(f"【{self.cookie_id}】忽略空Cookie更新: source={source}")
             return False
+
+        # ★ 2026-10-06 C-3：记录"外部写入"时刻。排除 db_reload* —— 那是本进程自己从库里读回来的，
+        #   若也算作"内存更新"，守卫会把自己锁死（第一次 reload 之后就不许再 reload 了）。
+        if not str(source).startswith("db_reload"):
+            self._runtime_cookie_state_at = time.time()
 
         # ★ F-2（2026-10-02）：挑战标记清理**下沉到这里**（内存写入口）。
         #   2.1 原来只在"滑块成功"那一条路径清（_handle_captcha_verification），而
@@ -9641,6 +9661,9 @@ class XianyuLive:
                         logger.warning(f"更新Cookie到数据库失败: {self.cookie_id}，但不使用save_cookie避免覆盖账号密码")
                         return False
                     logger.warning(f"已更新Cookie到数据库: {self.cookie_id}")
+                    # ★ 2026-10-06 C-3：只有**落库成功**才推进该时刻 —— 失败时必须保留它落后于
+                    #   内存写入时刻的状态，好让 reload 守卫继续拒绝用旧库值覆盖新内存。
+                    self._last_db_cookie_write_at = time.time()
                     return True
                 except Exception as e:
                     logger.error(f"更新数据库Cookie失败: {self._safe_str(e)}")
