@@ -13903,6 +13903,9 @@ class XianyuSliderStealth:
             )
         _pending_notice_at = 0.0
         _entry_retry_at = 0.0
+        # ★ 2026-10-07（修 C）：记录**真实**退出原因 —— 实测 03:01:16 页面已关闭，
+        #   却打出「等待人工登录超时（1800 秒）」（实际仅 51 秒），会把排查带偏。
+        _exit_reason = None
         logger.warning(
             f"【{self.pure_user_id}】{reason}：浏览器将保持打开 {wait_seconds} 秒，"
             f"请在 VNC 窗口中完成淘宝登录/验证（完成登录后会自动收 Cookie 并继续）"
@@ -13945,6 +13948,7 @@ class XianyuSliderStealth:
             try:
                 if self.page is None or self.page.is_closed():
                     logger.warning(f"【{self.pure_user_id}】人工登录等待中页面已关闭")
+                    _exit_reason = "页面已关闭（非超时）"
                     break
                 login_ok = False
                 try:
@@ -14032,7 +14036,10 @@ class XianyuSliderStealth:
                 )
         except Exception as _final_err:
             logger.debug(f"【{self.pure_user_id}】超时兜底快照失败: {_final_err}")
-        logger.warning(f"【{self.pure_user_id}】{reason}：等待人工登录超时（{wait_seconds} 秒）")
+        logger.warning(
+            f"【{self.pure_user_id}】{reason}：人工等待结束 —— "
+            + (_exit_reason or f"等待超时（{wait_seconds} 秒）")
+        )
         return False
 
     def _perform_pre_drag_random_activity(self):
