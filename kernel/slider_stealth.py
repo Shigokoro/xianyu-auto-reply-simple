@@ -1545,6 +1545,24 @@ class XianyuSliderStealth:
         ]
         message_text = " ".join(part for part in message_parts if part)
 
+        # ★ 2026-10-07（修 A：不再无视人工在场）：命中该硬拒绝时，若**人工接管正在场**
+        #   （VNC 已连接 or 5 分钟内连过），**不立即中止当前滑块流程**。
+        #   实测（2026-10-07 01:22:17 那次）：滑块 01:22:43 出现，01:22:58 被 nc 判负
+        #   （「验证失败，点击框体重试(error:U8Lf7)」），01:22:59 即命中本函数提前结束，
+        #   01:23:00 关窗 —— 全程 17 秒，人工根本来不及操作。
+        #   而该文案本身是**可重试态**（页面自己写着「点击框体重试」），并非不可恢复；
+        #   是否放弃改由人工等待循环的**空闲计时**决定（凭据与页面态都无变化满
+        #   XY_MANUAL_IDLE_CLOSE_SECONDS 才关），避免"人还在、窗已关"。
+        try:
+            if is_vnc_client_connected() or was_vnc_recently_connected(300):
+                logger.warning(
+                    f"【{self.pure_user_id}】命中硬拒绝文案，但**人工接管在场** —— 不提前结束，"
+                    f"交由人工等待循环按空闲计时收口"
+                )
+                return False, ""
+        except Exception as _vnc_gate_e:
+            logger.debug(f"【{self.pure_user_id}】人工在场判定异常（按原逻辑继续）: {_vnc_gate_e}")
+
         # 2026-10-07 收敛：判据唯一来源见 kernel/slider_orchestrator.is_hard_reject_feedback
         from kernel.slider_orchestrator import is_hard_reject_feedback as _is_hr
         if _is_hr(feedback, require_error_code=True):
