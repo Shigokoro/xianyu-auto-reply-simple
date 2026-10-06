@@ -299,3 +299,27 @@ XianyuAutoAsync.py:15783  _refresh_cookies_via_browser   ← 生产实际在跑�
 - 第二次开浏览器是谁 → DEBUG sink 放行 9 个登录模块（`5b37b42`）
 
 **建议顺序**：**A + B** 优先（各一处、纯日志、零行为变更，却直接决定"被踢"与"为什么失败"两个核心问题能不能答）；C/D/E 次之。
+
+### 6.1 各项收口情况（2026-10-06 续轮）
+
+| # | 状态 | 证据 |
+|---|---|---|
+| A | 已补 | `★ WebSocket 关闭帧: close_code=… close_reason=…`（`XianyuAutoAsync.py` ~18676） |
+| B | 已补 | `★ 触发风控的原始响应体`（~9113），2026-10-06 17:56:13 实测命中 |
+| C | 已补 | `【链路就绪】`（`reply_server.py`，17:32:49 实测命中） |
+| **D** | **经查证：无需再补**（见下） | 平台回执已在既有链路里落盘 |
+| E | 已补 | `★ 退避计算输入`（两处调用点，17:55:12 实测命中） |
+
+**D 的查证链（静态可验，逐跳有行号）**：
+1. 平台回执被采集：`kernel/slider_stealth.py:2620-2623` 取 `ncFailCode`，写入 `self.last_verification_feedback`
+   （含 message / fail_code / dom_error_text / source）；
+2. 并入轨迹结果：`:1845-1855` 的 `current_trajectory_data[verification_result][feedback]`；
+3. 派生成失败文案：`:1526-1532` ⇒ `last_slider_result_message`；
+4. 落进风控日志：`XianyuAutoAsync.py:8791-8793` 把 `last_slider_result_message` 写进
+   `processing_result` / `error_message`。
+
+⇒ **平台对这一次拖动返回了什么，现在是可查的**（风控日志 + 轨迹 verification_result.feedback），
+§6-D 原描述的现状（拖动后只记「处理N次仍失败」）**已不成立**。故不新增日志。
+
+**未知（如实标注）**：以上是**代码链路的静态证据**；因账号停用、无可复现的滑块事件，
+**尚未**在真机上读到一次真实回执。要坐实需启用账号并遇到一次滑块。
