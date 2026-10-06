@@ -9369,7 +9369,31 @@ class XianyuLive:
                 self.last_slider_captcha_engine = strict_result.engine
                 self.last_slider_result_message = strict_result.message
 
+                # 2026-10-06（今晚根因修复）：把"成功"从**有 x5** 收紧为**本轮新签发的 x5**。
+                #   动机（实测）：干净上下文启动时就注入了账号历史 Cookie（含 x5sec），所以
+                #   "存在 x5sec"在任何时刻都为真；而 kernel/slider_orchestrator.validate_slider_result
+                #   只判**存在**不判**新旧** ⇒ 自动滑块的"视觉通过"一律被当成成功，于是：
+                #     自动成功 12 次（假阳性，写进风控日志 slider_captcha_success）
+                #     → 合并的 cookie 其实没变 → 重刷 token → 服务端拒绝
+                #     → FAIL_SYS_ILLEGAL_ACCESS / FAIL_SYS_USER_VALIDATE
+                #   而**人工/扫码**路径能成，是因为它们真的拿到了新 x5。
+                #   复检用的是滑块对象上现成的判据 _has_fresh_x5_credential（与启动基线逐名比对，
+                #   值变才算新）—— 该判据在登录分支（slider_stealth.py:12730）已在用，唯独没用在
+                #   这条 token 刷新路径上。复检不通过则落回**既有失败分支**（退避/通知/恢复），不新增路径。
+                _fresh_x5_ok = True
                 if strict_result.success and strict_result.cookies:
+                    try:
+                        _fresh_x5_ok = bool(slider_stealth._has_fresh_x5_credential(strict_result.cookies))
+                    except Exception as _fresh_e:
+                        # 判据本身异常时保守放行（维持原行为），只记日志
+                        _fresh_x5_ok = True
+                        logger.debug(f'【{self.cookie_id}】x5 新鲜度复检异常: {self._safe_str(_fresh_e)}')
+                    if not _fresh_x5_ok:
+                        logger.warning(
+                            f'【{self.cookie_id}】滑块视觉通过，但 x5 与本轮启动基线一致'
+                            f'（平台未新签发）⇒ 判为**软通过**，不合并 Cookie、不重刷 Token，按失败收口'
+                )
+                if strict_result.success and strict_result.cookies and _fresh_x5_ok:
                     cookies = strict_result.cookies
                     logger.info(f"【{self.cookie_id}】滑块验证成功，获取到新的x5相关cookies")
 
