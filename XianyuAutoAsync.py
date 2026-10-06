@@ -3677,9 +3677,18 @@ class XianyuLive:
             # RateService 可能在令牌过期时合并 Set-Cookie 并保存到 DB；同步当前实例内存 Cookie。
             refreshed_cookie = getattr(rate_service, 'cookie_string', None)
             if refreshed_cookie and refreshed_cookie != self.cookies_str:
-                self.cookies_str = refreshed_cookie
-                self.cookies = trans_cookies(refreshed_cookie)
-                logger.info(f"【{self.cookie_id}】自动评价后已同步刷新 Cookie 到当前实例")
+                # ★ 2026-10-06 修（屎山批次 C-1）：原先这里是**裸赋值** self.cookies_str /
+                #   self.cookies —— 全文件**唯一**绕过 `_set_runtime_cookie_state` 的写点。
+                #   该方法是内存凭证的唯一入口（另有 14 处调用），裸赋值会跳过节流/去重/
+                #   落库与变更日志，导致"内存这份到底新不新"在结构上无法保证 ——
+                #   也正因如此，别处才需要 7 处 `_reload_latest_cookies_from_db` 回读打补丁。
+                #   本进程是持久化常年运行的，内存一直是权威副本；写点统一后读点即可信赖内存。
+                self._set_runtime_cookie_state(
+                    cookies_str=refreshed_cookie,
+                    cookies_dict=trans_cookies(refreshed_cookie),
+                    source="rate_buyer_cookie_sync",
+                )
+                logger.info(f"【{self.cookie_id}】自动评价后已同步刷新 Cookie 到当前实例（经统一入口）")
 
             return result
         except asyncio.TimeoutError:
