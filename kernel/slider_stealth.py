@@ -5042,6 +5042,7 @@ class XianyuSliderStealth:
                 )
                 try:
                     if verify_page:
+                        logger.info(f"【{self.pure_user_id}】关闭辅助页 verify_page @5045 (id={id(verify_page)})")
                         verify_page.close()
                 except Exception:
                     pass
@@ -5685,6 +5686,7 @@ class XianyuSliderStealth:
             )
             try:
                 if verify_page:
+                    logger.info(f"【{self.pure_user_id}】关闭辅助页 verify_page @5688 (id={id(verify_page)})")
                     verify_page.close()
             except Exception:
                 pass
@@ -6149,6 +6151,7 @@ class XianyuSliderStealth:
                     logger.info(f"【{self.pure_user_id}】✓ 新建页面后找到登录表单")
                     return fresh_page, login_frame, True, matched_selector, True
                 try:
+                    logger.info(f"【{self.pure_user_id}】关闭辅助页 fresh_page @6152 (id={id(fresh_page)})")
                     fresh_page.close()
                 except Exception:
                     pass
@@ -6504,6 +6507,7 @@ class XianyuSliderStealth:
         finally:
             if probe_page:
                 try:
+                    logger.info(f"【{self.pure_user_id}】关闭辅助页 probe_page @6507 (id={id(probe_page)})")
                     probe_page.close()
                 except Exception:
                     pass
@@ -12799,6 +12803,7 @@ class XianyuSliderStealth:
                                     timeout=10000
                                 )
                                 verify_text = verify_page.content()
+                                logger.info(f"【{self.pure_user_id}】关闭辅助页 verify_page @12802 (id={id(verify_page)})")
                                 verify_page.close()
 
                                 if "FAIL_SYS_SESSION_EXPIRED" in verify_text or "FAIL_SYS_USER_VALIDATE" in verify_text:
