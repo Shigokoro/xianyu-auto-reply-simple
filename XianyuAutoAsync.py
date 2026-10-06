@@ -8501,6 +8501,27 @@ class XianyuLive:
                     _ret_text = ' '.join(str(_x) for _x in ret_info)
                     if 'FAIL_SYS_ILLEGAL_ACCESS' in _ret_text or 'RGV587_ERROR' in _ret_text:
                         self._illegal_access_streak += 1
+                        # 2026-10-06（把只记不动作的信号接活）：连续 2 次「非法请求/风控」即记一条风控日志。
+                        #   动机：这类失败此前**根本不进风控日志** —— 实测 20:02-20:06 四次触发风控，
+                        #   而 risk_control_logs 最新一条仍停在 12:05 ⇒ 面板看不到、复盘查不到。
+                        #   只在恰好第 2 次时写一条（不刷屏）；阈值 2 的依据：单次可能是偶发抖动，
+                        #   连续两次即足以判定「刷 Cookie 这条路走不通」。
+                        if self._illegal_access_streak == 2:
+                            try:
+                                self._create_risk_log(
+                                    event_type='token_illegal_access',
+                                    event_description='Token 接口连续返回非法请求/风控',
+                                    processing_status='failed',
+                                    result_code='token_illegal_access_streak',
+                                    trigger_scene='token_refresh',
+                                    error_message=_ret_text[:300],
+                                    event_meta={
+                                        'streak': self._illegal_access_streak,
+                                        'hint': '疑似服务端会话失效或 _m_h5_tk 域歧义；刷 Cookie 无效，建议扫码重新认证',
+                                    },
+                                )
+                            except Exception as _risk_log_e:
+                                logger.debug(f'【{self.cookie_id}】写非法请求风控日志失败: {self._safe_str(_risk_log_e)}')
                         logger.warning(f'【{self.cookie_id}】Token刷新遇非法请求/风控(连续第 {self._illegal_access_streak} 次)')
                     else:
                         self._illegal_access_streak = 0
