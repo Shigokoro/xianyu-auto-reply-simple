@@ -321,5 +321,36 @@ XianyuAutoAsync.py:15783  _refresh_cookies_via_browser   ← 生产实际在跑�
 ⇒ **平台对这一次拖动返回了什么，现在是可查的**（风控日志 + 轨迹 verification_result.feedback），
 §6-D 原描述的现状（拖动后只记「处理N次仍失败」）**已不成立**。故不新增日志。
 
+## 9. 计划⑤ 核实结果（2026-10-06 续轮 3）
+
+### 9.1 生产实际走的轨迹分支 —— **有数据，不是推断**
+
+数据源：`trajectory_history/strategy_stats.json`（NAS 落盘，2026-10-06 读取）
+
+```
+attempt_1_ultra_fast_optimized: total 260  success 0  fail 260
+attempt_2_ultra_fast_optimized: total   4  success 0  fail   4
+attempt_3_ultra_fast_optimized: total   4  success 0  fail   4
+其余所有分支（attempt_1_default / _2_cautious / _3_fast / _3_slow 等）: total 全为 0
+```
+
+⇒ **生产只走 `*_ultra_fast_optimized` 这一条分支**，累计 **268 次尝试、0 成功**。
+而 `言情诗心_success.json` 里的成功记录**全部**是 `trigger_scene=manual_takeover`
+（note 为 `vnc_manual_wait` / `manual_slider_branch`）⇒ **成功全部来自人工接管**。
+
+**这条数据的意义**：若日后要按真人分布校正轨迹，**目标分支就是 `ultra_fast_optimized`**，
+不必在其他分支上做实验（它们根本没跑过）。
+
+### 9.2 上游三项核实
+
+| 上游 | 内容 | 本轮结论 | 依据 |
+|---|---|---|---|
+| `b490495c` | 滑块递归重试不收敛 + `os.sep` 看门狗失效 | **不需跟进** | 已评估（`UPSTREAM-DELTA-2026-10-01.md:73`）：本仓无 `slider_patch.py`；重试已收敛 1..4 |
+| `b82a6a0c` | 人工验证与自动滑块争抢槽位 → 前端白屏 | **本轮核实：不需照搬** | 本仓滑块管理器有**同账号互斥**（`slider_stealth.py:785/797` 的 `same_account_active is None`），单账号不会自争；多账号共 3 槽时是**显式排队 + 超时日志**（`:1305` 「等待槽位超时」），与上游「白屏」不同 |
+| `362938fa` | 拖动时间轴被机器性能拉长 → deadline 驱动 + 丢点追赶 | **从未评估** ⇒ **待评估** | 该串在 `UPSTREAM-DELTA-2026-10-01.md` 里**查无此条**（只有 handoff 的三处提及） |
+
+**未知（如实标注）**：`b82a6a0c` 的结论基于本仓机制 + 交接文档对上upstream的描述，
+**未读上游实际 diff**；`362938fa` 的适用性**尚未评估**。
+
 **未知（如实标注）**：以上是**代码链路的静态证据**；因账号停用、无可复现的滑块事件，
 **尚未**在真机上读到一次真实回执。要坐实需启用账号并遇到一次滑块。
