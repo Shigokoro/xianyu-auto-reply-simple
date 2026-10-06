@@ -1325,13 +1325,18 @@ async def health_check():
 
 # 重定向根路径到登录页面
 @app.get('/', response_class=HTMLResponse)
-async def root():
+def _render_login_page() -> HTMLResponse:
+    """★ 2026-10-06：root(GET /) 与 login_page(GET /login.html) 原先**函数体逐字节相同**，
+    唯一差别是路由装饰器 ⇒ 抽成本函数，两条路由各做薄封装（路由与行为均不变）。"""
     login_path = os.path.join(static_dir, 'login.html')
     if os.path.exists(login_path):
         with open(login_path, 'r', encoding='utf-8') as f:
             return HTMLResponse(f.read())
-    else:
-        return HTMLResponse('<h3>Login page not found</h3>')
+    return HTMLResponse('<h3>Login page not found</h3>')
+
+
+async def root():
+    return _render_login_page()
 
 
 # ========================= 验证码API =========================
@@ -1405,12 +1410,7 @@ async def check_captcha_required(request: Request):
 # 登录页面路由
 @app.get('/login.html', response_class=HTMLResponse)
 async def login_page():
-    login_path = os.path.join(static_dir, 'login.html')
-    if os.path.exists(login_path):
-        with open(login_path, 'r', encoding='utf-8') as f:
-            return HTMLResponse(f.read())
-    else:
-        return HTMLResponse('<h3>Login page not found</h3>')
+    return _render_login_page()
 
 
 # 管理页面（不需要服务器端认证，由前端JavaScript处理）

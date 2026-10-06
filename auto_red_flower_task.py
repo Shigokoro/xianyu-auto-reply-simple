@@ -23,12 +23,9 @@ DEFAULT_LOOKBACK_DAYS = int(os.getenv("AUTO_RED_FLOWER_TASK_LOOKBACK_DAYS", "10"
 DEFAULT_COOLDOWN_MINUTES = int(os.getenv("AUTO_RED_FLOWER_TASK_COOLDOWN_MINUTES", "30") or 30)
 
 
-def _status_from_result(result: Dict[str, Any]) -> str:
-    if result.get("success"):
-        return "success"
-    if result.get("session_expired"):
-        return "cookie_expired"
-    return "failed"
+# ★ 2026-10-06：本函数原为**逐字节相同的两份实现**（本文件与 auto_red_flower_task.py），
+#   已收归 utils/task_status.py 唯一一份；别名保持原名 ⇒ 调用点零改动。
+from utils.task_status import status_from_result as _status_from_result
 
 
 async def request_red_flower_once(
