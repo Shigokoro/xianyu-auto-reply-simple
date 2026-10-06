@@ -8764,7 +8764,13 @@ class XianyuLive:
                                     f"【{self.cookie_id}】滑块成功后进入稳定窗口 {settle_delay:.2f}s，再重新尝试Token刷新"
                                 )
                                 await asyncio.sleep(settle_delay)
-                                self._reload_latest_cookies_from_db("滑块成功后的稳定窗口")
+                                # ★ 2026-10-06 删（屎山批次 C-2）：原此处 `_reload_latest_cookies_from_db(
+                                #   "滑块成功后的稳定窗口")` **结构上冗余** —— 上一行的
+                                #   `_handle_captcha_verification` 内部已经 ① 写库（update_config_cookies）
+                                #   ② 经统一入口更新内存（_set_runtime_cookie_state）⇒ 两个面都已是最新，
+                                #   回读一次纯属"给不统一的写点打补丁"的遗留（该补丁的根因已由 C-1 消除）。
+                                #   其余 6 处 reload 属**跨入口**（WebUI 手动导入 / 扫码 / 密码登录），
+                                #   保留不动；是否可删待 e346e82 的凭证指纹日志上线后逐处验证。
                                 log_captcha_event(
                                     self.cookie_id,
                                     "滑块成功后重新进入Token刷新",
