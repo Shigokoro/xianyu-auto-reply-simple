@@ -2786,17 +2786,40 @@ class XianyuSliderStealth:
             "https://www.goofish.com/im",
         ]
 
+        # 2026-10-07（用户拍板 · 方向1）：预热改用独立页面，不再占用 self.page。
+        #   实测（19:23 页面取证）：预热把 self.page 开到 goofish.com/im，0.5 秒后同一 page id
+        #   被 run() 的 goto(punish) 顶掉 ⇒ 用户在 VNC 里看到的聊天页被夺走。
+        #   改独立页后：/im 的访问照旧（Cookie 该下的照下），但 self.page 不被占用。
+        #   开不出新页时退回原行为，保证既有能力不退化。
+        _warm_page = None
+        try:
+            _warm_page = self.context.new_page() if self.context else None
+        except Exception as _wp_e:
+            logger.debug(f"【{self.pure_user_id}】预热独立页创建失败，退回 self.page: {_wp_e}")
+            _warm_page = None
+        _used_separate = _warm_page is not None
+        if _warm_page is None:
+            _warm_page = self.page
+        _warm_tag = '（独立页）' if _used_separate else ''
+
         for warmup_url in warmup_urls:
             if target_url and warmup_url == target_url:
                 continue
             try:
-                logger.info(f"【{self.pure_user_id}】预热访问: {warmup_url}")
-                self.page.goto(warmup_url, wait_until="domcontentloaded", timeout=15000)
+                logger.info(f"【{self.pure_user_id}】预热访问: {warmup_url}{_warm_tag}")
+                _warm_page.goto(warmup_url, wait_until="domcontentloaded", timeout=15000)
                 time.sleep(random.uniform(0.8, 1.6))
-                self.page.mouse.move(random.randint(260, 980), random.randint(180, 620))
+                _warm_page.mouse.move(random.randint(260, 980), random.randint(180, 620))
                 time.sleep(random.uniform(0.05, 0.12))
             except Exception as e:
                 logger.debug(f"【{self.pure_user_id}】预热访问失败({warmup_url}): {e}")
+
+        if _used_separate:
+            try:
+                _warm_page.close()
+            except Exception:
+                pass
+            logger.info(f"【{self.pure_user_id}】预热完成，独立页已关闭（self.page 未被占用）")
 
     def _build_playwright_proxy_settings(self) -> Optional[Dict[str, str]]:
         proxy_type = str(self.proxy_config.get("proxy_type") or "").strip().lower()
