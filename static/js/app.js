@@ -8182,17 +8182,18 @@ async function loadNotificationTemplates() {
         });
 
         // 如果没有模板数据，加载默认模板
-        ['message', 'token_refresh', 'delivery', 'slider_success', 'face_verify'].forEach(async (type) => {
+        for (const type of ['message', 'token_refresh', 'delivery', 'slider_success', 'face_verify']) {
             const editor = document.getElementById(`${type}-template-editor`);
             if (editor && !editor.value) {
                 await loadDefaultTemplate(type);
             }
-        });
+        }
 
         showToast('通知模板加载成功', 'success');
     } catch (error) {
         console.error('加载通知模板失败:', error);
-        showToast('加载通知模板失败', 'danger');
+        const _reason = (error && (error.message || String(error))) || '未知错误';
+        showToast('加载通知模板失败: ' + _reason, 'danger');
     }
 }
 
