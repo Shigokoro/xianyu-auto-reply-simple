@@ -174,11 +174,16 @@ def decide_keepalive_action(
       6. 其它保活失败                         -> RETRY
     """
     if keepalive_ok:
-        if has_token:
-            return KeepaliveAction.IDLE
-        # 手上没令牌：只要不是「刚刚才取过」，就必须去取
-        if token_age_seconds is None or token_age_seconds > token_max_age_seconds:
-            return KeepaliveAction.HEAVY_RECOVERY
+        # ★ 2026-10-08（用户拍板，废弃定时取 token）：**保活成功就不再为令牌打接口**。
+        #   依据（已线上验证）：token 的唯一用途是建立 WebSocket 时 /reg 请求头里的鉴权
+        #   字段（XianyuAutoAsync.py:14138-14151）；连接建好后收发消息、订单、发货都不依赖它。
+        #   实测 2026-10-08 02:08：token 过期 5.8 小时内 ws=True / session=True，
+        #   收消息 526、订单 115、发货 37，而**滑块流程 0 次** —— 完全正常。
+        #   旧规则「保活成功 + 无令牌 + 超龄 ⇒ HEAVY_RECOVERY」正是**定时打 token 接口**的
+        #   源头，会持续惊动平台风控（RGV587_ERROR::SM::哎哟喂,被挤爆啦），属于净负面。
+        #   需要令牌时改由建连/重连路径 _ensure_token_before_connect 按需获取（不走本函数）。
+        #   注：本函数保留 has_token/token_age_seconds 形参与「刚取过不重复打」的语义，
+        #       以便将来若需恢复该策略时只改这里一处。
         return KeepaliveAction.IDLE
 
     if keepalive_status in KEEPALIVE_RECOVERY_STATUSES:

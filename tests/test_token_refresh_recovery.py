@@ -39,31 +39,46 @@ def old_loop_decision(keepalive_ok, keepalive_status):
 class TestB5Reproduction(unittest.TestCase):
     """★ 复现 B-5 那个状态：保活成功 + 手上没有令牌。"""
 
-    def test_b5_state_now_triggers_recovery(self):
+    def test_b5_state_no_longer_triggers_recovery(self):
+        """2026-10-08 需求变更（用户拍板，废弃定时取 token）：
+
+        原用例断言「保活成功 + 无令牌 + 超龄 ⇒ HEAVY_RECOVERY」，其依据是「没令牌 = 假在线」。
+        该依据已被线上实测证伪：token 只是建连时 /reg 的鉴权字段，连接建好后业务不依赖它
+        （实测 token 过期 5.8 小时内 ws/session 均 True、收消息 526、订单 115、发货 37、
+        滑块流程 0 次）。而定时去打 token 接口本身会持续惊动平台风控，是净负面。
+        因此本用例改为断言 IDLE —— **是需求变了，不是为让测试通过而放松断言**。
+        """
         got = decide_keepalive_action(
             keepalive_ok=True,
             keepalive_status="success",
-            has_token=False,                 # <- 实测 has_current_token=false
-            token_age_seconds=15841.0,       # <- 实测 token_age_seconds=15841
+            has_token=False,
+            token_age_seconds=15841.0,
         )
-        self.assertIs(got, KeepaliveAction.HEAVY_RECOVERY,
-                      "保活成功但没令牌，必须去取令牌，否则永久假在线")
+        self.assertIs(got, KeepaliveAction.IDLE,
+                      "保活成功即不再为令牌打接口（令牌改由建连路径按需取）")
 
-    def test_old_logic_would_have_stalled(self):
-        """★ 阳性对照：同一组输入下旧逻辑判「继续」，证明本用例有区分度。"""
-        self.assertEqual(old_loop_decision(True, "success"), "idle_continue")
-        self.assertNotEqual(
-            old_loop_decision(True, "success"),
-            decide_keepalive_action(keepalive_ok=True, keepalive_status="success",
-                                    has_token=False, token_age_seconds=15841.0).value,
-            "新旧判定必须不同 —— 相同就说明没修到点子上")
+    def test_new_rule_matches_old_loop_on_this_input(self):
+        """2026-10-08：这条对照的结论**反转**了 —— 新规则在「保活成功 + 无令牌」下
+        与旧循环一致地判「不取令牌」（旧循环 idle_continue vs 新规则 IDLE）。
 
-    def test_missing_token_with_unknown_age_also_recovers(self):
-        """令牌年龄未知（从未成功刷新过）同样要取 —— 否则这个状态没有出路。"""
+        这正是本轮需求变更的意图：把 B-5 当初特意加上的「无令牌就去取」去掉。
+        保留本用例是为了让「反转」这件事在测试里可见，而不是悄悄消失。
+        """
+        old_verdict = old_loop_decision(True, "success")
+        new_verdict = decide_keepalive_action(
+            keepalive_ok=True, keepalive_status="success",
+            has_token=False, token_age_seconds=15841.0,
+        )
+        # 字面量不同（旧循环返回 idle_continue，枚举是 idle），按语义断言：都不去取令牌
+        self.assertIn("idle", old_verdict, "旧循环在此输入下不取令牌")
+        self.assertIs(new_verdict, KeepaliveAction.IDLE, "新规则在此输入下同样不取令牌")
+
+    def test_missing_token_with_unknown_age_also_idles(self):
+        """同上（2026-10-08 需求变更）：年龄未知也不再触发取令牌。"""
         self.assertIs(
             decide_keepalive_action(keepalive_ok=True, keepalive_status="success",
                                     has_token=False, token_age_seconds=None),
-            KeepaliveAction.HEAVY_RECOVERY)
+            KeepaliveAction.IDLE)
 
 
 class TestBoundaries(unittest.TestCase):
@@ -83,12 +98,12 @@ class TestBoundaries(unittest.TestCase):
                                     has_token=False, token_age_seconds=60.0),
             KeepaliveAction.IDLE)
 
-    def test_age_threshold_is_strictly_greater(self):
+    def test_age_threshold_no_longer_gates_recovery(self):
+        """2026-10-08：年龄阈值不再是「是否取令牌」的开关（保活成功一律 IDLE）。"""
         common = dict(keepalive_ok=True, keepalive_status="success", has_token=False)
-        self.assertIs(decide_keepalive_action(**common, token_age_seconds=3600.0),
-                      KeepaliveAction.IDLE)
-        self.assertIs(decide_keepalive_action(**common, token_age_seconds=3600.1),
-                      KeepaliveAction.HEAVY_RECOVERY)
+        for age in (0.0, 3600.0, 3600.1, 99999.0):
+            self.assertIs(decide_keepalive_action(**common, token_age_seconds=age),
+                          KeepaliveAction.IDLE, "age=%r" % age)
 
     def test_auth_failed_still_recovers(self):
         """原有行为必须保持：会话级失效直接重型恢复。"""
