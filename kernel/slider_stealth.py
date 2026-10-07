@@ -11568,6 +11568,23 @@ class XianyuSliderStealth:
             page_verification_type = self._detect_verification_type(page)
             page_has_login_form = self._page_has_login_form(page)
             page_is_plain_business = self._is_plain_business_page(page_url)
+            # ★ 2026-10-07（用户拍板 · A）：URL 干净 != 页面正常 —— 处罚/验证内容常在 iframe 里。
+            #   实测 10-07：顶层 URL 是干净的 https://www.taobao.com/，而 frame 里是
+            #   https://bixi.alicdn.com/punish/punish:resource:template:baba:default_359…，
+            #   页面内还有 #baxia-dialog-content。只看 URL 会把平台真正的验证要求
+            #   （「手机淘宝扫码」）当成关键词误判丢掉 —— 当天 10 次检测到二维码、10 次全被丢。
+            #   这里复用本仓已有判据复核：只要页面内确实命中处罚/待验证特征，就推翻
+            #   「普通业务页」结论；真正的购物页没有这些特征，2026-09-13 的修复意图不受影响。
+            if page_is_plain_business:
+                try:
+                    if self._is_hard_block_page(page) or self._has_pending_verification_frame(page):
+                        logger.warning(
+                            f"【{self.pure_user_id}】顶层 URL 虽像普通业务页({page_url})，"
+                            f"但页面内命中处罚/待验证特征 ⇒ 不按普通页处理"
+                        )
+                        page_is_plain_business = False
+                except Exception as _pb_e:
+                    logger.debug(f"【{self.pure_user_id}】普通业务页复核异常（按原逻辑继续）: {_pb_e}")
             # 滑块通过后处罚页常把浏览器甩到 www.taobao.com / www.alibaba.com。
             # 这类购物页的页眉含"手机淘宝"、商品标题含"面部护理"，会误命中
             # qr/face 关键词；不拦的话，正常购物页会被当成身份验证页进入长等待。
