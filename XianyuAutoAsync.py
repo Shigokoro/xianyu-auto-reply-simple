@@ -1893,7 +1893,7 @@ class XianyuLive:
         if self._is_in_qr_login_grace_period(current_time):
             return max(60, self._get_qr_login_grace_remaining_seconds(current_time))
 
-        if getattr(self, 'last_token_refresh_status', None) in {"password_login_backoff_wait", "verification_pending_manual", "qr_login_grace_wait"}:
+        if getattr(self, 'last_token_refresh_status', None) in {"password_login_backoff_wait", "verification_pending_manual", "qr_login_grace_wait", "token_refresh_deferred_ws_alive"}:
             return max(60, self._compute_token_retry_wait_seconds(current_time))
 
         # WebSocket意外断开 - 短延迟
@@ -8729,6 +8729,24 @@ class XianyuLive:
                                     "manual_verify_cooldown",
                                 )
                                 return None
+
+                        # ★ 2026-10-07（用户拍板）：token 只是 WebSocket 建立时 /reg 的「入场券」，
+                        #   连接建好后业务不再用它 —— 实测 10-07 全天 token 失败 132 次，同一时段
+                        #   发消息 2 次成功、订单 603、发货 152、确认发货 75、发送失败 0，WS 断开 0 次。
+                        #   所以：**WS 仍在线时**，本次续签失败只是「预防性刷新没成功」，
+                        #   不该弹滑块 / 重启实例 / 长退避 —— 静默稍后重试即可，避免反复撞平台风控。
+                        #   反之，若确实需要 token（启动/重连时 _ensure_token_before_connect），
+                        #   connection_state 此时不是 CONNECTED，本门不会拦，仍走完整流程。
+                        if self.connection_state == ConnectionState.CONNECTED:
+                            logger.warning(
+                                f"【{self.cookie_id}】Token 续签被平台拒绝，但 WebSocket 仍在线 —— "
+                                f"本次**不启动滑块验证**（token 仅在建立连接时使用），稍后静默重试"
+                            )
+                            self.last_token_refresh_status = "token_refresh_deferred_ws_alive"
+                            self.last_token_refresh_error_message = (
+                                "WS 在线时 token 续签失败（非致命，已延后重试）"
+                            )
+                            return None
 
                         logger.warning(f"【{self.cookie_id}】检测到需要滑块验证，开始处理...")
 
