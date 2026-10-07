@@ -4720,12 +4720,15 @@ class XianyuSliderStealth:
             return {}
         # 2026-10-06: 记录 _m_h5_tk 的域来源 —— 签名用哪一份此前只能靠推断
         try:
+            # 2026-10-07：补上前缀 —— 用于验证用户提出的假设「项目签名用的是不是浏览器当下那一份」。
+            #   与「签名用 _m_h5_tk: … 前缀=…」对照：前缀一致 ⇒ 会话一致（排除该假设）；
+            #   不一致 ⇒ 项目拿了旧的 token 去签（假设成立）。
             _h5tk_domains = [
-                (str(_c.get('domain') or ''), len(str(_c.get('value') or '')))
+                (str(_c.get('domain') or ''), len(str(_c.get('value') or '')), str(_c.get('value') or '')[:6])
                 for _c in raw_cookies if str(_c.get('name')) == '_m_h5_tk'
             ]
             if _h5tk_domains:
-                logger.debug(f'【{self.pure_user_id}】_m_h5_tk 候选(域,长度)={_h5tk_domains}')
+                logger.debug(f'【{self.pure_user_id}】_m_h5_tk 候选(域,长度,前缀)={_h5tk_domains}')
         except Exception:
             pass
         if not preferred_domain_suffixes:
