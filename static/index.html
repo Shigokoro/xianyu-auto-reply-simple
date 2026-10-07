@@ -1896,6 +1896,13 @@
                   <i class="bi bi-arrow-repeat me-1"></i>刷新Cookie成功
                 </button>
               </li>
+              <li class="nav-item" role="presentation">
+                <button class="nav-link" id="account_paused-template-tab" data-bs-toggle="tab"
+                        data-bs-target="#account_paused-template" type="button" role="tab"
+                        aria-controls="account_paused-template" aria-selected="false">
+                  <i class="bi bi-pause-circle me-1"></i>账号已暂停
+                </button>
+              </li>
             </ul>
 
             <div class="tab-content border border-top-0 rounded-bottom p-3" id="notificationTemplateTabContent">
@@ -2133,6 +2140,27 @@
               </div>
 
               <!-- 刷新Cookie成功模板 -->
+              <div class="tab-pane fade" id="account_paused-template" role="tabpanel" aria-labelledby="account_paused-template-tab">
+                <div class="row">
+                  <div class="col-md-6">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                      <label class="form-label mb-0"><strong>模板编辑器</strong></label>
+                      <div>
+                        <button class="btn btn-sm btn-outline-info me-1" onclick="testNotificationTemplate('account_paused')"><i class="bi bi-send me-1"></i>测试</button>
+                        <button class="btn btn-sm btn-outline-secondary me-1" onclick="loadDefaultTemplate('account_paused')"><i class="bi bi-arrow-counterclockwise me-1"></i>默认</button>
+                        <button class="btn btn-sm btn-outline-danger me-1" onclick="resetNotificationTemplate('account_paused')"><i class="bi bi-eraser me-1"></i>重置</button>
+                        <button class="btn btn-sm btn-primary" onclick="saveNotificationTemplate('account_paused')"><i class="bi bi-save me-1"></i>保存</button>
+                      </div>
+                    </div>
+                    <textarea class="form-control" id="account_paused-template-editor" rows="12"></textarea>
+                  </div>
+                  <div class="col-md-6">
+                    <label class="form-label"><strong>预览</strong></label>
+                    <div class="border rounded p-3 bg-light" id="account_paused-template-preview" style="min-height: 260px; white-space: pre-wrap;"></div>
+                  </div>
+                </div>
+              </div>
+
               <div class="tab-pane fade" id="cookie_refresh_success-template" role="tabpanel" aria-labelledby="cookie_refresh_success-template-tab">
                 <div class="row">
                   <div class="col-md-6">
