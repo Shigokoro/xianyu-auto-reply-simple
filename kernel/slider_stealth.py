@@ -11915,6 +11915,17 @@ class XianyuSliderStealth:
                     continue
             
             logger.info(f"【{self.pure_user_id}】未检测到二维码/人脸验证")
+            # 2026-10-07（用户拍板 B）：平台要「手机淘宝扫码」时，应用此前静默走掉 ——
+            #   实测：检测到=二维码验证 10 次，未检测到二维码/人脸验证 15 次，用户毫不知情。
+            #   此处只留痕，由顶层 XianyuAutoAsync 统一发通知（避免 15 个调用点逐个补 else）。
+            try:
+                if self._detect_verification_type(page) == "qr_verify":
+                    self._qr_verification_missed_at = time.time()
+                    logger.warning(f"【{self.pure_user_id}】关键词要求二维码验证(手机淘宝)但未取到二维码元素，已留痕")
+                else:
+                    self._qr_verification_missed_at = 0.0
+            except Exception as _qm_e:
+                logger.debug(f"【{self.pure_user_id}】二维码留痕失败: {_qm_e}")
             return False, None
             
         except PasswordLoginVerificationError:
@@ -13337,6 +13348,17 @@ class XianyuSliderStealth:
                             )
                         else:
                             logger.info(f"【{self.pure_user_id}】未检测到二维码/人脸验证")
+                            # 2026-10-07（用户拍板 B）：平台要「手机淘宝扫码」时，应用此前静默走掉 ——
+                            #   实测：检测到=二维码验证 10 次，未检测到二维码/人脸验证 15 次，用户毫不知情。
+                            #   此处只留痕，由顶层 XianyuAutoAsync 统一发通知（避免 15 个调用点逐个补 else）。
+                            try:
+                                if self._detect_verification_type(page) == "qr_verify":
+                                    self._qr_verification_missed_at = time.time()
+                                    logger.warning(f"【{self.pure_user_id}】关键词要求二维码验证(手机淘宝)但未取到二维码元素，已留痕")
+                                else:
+                                    self._qr_verification_missed_at = 0.0
+                            except Exception as _qm_e:
+                                logger.debug(f"【{self.pure_user_id}】二维码留痕失败: {_qm_e}")
                             # 再次检查登录状态，确保登录成功
                             logger.info(f"【{self.pure_user_id}】等待1秒后再次检查登录状态...")
                             time.sleep(1)

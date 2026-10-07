@@ -9563,9 +9563,23 @@ class XianyuLive:
                         not self.ws.closed
                     )
                     
-                    if is_ws_connected:
+                    # 2026-10-07（用户拍板 B）：平台要「手机淘宝扫码」而应用没取到二维码元素时，
+                    #   即便 WS 连接正常也必须通知 —— 否则用户完全不知道平台在等他扫码
+                    #   （实测 10-07：检测到二维码验证 10 次、未取到 15 次，全都静默走掉）。
+                    _qr_missed = float(getattr(slider_stealth, '_qr_verification_missed_at', 0.0) or 0.0)
+                    _qr_missed_fresh = bool(_qr_missed) and (time.time() - _qr_missed) <= 300
+                    if _qr_missed_fresh:
+                        logger.warning(f"【{self.cookie_id}】平台要求手机淘宝扫码但未取到二维码元素 ⇒ 发通知请人工扫码")
+                        await self.send_token_refresh_notification(
+                            "平台要求「手机淘宝扫码」验证，但自动流程未取到二维码。"
+                            " 请登录面板用「扫码登录」完成一次认证（或直接在 VNC 窗口里操作）。",
+                            "qr_verification_missed",
+                        )
+                        slider_stealth._qr_verification_missed_at = 0.0
+                    elif is_ws_connected:
                         logger.info(f"【{self.cookie_id}】WebSocket连接正常，滑块验证失败可能是暂时的，跳过通知")
-                    else:
+
+                    elif not _qr_missed_fresh:
                         logger.warning(f"【{self.cookie_id}】WebSocket未连接，发送滑块验证失败通知")
                         await self.send_token_refresh_notification(
                             f"滑块验证失败，需要手动处理。验证URL: {verification_url}",
