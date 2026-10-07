@@ -690,7 +690,10 @@ function isRuntimeStatusHealthy(runtimeStatus) {
         runtimeStatus?.running
         && runtimeStatus.ws_ready
         && runtimeStatus.session_ready
-        && runtimeStatus.has_current_token
+        // 2026-10-08：**不再要求 has_current_token**。
+        //   token 只是建立 WebSocket 时 /reg 的鉴权字段，连接建好后业务不依赖它；
+        //   实测 token 过期 5.8 小时内 ws/session 均就绪、收发与订单发货全部正常。
+        //   把「没有 token」算成异常会让面板长期显示"部分异常"，是误导性告警。
         && runtimeStatus.message_stream_ready
     );
 }
@@ -4300,6 +4303,8 @@ function getAboutStatusText(type, value) {
             exception: '执行异常',
         },
         token: {
+            // 2026-10-08：WS 在线时不再定时取令牌（按需获取），这里给它一个中性文案
+            token_refresh_deferred_ws_alive: '按需获取',
             started: '执行中',
             success: '成功',
             skipped_cooldown: '冷却跳过',
@@ -4354,6 +4359,8 @@ function getAboutStatusVariant(type, value) {
     }
 
     if (normalized === 'success' || normalized === 'recovered') return 'success';
+    // 2026-10-08：WS 在线时的「延后取令牌」是正常态，用 info 而非 warning
+    if (normalized === 'token_refresh_deferred_ws_alive') return 'info';
     if (normalized === 'started' || normalized === 'connecting' || normalized === 'reconnecting') return 'info';
     if (normalized.includes('failed') || normalized.includes('exception') || normalized.includes('error')) return 'danger';
     if (normalized.includes('skipped') || normalized.includes('retry') || normalized.includes('restarted')) return 'warning';
