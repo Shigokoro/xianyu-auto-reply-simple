@@ -8182,7 +8182,12 @@ async function loadNotificationTemplates() {
         });
 
         // 如果没有模板数据，加载默认模板
-        for (const type of ['message', 'token_refresh', 'delivery', 'slider_success', 'face_verify']) {
+        // 2026-10-07：改为**按接口返回的模板类型**逐个处理（原先硬编码 5 个）。
+        //   库中实际有 8 个模板（另有 password_login_success / cookie_refresh_success /
+        //   account_paused），硬编码会让后加的模板拿不到默认内容，页签与数据对不上。
+        //   页面没对应编辑框的类型会被静默跳过（getElementById 返回 null）。
+        const _tplTypes = templates.map(t => t && t.type).filter(Boolean);
+        for (const type of _tplTypes) {
             const editor = document.getElementById(`${type}-template-editor`);
             if (editor && !editor.value) {
                 await loadDefaultTemplate(type);
