@@ -2808,6 +2808,18 @@ class XianyuSliderStealth:
             try:
                 logger.info(f"【{self.pure_user_id}】预热访问: {warmup_url}{_warm_tag}")
                 _warm_page.goto(warmup_url, wait_until="domcontentloaded", timeout=15000)
+                # 2026-10-07（方向2 前置取证）：记录每次预热访问后 x5 系 Cookie 的值指纹，
+                #   用于判定「首页 www.goofish.com 是否也会下发 x5 系」——
+                #   若首页即可拿到，Cookie 刷新就不必再访问高风险的 /im。
+                try:
+                    _ck_after = self._snapshot_context_cookies(
+                        self.context, page=_warm_page, preferred_domain_suffixes=("goofish.com",),
+                    ) or {}
+                    _x5 = {k: str(_ck_after.get(k) or "")[:8] for k in
+                           ("_m_h5_tk", "x5sec", "x5secdata", "tfstk") if _ck_after.get(k)}
+                    logger.info(f"【{self.pure_user_id}】[SetCookie取证] 访问 {warmup_url} 后 x5系Cookie: {_x5}")
+                except Exception as _sc_e:
+                    logger.debug(f"【{self.pure_user_id}】[SetCookie取证] 失败: {_sc_e}")
                 time.sleep(random.uniform(0.8, 1.6))
                 _warm_page.mouse.move(random.randint(260, 980), random.randint(180, 620))
                 time.sleep(random.uniform(0.05, 0.12))
