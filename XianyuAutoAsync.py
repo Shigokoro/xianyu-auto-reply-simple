@@ -15553,7 +15553,7 @@ class XianyuLive:
 
         # 在Docker环境中添加额外参数
         if os.getenv('DOCKER_ENV'):
-            browser_args.extend([
+            args.extend([
                 # '--single-process',  # 注释掉，避免多用户并发时的进程冲突和资源泄漏
                 '--disable-background-networking',
                 '--disable-client-side-phishing-detection',
