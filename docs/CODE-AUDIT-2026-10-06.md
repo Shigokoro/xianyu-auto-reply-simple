@@ -744,3 +744,61 @@ fe84d40  ★ 滑块「成功」从「有 x5」收紧为「本轮新签发的 x5�
 token=True(刷新 84s 前) / 业务流=True —— 账号完全恢复。**但那次 token 能拿到并非本仓改动的功劳**：
 本轮改动（936e74a 废弃定时取 token）只**减少**请求次数，不会让平台更容易签发；
 平台侧为何放行**没有证据**，如实标记为未知。
+
+## 13. 2026-10-09：为什么「明确要修的问题依然存在」—— 三个阶段的结构性错误
+
+用户原话：「给我好好查查问题，为什么会这样，，之前明确要修的问题，依然存在，，是否是，没有找到问题的根源导致的」
+—— **属实**。本节把三个阶段的错误固定下来，供以后自查。
+
+### 13.1 症状同名，机制多个（把一类现象当成一个机制来修）
+
+用户可见的都是「窗口被关掉 / 不给操作」，实际至少 4 套**彼此独立**的机制：
+
+| 机制 | 日志特征 | 我修过吗 |
+|---|---|---|
+| a) close_browser 真关闭滑块浏览器 | `close_browser 被调用` | ✅ A/B/C/D 全在这里 |
+| b) `_probe_context_login_success` 的辅助页 | `关闭辅助页 probe_page @6507` | ❌ 直到 10-09 才发现 |
+| c) 页面被 goto 到别处（导航走） | `导航到URL` / `page close 事件` | ❌ |
+| d) 风控冷却门控：压根不启动 | `验证前风险门控已延迟滑块` | ❌（设计行为） |
+
+**教训**：修一类症状之前，先把「这个症状有几种产生方式」列成表；只修其中一种时，**不得宣布这一类修好了**。
+
+### 13.2 测量口径只认一个字符串（假阴性 ⇒ 错误结论）
+
+我用 `close_browser 被调用` 计数（多为 0）论证「不是关闭」；
+而用户看到的关闭在日志里写作 `关闭辅助页 probe_page @6507` —— **是另一个字符串**。
+⇒ 口径没覆盖现象，结论就是错的，而且**不报错**（工作区 AGENTS §13「少了一段输出」的同类陷阱）。
+
+**教训**：用日志计数否定一类现象之前，先穷举「该现象在日志里的全部可能写法」，再合并计数。
+
+### 13.3 护栏修在**调用方**而不是**入口**（覆盖面 1/N）
+
+第一版 churn 护栏加在 `_probe_context_login_during_slider` 上，但 `_probe_context_login_success` 有 8 个调用方：
+
+```
+_handle_pending_identity_verification_state@4996   _consume_browser_cookie_warmup_verification_hint@5659
+_click_direct_enter_if_present@6121                 _recover_from_missing_login_inputs@6574
+_wait_for_context_login@6867  ← 滑块等待循环        _probe_context_login_during_slider@7243  ← 只修了这条
+login_with_password_playwright@12306                _manual_login_wait@14014  ← 人工登录等待循环
+```
+
+⇒ 覆盖率 1/8 ⇒ 其余 7 条路照旧 churn ⇒ 症状照旧复现。修正：护栏移进 `_probe_context_login_success` 入口。
+
+**判据（可执行）**：写完任何护栏，必须能回答「**它覆盖了几条路 / 总共几条**」；
+答不上来，或覆盖率 < 总数，就还没修完。若共享函数有 N 个调用方，护栏一律加在**被调用方的入口**。
+
+### 13.4 本轮实际落地的修复（按时间）
+
+| 提交 | 内容 |
+|---|---|
+| `12a2cc3` | `browser_args` NameError —— 自 10-06 起扫码换 Cookie 在容器里必然崩（4 条路共用同一方法）|
+| `24b613c` | 第一版 churn 护栏（**修在调用方，覆盖 1/8 —— 被本节的 13.3 判定为不完整**）|
+| `0f9128b` | 护栏移进 `_probe_context_login_success` 入口（覆盖 8/8）+ 撤掉调用方那份 |
+| （同日更早）| 扫码路径三处 `_slider_hits` 未初始化（append 即 UnboundLocalError）|
+
+### 13.5 仍未覆盖（如实列出，不再宣称「这一类修好了」）
+
+* `_prepare_login_page_after_cleanup@6176`（new_page + goto(/im) + close）—— 仅账密登录流程调用，不在滑块/人工等待路径；
+* `run()@14355` 的 `self.page.goto` 是滑块页导航到惩罚 URL，属正常流程；
+* 风控冷却门控 `_evaluate_slider_preflight_risk` 在「未认定人工在场」时仍会拦下滑块 ——
+  设计行为，但用户会看到「没有窗口可操作」；是否放宽需用户定夺。
