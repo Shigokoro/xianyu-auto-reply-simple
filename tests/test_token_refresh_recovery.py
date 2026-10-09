@@ -219,5 +219,48 @@ class TestTokenDeferralRespectsManualTakeover(unittest.TestCase):
                       "无人值守时的延后状态必须保留（_calculate_retry_delay 依赖它走长等待）")
 
 
+class TestManualTakeoverTriggersRefresh(unittest.TestCase):
+    """2026-10-09（用户拍板）：**VNC 在场 + 手上没令牌 ⇒ 主动取一次**，让滑块当场弹给人工。
+
+    背景：10-08 去掉「保活成功就取令牌」之后，续签只在**失败事件**时发生；
+    实测 10-09：17:11 那次延后之后整整 3 小时没有任何续签尝试 ⇒
+    用户实拍「token 的 VNC 例外似乎没有生效」—— 因为 VNC 例外那道门根本轮不到执行。
+
+    边界：只在**真的没有令牌**时才主动取；有令牌就维持 IDLE，不折腾。
+    """
+
+    def test_manual_takeover_without_token_recovers(self):
+        self.assertIs(
+            decide_keepalive_action(
+                keepalive_ok=True, keepalive_status="success",
+                has_token=False, token_age_seconds=60.0, manual_takeover=True),
+            KeepaliveAction.HEAVY_RECOVERY,
+            "VNC 在场且无令牌时必须主动取一次（否则滑块永远不弹给人）")
+
+    def test_manual_takeover_with_token_stays_idle(self):
+        """有令牌就别折腾 —— 弹滑块只在真的需要时才发生。"""
+        self.assertIs(
+            decide_keepalive_action(
+                keepalive_ok=True, keepalive_status="success",
+                has_token=True, token_age_seconds=10.0, manual_takeover=True),
+            KeepaliveAction.IDLE)
+
+    def test_without_manual_takeover_behaviour_unchanged(self):
+        """无人值守 ⇒ 维持 10-08 的「保活成功一律 IDLE」，不主动打接口。"""
+        self.assertIs(
+            decide_keepalive_action(
+                keepalive_ok=True, keepalive_status="success",
+                has_token=False, token_age_seconds=99999.0, manual_takeover=False),
+            KeepaliveAction.IDLE)
+
+    def test_manual_takeover_does_not_affect_failed_keepalive(self):
+        """保活失败时的判定不受新参数影响（会话级失效仍走重型恢复）。"""
+        self.assertIs(
+            decide_keepalive_action(
+                keepalive_ok=False, keepalive_status="auth_failed",
+                has_token=True, token_age_seconds=1.0, manual_takeover=True),
+            KeepaliveAction.HEAVY_RECOVERY)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

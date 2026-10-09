@@ -147,6 +147,7 @@ def decide_keepalive_action(
     token_age_seconds: Optional[float],
     token_max_age_seconds: float = DEFAULT_TOKEN_MAX_AGE_SECONDS,
     consecutive_api_failures: int = 0,
+    manual_takeover: bool = False,
 ) -> KeepaliveAction:
     """保活之后该怎么走。
 
@@ -174,6 +175,16 @@ def decide_keepalive_action(
       6. 其它保活失败                         -> RETRY
     """
     if keepalive_ok:
+        # ★ 2026-10-09（用户拍板）：**人在 VNC 前（人工介入）+ 手上没令牌 ⇒ 主动去取一次**。
+        #   背景：2026-10-08 把「保活成功就取令牌」去掉之后，续签只在**失败事件**时发生；
+        #   实测 10-09：17:11 那次延后之后整整 3 小时没有任何续签尝试 ⇒
+        #   用户实拍「token 按需获取的 VNC 例外似乎没有生效」——因为那道门根本轮不到执行。
+        #   人在场时「反复撞风控」的顾虑不成立（人能把滑块过掉，且这正是拿到新 token 的途径），
+        #   故此时允许主动触发一次续签，让滑块当场弹给人工。
+        #   节流：本函数由保活节奏（effective_keepalive_interval，600s 量级）驱动，
+        #   下游 _compute_token_retry_wait_seconds 还有指数退避 ⇒ 不会形成弹窗风暴。
+        if manual_takeover and not has_token:
+            return KeepaliveAction.HEAVY_RECOVERY
         # ★ 2026-10-08（用户拍板，废弃定时取 token）：**保活成功就不再为令牌打接口**。
         #   依据（已线上验证）：token 的唯一用途是建立 WebSocket 时 /reg 请求头里的鉴权
         #   字段（XianyuAutoAsync.py:14138-14151）；连接建好后收发消息、订单、发货都不依赖它。

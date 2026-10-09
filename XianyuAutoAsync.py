@@ -13885,6 +13885,9 @@ class XianyuLive:
                             has_token=has_token,
                             token_age_seconds=token_age,
                             consecutive_api_failures=consecutive_keepalive_api_failures,
+                            # 2026-10-09（用户拍板）：VNC 在场（人工介入）时允许主动取一次令牌，
+                            #   让滑块当场弹给人工过；不在场时维持「不主动打接口」的既有行为。
+                            manual_takeover=self._manual_takeover_active(),
                         )
 
                         if action is KeepaliveAction.IDLE:
