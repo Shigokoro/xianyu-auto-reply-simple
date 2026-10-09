@@ -6525,6 +6525,25 @@ class XianyuSliderStealth:
                 )
                 return True, monitor_page, cookie_dict
 
+        # ★ 2026-10-09（用户实测「疯狂拉起闲鱼的聊天页面，然后自己关掉」+「滑块不给操作」）：
+        #   本函数有 8 个调用方（含 _wait_for_context_login / _manual_login_wait 两个等待循环），
+        #   下面的 probe_page 会 new_page() + goto('https://www.goofish.com/im') + 用毕关闭 ⇒
+        #   在等待循环里表现为页面被反复拉起又关掉（实测 ~16 秒一轮），并打断正在拖动的人工操作。
+        #   ★ 本轮教训：护栏原先加在**调用方** _probe_context_login_during_slider 上 ⇒ 只覆盖 1/8 条路，
+        #     症状照旧复现。修在**被调用方的入口**（此处）才能一处覆盖全部调用方。
+        #   判据：监控页上滑块/验证仍在 ⇒ 登录态显然尚未落定 ⇒ 探测页既无信息量、又只有副作用 ⇒ 直接返回。
+        try:
+            if monitor_page is not None and (
+                self._page_has_slider(monitor_page) or self._page_looks_like_verification(monitor_page)
+            ):
+                logger.info(
+                    f"【{self.pure_user_id}】监控页仍有滑块/验证，跳过上下文登录探测"
+                    f"（避免反复拉起/关闭 /im 页面打断人工操作）"
+                )
+                return False, monitor_page, cookie_dict
+        except Exception as _skip_probe_err:
+            logger.debug(f"【{self.pure_user_id}】探测前置判定失败，按原逻辑继续: {_skip_probe_err}")
+
         probe_page = None
         try:
             probe_page = context.new_page()
@@ -7248,20 +7267,6 @@ class XianyuSliderStealth:
         if not self.context:
             return False, {}
 
-        # ★ 2026-10-09（用户实测：「疯狂拉起闲鱼的聊天页面，然后自己关掉」+「滑块不给操作」）：
-        #   _probe_context_login_success 内部会 context.new_page() + goto('https://www.goofish.com/im')
-        #   再关闭；而本函数在滑块等待循环里被每 ~16 秒调用一次 ⇒
-        #   ① VNC 上表现为页面被反复拉起又关掉；② 把正在拖动的人工操作打断。
-        #   滑块**仍在页面上**时，登录态显然尚未落定 ⇒ 这次探测没有信息量、只有副作用，直接跳过。
-        try:
-            if self.page is not None and self._page_has_slider(self.page):
-                logger.info(
-                    f"【{self.pure_user_id}】滑块仍在页面上，跳过上下文登录探测"
-                    f"（避免反复拉起/关闭 /im 页面打断人工操作）"
-                )
-                return False, {}
-        except Exception as _skip_probe_err:
-            logger.debug(f"【{self.pure_user_id}】滑块在场判定失败，按原逻辑继续探测: {_skip_probe_err}")
 
         try:
             login_success, _, cookies = self._probe_context_login_success(self.context, fallback_page or self.page)
