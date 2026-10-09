@@ -12,6 +12,7 @@
 
 本文件钉住新规则：「保活成功 ≠ 有令牌」。
 """
+import ast
 import os
 import re
 import sys
@@ -163,6 +164,59 @@ class TestLoopWiring(unittest.TestCase):
 
     def test_no_token_alert_present(self):
         self.assertIn("无可用令牌", self.loop, "持续无令牌必须有明确告警日志")
+
+
+class TestTokenDeferralRespectsManualTakeover(unittest.TestCase):
+    """源码守卫（2026-10-09 用户拍板）：WS 在线时是否延后取 token，必须看 VNC 是否在场。
+
+    规矩：「WS 在线就延后」的立意是**避免无人值守时机器人反复撞风控**；
+    人在场时该顾虑不成立（人能把滑块过掉，且这正是拿到新 token 的途径），
+    继续延后只会把 token 一直拖着、并把人晾在 VNC 前。
+
+    若有人把内层判据删掉（退回「一律延后」），本用例必须变红。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(ROOT, "XianyuAutoAsync.py"), encoding="utf-8") as fh:
+            cls.src = fh.read()
+        cls.tree = ast.parse(cls.src)
+
+    def _find_gate(self):
+        """定位「WS 仍在线」这道门 —— 条件是：外层判 connection_state == CONNECTED，
+        且其分支内出现 manual_takeover（否则会误匹配 _calculate_retry_delay 里的同名状态集合）。"""
+        for node in ast.walk(self.tree):
+            if not isinstance(node, ast.If):
+                continue
+            test_src = ast.unparse(node.test)
+            body_src = "\n".join(ast.unparse(s) for s in node.body)
+            if ("connection_state == ConnectionState.CONNECTED" in test_src
+                    and "manual_takeover" in body_src):
+                return node
+        return None
+
+    def test_gate_exists_and_consults_manual_takeover(self):
+        gate = self._find_gate()
+        self.assertIsNotNone(gate, "未找到「WS 在线」判定门（可能被改写或删除）")
+        inner = gate.body[0]
+        self.assertIsInstance(inner, ast.If, "门内应有一层在场判定")
+        self.assertIn("_manual_takeover_active", ast.unparse(inner.test),
+                      "在场判据必须复用 _manual_takeover_active（VNC 唯一判据），不得另立一套")
+
+    def test_manual_branch_does_not_defer(self):
+        inner = self._find_gate().body[0]
+        manual_body = "\n".join(ast.unparse(s) for s in inner.body)
+        self.assertNotIn("return None", manual_body,
+                         "VNC 在场时不得 return None —— 那等于继续延后，把 token 拖住、把人晾着")
+        self.assertNotIn("token_refresh_deferred_ws_alive", manual_body,
+                         "VNC 在场时不得标记为「已延后重试」")
+
+    def test_non_manual_branch_still_defers(self):
+        inner = self._find_gate().body[0]
+        else_body = "\n".join(ast.unparse(s) for s in inner.orelse)
+        self.assertIn("return None", else_body, "无人值守时仍须延后，避免反复撞风控")
+        self.assertIn("token_refresh_deferred_ws_alive", else_body,
+                      "无人值守时的延后状态必须保留（_calculate_retry_delay 依赖它走长等待）")
 
 
 if __name__ == "__main__":

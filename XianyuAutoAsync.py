@@ -8737,16 +8737,29 @@ class XianyuLive:
                         #   不该弹滑块 / 重启实例 / 长退避 —— 静默稍后重试即可，避免反复撞平台风控。
                         #   反之，若确实需要 token（启动/重连时 _ensure_token_before_connect），
                         #   connection_state 此时不是 CONNECTED，本门不会拦，仍走完整流程。
+                        # ★ 2026-10-09（用户拍板）进一步细化：**VNC 在场（人工介入）时不延后**。
+                        #   上面「WS 在线就延后」的立意是「避免无人值守时机器人反复撞风控」；
+                        #   而人在场时这个顾虑不成立 —— 人能把滑块过掉，且这正是拿到新 token 的途径，
+                        #   继续延后只会把 token 一直拖着、并把人晾在 VNC 前。
+                        #   判据复用 _manual_takeover_active()（VNC 客户端连接 = 唯一自动判定条件），
+                        #   与 _manual_takeover_bypasses_backoff 同源，不新增第二套「在场」定义。
+                        #   覆盖面：本门是**单点**（仅此处判定续签失败后的走向），改它即覆盖全部续签失败路径。
                         if self.connection_state == ConnectionState.CONNECTED:
-                            logger.warning(
-                                f"【{self.cookie_id}】Token 续签被平台拒绝，但 WebSocket 仍在线 —— "
-                                f"本次**不启动滑块验证**（token 仅在建立连接时使用），稍后静默重试"
-                            )
-                            self.last_token_refresh_status = "token_refresh_deferred_ws_alive"
-                            self.last_token_refresh_error_message = (
-                                "WS 在线时 token 续签失败（非致命，已延后重试）"
-                            )
-                            return None
+                            if self._manual_takeover_active():
+                                logger.warning(
+                                    f"【{self.cookie_id}】Token 续签被平台拒绝，但 **VNC 人工接管在场** —— "
+                                    f"不延后：直接进入滑块验证流程，把验证环境交给人工"
+                                )
+                            else:
+                                logger.warning(
+                                    f"【{self.cookie_id}】Token 续签被平台拒绝，但 WebSocket 仍在线 —— "
+                                    f"本次**不启动滑块验证**（token 仅在建立连接时使用），稍后静默重试"
+                                )
+                                self.last_token_refresh_status = "token_refresh_deferred_ws_alive"
+                                self.last_token_refresh_error_message = (
+                                    "WS 在线时 token 续签失败（非致命，已延后重试）"
+                                )
+                                return None
 
                         logger.warning(f"【{self.cookie_id}】检测到需要滑块验证，开始处理...")
 
