@@ -15210,6 +15210,7 @@ class XianyuLive:
                 #   _refresh_cookies_via_browser / _page 一样访问 goofish.com/im，但**一直没有滑块处理**
                 #   —— 账号被风控时该页弹挑战，它会既不检测也不等人，拿完 cookie 就 close。
                 #   与 d208fa5 / 2753ec8 同一修法：**遇滑块即停 + 留痕**。
+                _slider_hits = []  # 2026-10-09 修：初始化须在检测循环之前（原先被放在 page.goto 之后 ⇒ append 即 UnboundLocalError）
                 for _sel in ("#baxia-dialog-content", ".nc-container", "[class*='baxia-dialog']", "#nc_1_n1z"):
                     try:
                         if await page.query_selector(_sel) is not None:
@@ -15234,6 +15235,7 @@ class XianyuLive:
                         #   _refresh_cookies_via_browser / _page 一样访问 goofish.com/im，但**一直没有滑块处理**
                         #   —— 账号被风控时该页弹挑战，它会既不检测也不等人，拿完 cookie 就 close。
                         #   与 d208fa5 / 2753ec8 同一修法：**遇滑块即停 + 留痕**。
+                        _slider_hits = []  # 2026-10-09 修：初始化须在检测循环之前（原先被放在 page.goto 之后 ⇒ append 即 UnboundLocalError）
                         for _sel in ("#baxia-dialog-content", ".nc-container", "[class*='baxia-dialog']", "#nc_1_n1z"):
                             try:
                                 if await page.query_selector(_sel) is not None:
@@ -15256,6 +15258,7 @@ class XianyuLive:
                         #   _refresh_cookies_via_browser / _page 一样访问 goofish.com/im，但**一直没有滑块处理**
                         #   —— 账号被风控时该页弹挑战，它会既不检测也不等人，拿完 cookie 就 close。
                         #   与 d208fa5 / 2753ec8 同一修法：**遇滑块即停 + 留痕**。
+                        _slider_hits = []  # 2026-10-09 修：初始化须在检测循环之前（原先被放在 page.goto 之后 ⇒ append 即 UnboundLocalError）
                         for _sel in ("#baxia-dialog-content", ".nc-container", "[class*='baxia-dialog']", "#nc_1_n1z"):
                             try:
                                 if await page.query_selector(_sel) is not None:

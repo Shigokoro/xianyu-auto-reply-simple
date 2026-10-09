@@ -7248,6 +7248,21 @@ class XianyuSliderStealth:
         if not self.context:
             return False, {}
 
+        # ★ 2026-10-09（用户实测：「疯狂拉起闲鱼的聊天页面，然后自己关掉」+「滑块不给操作」）：
+        #   _probe_context_login_success 内部会 context.new_page() + goto('https://www.goofish.com/im')
+        #   再关闭；而本函数在滑块等待循环里被每 ~16 秒调用一次 ⇒
+        #   ① VNC 上表现为页面被反复拉起又关掉；② 把正在拖动的人工操作打断。
+        #   滑块**仍在页面上**时，登录态显然尚未落定 ⇒ 这次探测没有信息量、只有副作用，直接跳过。
+        try:
+            if self.page is not None and self._page_has_slider(self.page):
+                logger.info(
+                    f"【{self.pure_user_id}】滑块仍在页面上，跳过上下文登录探测"
+                    f"（避免反复拉起/关闭 /im 页面打断人工操作）"
+                )
+                return False, {}
+        except Exception as _skip_probe_err:
+            logger.debug(f"【{self.pure_user_id}】滑块在场判定失败，按原逻辑继续探测: {_skip_probe_err}")
+
         try:
             login_success, _, cookies = self._probe_context_login_success(self.context, fallback_page or self.page)
             if login_success:
