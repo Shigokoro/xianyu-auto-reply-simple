@@ -3867,6 +3867,33 @@ class XianyuLive:
     })
     _DELIVERY_STATUS_MUST_SEND = frozenset({"pending_ship"})
 
+    def _delivery_allowed_or_skip(self, order_id, item_id=None, buyer_id=None, *,
+                                   source="auto", rule_meta=None) -> bool:
+        """幂等门：允许发货返回 True；否则记 skipped 并返回 False。**所有发送路径都要过这里**。
+
+        2026-10-12 实测：真实发货路径共 **3 条**（_send_recovered_delivery_without_sid /
+        _handle_simple_message_auto_delivery / _handle_auto_delivery），
+        最初只把判定加在第 1 条上 ⇒ **主路（实时消息）没有保护** ✗。
+        抽成一处后，三条路共用同一判据；并发一条「发送路径必须登记」的守卫用例，
+        以后新增第 4 条路会被门禁逼着补（同 test_no_untracked_tasks 的思路）。
+        """
+        _need_send, _need_reason = self._resolve_delivery_need(order_id, item_id, buyer_id)
+        if _need_send:
+            return True
+        logger.warning(
+            f"【{self.cookie_id}】{source} 幂等跳过本次发货: "
+            f"order={order_id} 原因={_need_reason}"
+        )
+        self._record_delivery_log(
+            order_id=order_id,
+            item_id=item_id,
+            buyer_id=buyer_id,
+            status="skipped",
+            reason="订单状态判定无需发货: " + str(_need_reason),
+            channel="auto",
+            rule_meta=rule_meta,
+        )
+        return False
     def _resolve_delivery_need(self, order_id, item_id=None, buyer_id=None):
         """按订单真实状态判定「需不需要发货」。返回 (need_send: bool, reason: str)。
 
@@ -3919,20 +3946,24 @@ class XianyuLive:
             )
             return
         try:
-            msg = (
-                f"⚠️ 自动发货失败，需要你手动补发\n\n"
-                f"订单: {order_id}\n"
-                f"商品: {item_id}\n"
-                f"买家: {buyer_nick or buyer_id}\n"
-                f"原因: {self._safe_str(reason)}\n\n"
-                f"请在手机客户端手动发货。若属「无会话」类，程序不会自动重发。"
+            # ★★ 2026-10-12 更正（我先前另造了一个通知，属重复实现 ✗）：
+            #   本仓**早已有** send_delivery_failure_notification（L12727），它走的是
+            #   render_notification_template('delivery', ...) —— 也就是面板里那个「发货」模板，
+            #   用户可自行编辑；并且已在 9 处被调用。
+            #   10-10 那次之所以无人知晓，**不是**因为没有通知函数，而是因为
+            #   **失败那条路（_send_recovered_delivery_without_sid）没有调用它** ✗。
+            #   所以这里改为调用既有函数，不再另造第二套。
+            #   仍走追踪入口（裸 create_task 会被 tests/test_no_untracked_tasks.py 拦下）。
+            _detail = (
+                f"自动发货失败，需手动补发 —— 订单 {order_id} / 商品 {item_id} / "
+                f"买家 {buyer_nick or buyer_id} / 原因 {self._safe_str(reason)}"
             )
-            # ★ 用本仓的追踪入口（_create_tracked_task），**不要**裸 create_task ——
-            #   tests/test_no_untracked_tasks.py 会拦下未登记的裸调用（本次它确实拦住了我），
-            #   而且通知任务本就该被追踪：关停时可取消、异常时会被 _on_tracked_task_done 记下。
-            self._create_tracked_task(self.send_token_refresh_notification(
-                msg,
-                f"delivery_failed:{order_id}",
+            self._create_tracked_task(self.send_delivery_failure_notification(
+                send_user_name=buyer_nick or str(buyer_id or "买家"),
+                send_user_id=str(buyer_id or ""),
+                item_id=str(item_id or ""),
+                error_message=_detail,
+                order_id=order_id,
             ))
             logger.warning(
                 f"【{self.cookie_id}】已投递发货失败通知: order={order_id}, buyer={buyer_nick or buyer_id}"
@@ -5584,21 +5615,7 @@ class XianyuLive:
 
             # ★ 2026-10-12（用户批准 #12 + 用户定的判据）：**发货前按订单真实状态判幂等**。
             #   必须在 send_delivery_steps_once **之前** —— 一旦发出就无法撤回。
-            _need_send, _need_reason = self._resolve_delivery_need(order_id, item_id, buyer_id)
-            if not _need_send:
-                logger.warning(
-                    f"【{self.cookie_id}】{source} 幂等跳过本次发货: "
-                    f"order={order_id} 原因={_need_reason}"
-                )
-                self._record_delivery_log(
-                    order_id=order_id,
-                    item_id=item_id,
-                    buyer_id=buyer_id,
-                    status="skipped",
-                    reason="订单状态判定无需发货: " + str(_need_reason),
-                    channel="auto",
-                    rule_meta=delivery_meta,
-                )
+            if not self._delivery_allowed_or_skip(order_id, item_id, buyer_id, source=source, rule_meta=delivery_meta):
                 return True
 
             try:
@@ -6615,6 +6632,13 @@ class XianyuLive:
                             delivery_rule_meta.get('card_description', '')
                         )
 
+                    # ★ 2026-10-12：实时主路也必须过幂等门（此前只覆盖巡检路 ⇒ 主路可重复发货 ✗）。
+                    #   控制流依据：本函数是"一单一次"的处理，上面 6591 已有 return 先例。
+                    if not self._delivery_allowed_or_skip(
+                        order_id, item_id, user_id, source="实时消息发货", rule_meta=delivery_rule_meta
+                    ):
+                        return
+
                     # 发送发货内容
                     user_url = f'https://www.goofish.com/personal?userId={user_id}'
                     
@@ -7317,6 +7341,14 @@ class XianyuLive:
                             )
                         else:
                             group_log_prefix = f'[{msg_time}] 多数量自动发货 {single_unit_index}/{quantity_to_send}'
+
+                        # ★ 2026-10-12：同一条幂等门（本处位于 for 分组循环内 ⇒ 用 continue）。
+                        _idem_order_id = order_id
+                        if not self._delivery_allowed_or_skip(
+                            _idem_order_id, item_id, send_user_id,
+                            source="实时消息发货(多数量)", rule_meta=None,
+                        ):
+                            continue
 
                         try:
                             await self._send_delivery_steps(

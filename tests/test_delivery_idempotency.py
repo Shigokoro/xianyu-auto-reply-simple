@@ -70,11 +70,34 @@ class DeliveryIdempotencyTest(unittest.TestCase):
                     fn = n
         self.assertIsNotNone(fn, "未找到调用 send_delivery_steps_once 的函数")
         seg = ast.get_source_segment(self.src, fn) or ""
-        pos_check = seg.find("_resolve_delivery_need(")
+        # 判定既可能直接调 _resolve_delivery_need，也可能经由共用门 _delivery_allowed_or_skip
+        # （2026-10-12 抽 helper 后就是后者）—— 两者都算，取最早出现的那个。
+        _cands = [p for p in (seg.find("_delivery_allowed_or_skip("),
+                              seg.find("_resolve_delivery_need(")) if p != -1]
+        pos_check = min(_cands) if _cands else -1
         pos_send = seg.find("sent_ok = await self.send_delivery_steps_once(")
         self.assertNotEqual(pos_check, -1, "该函数里没有幂等判定 —— 会重复发货")
         self.assertLess(pos_check, pos_send,
                         "幂等判定必须在发送之前 —— 发出去就撤不回来了")
+
+    def test_all_send_paths_use_the_shared_helper(self):
+        """★ 三条真实发送路径必须都过同一个门（_delivery_allowed_or_skip）。
+
+        2026-10-12 实测：真实发货路径共 **3 条**，最初只覆盖 1 条 ⇒ **实时主路没有保护** ✗。
+        本用例把"覆盖率"钉死；将来新增第 4 条路，这里会红（同 test_no_untracked_tasks 的思路）。
+        """
+        funcs = [n for n in ast.walk(self.tree)
+                 if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        send_funcs = []
+        for f in funcs:
+            seg = ast.get_source_segment(self.src, f) or ""
+            if ("_send_delivery_steps(" in seg or "send_delivery_steps_once(" in seg) \
+                    and f.name not in ("_send_delivery_steps", "send_delivery_steps_once"):
+                send_funcs.append((f.name, "_delivery_allowed_or_skip(" in seg))
+        self.assertTrue(send_funcs, "未找到任何发送路径（结构变了请同步本用例）")
+        missing = [n for n, ok in send_funcs if not ok]
+        self.assertEqual(missing, [],
+                         "这些发送路径没过幂等门（会重复发货）: %s" % missing)
 
 
 if __name__ == "__main__":
