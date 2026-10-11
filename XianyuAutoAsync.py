@@ -3855,6 +3855,53 @@ class XianyuLive:
         except Exception as log_e:
             logger.error(f"【{self.cookie_id}】记录发货日志失败: {self._safe_str(log_e)}")
 
+    # ── 发货幂等：按**订单真实状态**判定是否需要发货（2026-10-12 用户定的判据）──────────
+    #   用户原话：「需要获取订单状态，基于状态判定需不需要发货」。
+    #   为什么不能用我们自己的 sent/finalized 当唯一依据：sent 只代表"帧被平台接受"，
+    #   不代表送达；而订单状态是平台的权威事实。
+    _DELIVERY_STATUS_NO_SEND = frozenset({
+        "shipped",      # 已发货（可能是我们发的，也可能是人工补发的 —— 本次那笔就是人工发完后变成 shipped）
+        "completed",    # 已完成
+        "cancelled",    # 已取消（退货流程的结果 —— 本次该买家前两笔即此状态）
+        "refunding",    # 退款中
+    })
+    _DELIVERY_STATUS_MUST_SEND = frozenset({"pending_ship"})
+
+    def _resolve_delivery_need(self, order_id, item_id=None, buyer_id=None):
+        """按订单真实状态判定「需不需要发货」。返回 (need_send: bool, reason: str)。
+
+        两层，避免实测占多数的 unknown 误伤（order_status 分布实测：
+        unknown 146 / completed 55 / shipped 13 / cancelled 8 / refunding 2 / pending_ship 1）：
+          ① 订单状态明确 ⇒ 直接判定；
+          ② unknown / 缺失 ⇒ **回退到我们自己的发货记录**：finalized 或 sent ⇒ 不发，其余 ⇒ 发。
+        """
+        try:
+            from db_manager import db_manager as _db
+        except Exception as _imp_err:
+            return True, "无法加载 db_manager，放行（不因判定失败而漏发）: " + self._safe_str(_imp_err)
+
+        status = ""
+        try:
+            order = _db.get_order_by_id(order_id) or {}
+            status = str(order.get("order_status") or "").strip().lower()
+        except Exception as _read_err:
+            return True, "读取订单状态失败，放行: " + self._safe_str(_read_err)
+
+        if status in self._DELIVERY_STATUS_NO_SEND:
+            return False, "订单状态=" + status + " ⇒ 无需发货"
+        if status in self._DELIVERY_STATUS_MUST_SEND:
+            return True, "订单状态=pending_ship ⇒ 需发货"
+
+        # ② 回退：订单状态不可用（unknown/空）⇒ 看我们自己的记录
+        try:
+            state = _db.get_delivery_finalization_state(order_id, 1) or {}
+            prior = str(state.get("status") or "").strip().lower()
+        except Exception as _state_err:
+            return True, "读取自身发货记录失败，放行: " + self._safe_str(_state_err)
+
+        if prior in {"finalized", "sent"}:
+            return False, "订单状态=" + (status or "空") + " 且自身记录=" + prior + " ⇒ 视为已发货，不重发"
+        return True, "订单状态=" + (status or "空") + " 且自身记录=" + (prior or "无") + " ⇒ 需发货"
     def _schedule_delivery_failed_notification(self, *, order_id=None, item_id=None,
                                                buyer_id=None, buyer_nick=None, reason=None):
         """把「发货失败」通知投递出去（同步上下文 ⇒ 调度异步通知）。
@@ -5534,6 +5581,25 @@ class XianyuLive:
                     delivery_content,
                     delivery_meta.get('card_description', '') if isinstance(delivery_meta, dict) else '',
                 )
+
+            # ★ 2026-10-12（用户批准 #12 + 用户定的判据）：**发货前按订单真实状态判幂等**。
+            #   必须在 send_delivery_steps_once **之前** —— 一旦发出就无法撤回。
+            _need_send, _need_reason = self._resolve_delivery_need(order_id, item_id, buyer_id)
+            if not _need_send:
+                logger.warning(
+                    f"【{self.cookie_id}】{source} 幂等跳过本次发货: "
+                    f"order={order_id} 原因={_need_reason}"
+                )
+                self._record_delivery_log(
+                    order_id=order_id,
+                    item_id=item_id,
+                    buyer_id=buyer_id,
+                    status="skipped",
+                    reason="订单状态判定无需发货: " + str(_need_reason),
+                    channel="auto",
+                    rule_meta=delivery_meta,
+                )
+                return True
 
             try:
                 sent_ok = await self.send_delivery_steps_once(buyer_id, item_id, delivery_steps)
