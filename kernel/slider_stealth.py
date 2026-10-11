@@ -6533,6 +6533,21 @@ class XianyuSliderStealth:
         #     症状照旧复现。修在**被调用方的入口**（此处）才能一处覆盖全部调用方。
         #   判据：监控页上滑块/验证仍在 ⇒ 登录态显然尚未落定 ⇒ 探测页既无信息量、又只有副作用 ⇒ 直接返回。
         try:
+            # ★ 2026-10-12（第二次复发，用户实测「部分不给操作」，按 AGENTS §17 入口穷举后重写）：
+            #   上一版判据是「监控页有滑块/验证 ⇒ 跳过」。它只覆盖了**一种状态**：
+            #   实测 06:07 那条路走的是 _manual_login_wait（淘系登录人工等待 1800s），
+            #   当时页面是**淘系登录/验证页（本来就没有 goofish 滑块）**⇒ 判据不成立 ⇒
+            #   照样 new_page → goto(/im) → 关闭（2 分钟内 8 次），VNC 上就是"页面被反复拉起又关掉"。
+            #   穷举「能走到 new_page() 的条件」：① 监控页未确认登录 ② 监控页无滑块/验证特征
+            #   ③ **有人在场（上一版漏掉的正是它）**。
+            #   新判据：**只要人工接管在场，任何条件下一律不建探测页** —— 1 个判据覆盖全部条件。
+            #   登录与否改由**监控页**（= 用户正在操作的那个页面）判定；探测页只服务于无人值守时的间接确认。
+            if self.manual_takeover_intended():
+                logger.info(
+                    f"【{self.pure_user_id}】人工接管在场，跳过探测页"
+                    f"（不再拉起/关闭 /im，避免打断人工登录或验证操作）"
+                )
+                return False, monitor_page, cookie_dict
             if monitor_page is not None and (
                 self._page_has_slider(monitor_page) or self._page_looks_like_verification(monitor_page)
             ):
