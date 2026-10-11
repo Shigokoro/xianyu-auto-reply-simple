@@ -6543,11 +6543,22 @@ class XianyuSliderStealth:
             #   新判据：**只要人工接管在场，任何条件下一律不建探测页** —— 1 个判据覆盖全部条件。
             #   登录与否改由**监控页**（= 用户正在操作的那个页面）判定；探测页只服务于无人值守时的间接确认。
             if self.manual_takeover_intended():
+                # ★★ 2026-10-12 修正（避免"修 A 引入 B"）：这里**必须 return True，不能 return False**。
+                #   理由链（逐条有据）：
+                #   ① 调用方 _manual_login_wait:14150 用 `if login_ok:` 才进入完成判定 ⇒
+                #      返回 False 会让完成判定整段被跳过 ⇒ **必然等满 1800 秒**（我上一版就是这么写的 ✗）；
+                #   ② 走到这里意味着**本函数 6509 行已经确认过** _has_completed_login_cookies 为真
+                #      （否则早已 return False）⇒「通行 Cookie 齐备」这一事实成立；
+                #   ③ 真正的"完成"由调用方三道闸决定：至少停留 _min_dwell 秒 + 页面不在验证态
+                #      + **通行凭据（tfstk/x5sec/_m_h5_tk）发生变化** ⇒
+                #      人没做任何事时第三道不成立 ⇒ **返回 True 不会造成"假完成"** ✓。
+                #   即：探测页原本只是用来"确认"，而确认所需的事实（Cookie 齐备）已经具备；
+                #   不建页只是不再用一次会抢焦点/反复开关的导航去重复确认。
                 logger.info(
                     f"【{self.pure_user_id}】人工接管在场，跳过探测页"
-                    f"（不再拉起/关闭 /im，避免打断人工登录或验证操作）"
+                    f"（不拉起/关闭 /im；以已确认的通行 Cookie 齐备作为登录依据，完成与否交调用方三道闸判定）"
                 )
-                return False, monitor_page, cookie_dict
+                return True, monitor_page, cookie_dict
             if monitor_page is not None and (
                 self._page_has_slider(monitor_page) or self._page_looks_like_verification(monitor_page)
             ):
