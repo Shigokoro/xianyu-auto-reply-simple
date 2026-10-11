@@ -3838,8 +3838,62 @@ class XianyuLive:
                 status=normalized_status,
                 reason=self._format_delivery_log_reason(reason, meta)
             )
+
+            # ★ 2026-10-12（用户批准 #13）：**发货失败即通知**。
+            #   为什么挂在这里：本函数是全部 **49 处**发货记录的**唯一汇聚点** ——
+            #   与调用方是谁、走的是哪条失败分支**都无关**，一处即覆盖全部分支
+            #   （AGENTS §17：不要逐个调用点补，那必然漏）。
+            #   真实痛点：10-10 那笔发货失败 15 次、全程**无人知晓** ⇒ 买家等不到货 ⇒ 退货。
+            if normalized_status == 'failed':
+                self._schedule_delivery_failed_notification(
+                    order_id=order_id,
+                    item_id=item_id,
+                    buyer_id=buyer_id,
+                    buyer_nick=resolved_buyer_nick,
+                    reason=reason,
+                )
         except Exception as log_e:
             logger.error(f"【{self.cookie_id}】记录发货日志失败: {self._safe_str(log_e)}")
+
+    def _schedule_delivery_failed_notification(self, *, order_id=None, item_id=None,
+                                               buyer_id=None, buyer_nick=None, reason=None):
+        """把「发货失败」通知投递出去（同步上下文 ⇒ 调度异步通知）。
+
+        ★ 逐单去重：notification_type 里带 order_id ⇒ 同一单只提醒一次，
+          不同订单**互不吞没**。
+          这是必须的：现有 key 形如 token:{notification_type}，若多单共用一个类型，
+          第二单会被第一单的冷却期直接吞掉 —— 那正是"分支没考到"的又一例。
+        """
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            logger.warning(
+                f"【{self.cookie_id}】发货失败通知未投递（当前无事件循环）: order={order_id}"
+            )
+            return
+        try:
+            msg = (
+                f"⚠️ 自动发货失败，需要你手动补发\n\n"
+                f"订单: {order_id}\n"
+                f"商品: {item_id}\n"
+                f"买家: {buyer_nick or buyer_id}\n"
+                f"原因: {self._safe_str(reason)}\n\n"
+                f"请在手机客户端手动发货。若属「无会话」类，程序不会自动重发。"
+            )
+            # ★ 用本仓的追踪入口（_create_tracked_task），**不要**裸 create_task ——
+            #   tests/test_no_untracked_tasks.py 会拦下未登记的裸调用（本次它确实拦住了我），
+            #   而且通知任务本就该被追踪：关停时可取消、异常时会被 _on_tracked_task_done 记下。
+            self._create_tracked_task(self.send_token_refresh_notification(
+                msg,
+                f"delivery_failed:{order_id}",
+            ))
+            logger.warning(
+                f"【{self.cookie_id}】已投递发货失败通知: order={order_id}, buyer={buyer_nick or buyer_id}"
+            )
+        except Exception as notify_err:
+            logger.error(
+                f"【{self.cookie_id}】投递发货失败通知失败: {self._safe_str(notify_err)}"
+            )
 
     def _mark_card_send_confirmed(self, delivery_meta: dict = None) -> dict:
         """给发货元数据打上「卡券已成功发出」标记。
