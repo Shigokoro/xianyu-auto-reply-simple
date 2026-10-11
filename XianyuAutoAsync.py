@@ -13879,6 +13879,19 @@ class XianyuLive:
                         #   保活 success」下 4.4 小时没有业务令牌，用户侧只能看到"账号不工作"。
                         #   判定收口在 conn.session.decide_keepalive_action（纯函数，有单测）；
                         #   它的第 4/5 条也是「失败也要有出路」：会话级失效、或连续 api 失败达阈值。
+                        # ★ 2026-10-11（以事实为准）：把判定的**真实输入**打出来。
+                        #   起因：用户实测「人工提前接管 token 滑块没有完全起效」，而我只能猜
+                        #   （has_token 语义 / VNC 判据 / token_age），三次猜测先后被代码或实测推翻。
+                        #   本行让每个 600 秒保活周期直接给出答案，不必再猜。
+                        #   注意：在场判据**只算一次**并复用给判定 —— 保证日志值与判定值同源（AGENTS §2）。
+                        _mt_active = self._manual_takeover_active()
+                        logger.info(
+                            f"【{self.cookie_id}】保活判定输入: keepalive_ok={keepalive_ok} "
+                            f"status={keepalive_status} has_token={has_token} "
+                            f"token_age={None if token_age is None else int(token_age)}s "
+                            f"manual_takeover={_mt_active} "
+                            f"api_failures={consecutive_keepalive_api_failures}"
+                        )
                         action = decide_keepalive_action(
                             keepalive_ok=keepalive_ok,
                             keepalive_status=keepalive_status,
@@ -13887,7 +13900,7 @@ class XianyuLive:
                             consecutive_api_failures=consecutive_keepalive_api_failures,
                             # 2026-10-09（用户拍板）：VNC 在场（人工介入）时允许主动取一次令牌，
                             #   让滑块当场弹给人工过；不在场时维持「不主动打接口」的既有行为。
-                            manual_takeover=self._manual_takeover_active(),
+                            manual_takeover=_mt_active,
                         )
 
                         if action is KeepaliveAction.IDLE:
