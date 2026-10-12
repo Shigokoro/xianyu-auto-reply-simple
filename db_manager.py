@@ -26,6 +26,10 @@ MANUAL_RESET_REASON_MARKER = 'MANUAL_RESET_FOR_RESEND'
 #   于是"同一单只播报一次"在进程重启后依然成立，不需要第二套去重机制。
 DELIVERY_RETRY_LIMIT_REASON_MARKER = 'AUTO_RETRY_LIMIT_REACHED'
 
+# #5（2026-10-12）：**拿不到会话 ID**（买家与账号之间没有可用会话）⇒ 需人工补发的日志标记。
+#   同一套约定；与上面的 #11 标记分开，因为两种情形的处置话术不同。
+DELIVERY_NO_CID_MANUAL_REASON_MARKER = 'NO_SESSION_ID_NEEDS_MANUAL'
+
 
 class SecretDecryptError(Exception):
     """敏感字段密文无法解密（密钥被替换/密文损坏）。
@@ -5676,25 +5680,35 @@ Cookie数量: {cookie_count}
                 logger.error(f"统计发货失败次数失败: {e}")
                 return 0
 
-    def has_delivery_retry_limit_notice(self, order_id: str) -> bool:
-        """该订单是否已经播报过「自动重试已达上限，请人工补发」（#11）。
+    def has_delivery_log_marker(self, order_id: str, marker: str) -> bool:
+        """该订单的 delivery_logs 里是否已有带 `marker` 的痕迹 —— **唯一实现**。
 
-        与 has_manual_delivery_reset 同一套持久化痕迹约定（delivery_logs.reason 标记），
-        重启后仍只通知一次。查询异常按"未通知过"处理（宁可多提醒一次，也不要静默）。
+        与 has_manual_delivery_reset（F5）同一套持久化痕迹约定：痕迹写进 delivery_logs.reason，
+        用 LIKE 查询去重 ⇒ 进程重启后"只播报一次"依然成立。
+        新增「需人工介入」类标记一律走这一个查询，不要再写第二份 SQL。
+        查询异常按"没有标记"处理（宁可多提醒一次，也不要静默）。
         """
-        if not order_id:
+        if not order_id or not marker:
             return False
         with self.lock:
             try:
                 cursor = self.conn.cursor()
                 cursor.execute(
                     "SELECT 1 FROM delivery_logs WHERE order_id = ? AND reason LIKE ? LIMIT 1",
-                    (order_id, "%" + DELIVERY_RETRY_LIMIT_REASON_MARKER + "%"),
+                    (order_id, "%" + marker + "%"),
                 )
                 return cursor.fetchone() is not None
             except Exception as e:
-                logger.error(f"查询重试上限标记失败: {e}")
+                logger.error(f"查询发货日志标记失败: {e}")
                 return False
+
+    def has_delivery_retry_limit_notice(self, order_id: str) -> bool:
+        """#11：是否已播报过「自动重试已达上限，请人工补发」。"""
+        return self.has_delivery_log_marker(order_id, DELIVERY_RETRY_LIMIT_REASON_MARKER)
+
+    def has_delivery_no_cid_notice(self, order_id: str) -> bool:
+        """#5：是否已播报过「拿不到会话 ID，需人工补发」。"""
+        return self.has_delivery_log_marker(order_id, DELIVERY_NO_CID_MANUAL_REASON_MARKER)
 
     def reset_delivery_finalization_states(self, order_id: str) -> int:
         """删除订单的全部发货单元状态（人工强制重发前调用）。返回删除行数。"""

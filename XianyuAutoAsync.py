@@ -52,7 +52,8 @@ import sys
 import aiohttp
 from collections import defaultdict, deque
 from typing import Any, Dict, Optional, Tuple
-from db_manager import db_manager, MANUAL_RESET_REASON_MARKER, DELIVERY_RETRY_LIMIT_REASON_MARKER
+from db_manager import (db_manager, MANUAL_RESET_REASON_MARKER, DELIVERY_RETRY_LIMIT_REASON_MARKER,
+                        DELIVERY_NO_CID_MANUAL_REASON_MARKER)
 from utils.notification_dispatcher import (
     build_face_verify_notification,
     dispatch_account_notifications,
@@ -3901,7 +3902,7 @@ class XianyuLive:
             #   三条发送路径都经过这里（覆盖率由 tests/test_delivery_idempotency.py 钉死），
             #   放到某条调用方只会覆盖 1/3（上一轮就是这么漏掉实时主路的）。
             if self._delivery_retry_budget_exhausted(
-                order_id, item_id=item_id, buyer_id=buyer_id, source=source, rule_meta=rule_meta
+                order_id, item_id=item_id, buyer_id=buyer_id, source=source
             ):
                 return False
             return True
@@ -3920,7 +3921,7 @@ class XianyuLive:
         )
         return False
     def _delivery_retry_budget_exhausted(self, order_id, item_id=None, buyer_id=None, *,
-                                         source="auto", rule_meta=None) -> bool:
+                                         source="auto") -> bool:
         """该订单是否已用尽自动重试预算（#11）。True = 本次不发，转人工补发。
 
         判据：最近 `delivery_retry_window_hours` 小时内 status='failed' 的发货尝试次数
@@ -3962,40 +3963,80 @@ class XianyuLive:
         if failures < max_attempts:
             return False
 
-        try:
-            already_notified = bool(_db.has_delivery_retry_limit_notice(order_id))
-        except Exception as _notice_err:
-            logger.warning(
-                f"【{self.cookie_id}】{source} 查询重试上限标记失败，按未通知处理: {self._safe_str(_notice_err)}"
+        # 标记 + 只播报一次 + 复用既有通知函数：全部交给共用收口
+        # （_notify_manual_delivery_required）—— 与 #5 同一份实现，不再各写一遍。
+        notified = self._notify_manual_delivery_required(
+            order_id=order_id,
+            item_id=item_id,
+            buyer_id=buyer_id,
+            reason=(
+                f"已达自动重试上限: 近 {window_hours} 小时内失败 {failures} 次"
+                f"（上限 {max_attempts}），已停止自动重投"
+            ),
+            marker=DELIVERY_RETRY_LIMIT_REASON_MARKER,
+        )
+        if notified:
+            logger.error(
+                f"【{self.cookie_id}】{source} 已达自动重试上限，已停止自动重投并通知人工: "
+                f"order={order_id} 失败 {failures} 次 / {window_hours}h（上限 {max_attempts}）"
             )
-            already_notified = False
-
-        if already_notified:
+        else:
             logger.warning(
                 f"【{self.cookie_id}】{source} 已达自动重试上限，继续跳过自动发货（不再重复通知）: "
                 f"order={order_id} 失败 {failures} 次 / {window_hours}h（上限 {max_attempts}）"
             )
-            return True
+        return True
 
-        _reason = (
-            f"{DELIVERY_RETRY_LIMIT_REASON_MARKER} 已达自动重试上限: "
-            f"近 {window_hours} 小时内失败 {failures} 次（上限 {max_attempts}），"
-            f"已停止自动重投，请人工补发"
-        )
-        logger.error(f"【{self.cookie_id}】{source} {_reason} order={order_id}")
-        self._record_delivery_log(
-            order_id=order_id,
-            item_id=item_id,
-            buyer_id=buyer_id,
-            status='skipped',
-            reason=_reason,
-            channel='auto',
-            rule_meta=rule_meta,
-        )
+    def _notify_manual_delivery_required(self, *, order_id=None, item_id=None, buyer_id=None,
+                                         buyer_nick=None, reason=None, marker=None) -> bool:
+        """「该单必须人工补发」的通知收口（#5 / #11 共用，**唯一实现**）。
+
+        三件事，顺序固定：
+          ① 先查持久化标记（delivery_logs.reason）⇒ 同一单只播报一次，进程重启后依然成立；
+          ② 写一条 status='skipped' 的标记行 —— **不能写 failed**，否则它会被 #11 的失败计数算进去，
+             判据自我强化（用例 test_marker_row_does_not_inflate_failure_count 钉住这一点）；
+          ③ 复用既有 `send_delivery_failure_notification` 投递（上一轮教训：本仓早有该函数）。
+
+        返回 True = 本次真的播报了（调用方与用例据此判定）；False = 已播报过 / 无法播报。
+        查询标记失败时**继续播报**（宁可多提醒一次，也不要静默）。
+        """
+        _marker = str(marker or DELIVERY_NO_CID_MANUAL_REASON_MARKER)
+        try:
+            from db_manager import db_manager as _db
+        except Exception as _imp_err:
+            logger.warning(
+                f"【{self.cookie_id}】人工补发通知跳过（db_manager 不可用）: {self._safe_str(_imp_err)}"
+            )
+            return False
+        if order_id:
+            try:
+                if _db.has_delivery_log_marker(order_id, _marker):
+                    logger.info(
+                        f"【{self.cookie_id}】{_marker} 已播报过，跳过重复通知: order={order_id}"
+                    )
+                    return False
+            except Exception as _q_err:
+                logger.warning(
+                    f"【{self.cookie_id}】查询人工补发标记失败，仍按未播报处理: {self._safe_str(_q_err)}"
+                )
+        _reason = ("%s %s" % (_marker, reason or "需人工补发")).strip()
+        try:
+            self._record_delivery_log(
+                order_id=order_id,
+                item_id=item_id,
+                buyer_id=buyer_id,
+                buyer_nick=buyer_nick,
+                status='skipped',
+                reason=_reason,
+                channel='auto',
+            )
+        except Exception as _log_err:
+            logger.warning(f"【{self.cookie_id}】写入人工补发标记失败: {self._safe_str(_log_err)}")
         self._schedule_delivery_failed_notification(
             order_id=order_id,
             item_id=item_id,
             buyer_id=buyer_id,
+            buyer_nick=buyer_nick,
             reason=_reason,
         )
         return True
@@ -5732,7 +5773,11 @@ class XianyuLive:
                 return True
 
             try:
-                sent_ok = await self.send_delivery_steps_once(buyer_id, item_id, delivery_steps)
+                # ★ 2026-10-12（#5）：把订单上下文一并传进去 —— 拿不到会话 ID 时要能通知
+                #   "哪一单需要人工补发"，否则通知里只有 toid（买家ID），用户还得自己反查。
+                sent_ok = await self.send_delivery_steps_once(
+                    buyer_id, item_id, delivery_steps, order_id=order_id, buyer_id=buyer_id
+                )
                 if not sent_ok:
                     raise Exception('发货步骤发送失败: 未获得平台发送确认')
 
@@ -16585,7 +16630,8 @@ class XianyuLive:
         except Exception as e:
             logger.warning(f"【{self.cookie_id}】强制关闭时出现异常（已忽略）: {e}")
 
-    async def send_delivery_steps_once(self, toid, item_id, delivery_steps):
+    async def send_delivery_steps_once(self, toid, item_id, delivery_steps, *,
+                                       order_id=None, buyer_id=None):
         """在**主连接**上发送发货步骤（★ F-1：不再为同一账号额外建连）。
 
         旧实现每次都新建一条 WebSocket，且 headers 与主连接完全相同 ——
@@ -16619,11 +16665,24 @@ class XianyuLive:
 
         cid = await self.request_conversation_cid(toid, item_id)
         if not cid:
+            # ★ 2026-10-12（#5，用户批准「无会话 ID 时通知我，我手机发」）：把这里从
+            #   "静默按发送失败处理" 改成 **明确判定 + 通知人工**。
+            #   实测（10-10 订单 5127844501045023046）：买家与账号**从无会话** ⇒ 三级兜底全空
+            #   （内存缓存 / 持久化缓存 / 聊天记录）⇒ create_chat 等回填 20 秒超时 ⇒
+            #   旧代码只写一行 error 就 return False，于是巡检每 15 分钟重投、连投 8+ 次，
+            #   买家什么都没收到、最后退货；失败全程无人知晓。
+            #   F-1 单连接原则下**不能**为同一账号额外建连 ⇒ 唯一正解就是叫人工来发。
             logger.error(
-                f"【{self.cookie_id}】无法获取会话ID（toid={toid}, item_id={item_id}），"
-                f"拒绝额外建连，按发送失败处理"
+                f"【{self.cookie_id}】★ 明确判定：无法获取会话ID（toid={toid}, item_id={item_id}, "
+                f"order={order_id or '未知'}），按 F-1 单连接原则拒绝额外建连 ⇒ 该单需要人工补发"
             )
             self.last_delivery_landed = False
+            self._notify_manual_delivery_required(
+                order_id=order_id,
+                item_id=item_id,
+                buyer_id=buyer_id or toid,
+                reason="无法获取会话ID（买家与该账号之间没有可用会话，三级兜底 + create_chat 回填均失败）",
+            )
             return False
 
         try:

@@ -98,14 +98,26 @@ class RetryBudgetSourceTest(unittest.TestCase):
 
     # ③ ------------------------------------------------------------------
     def test_notice_is_once_and_reuses_existing_function(self):
-        fn = self._fn(self.tree, "_delivery_retry_budget_exhausted")
-        seg = ast.get_source_segment(self.src, fn) or ""
-        self.assertIn("has_delivery_retry_limit_notice", seg,
-                      "必须用持久化标记去重（重启后仍只通知一次）")
+        budget = self._fn(self.tree, "_delivery_retry_budget_exhausted")
+        seg = ast.get_source_segment(self.src, budget) or ""
+        self.assertIn("_notify_manual_delivery_required", seg,
+                      "#11 必须走共用的通知收口（与 #5 同一份实现，别各写一遍）")
         self.assertIn("DELIVERY_RETRY_LIMIT_REASON_MARKER", seg,
-                      "标记必须复用 F5 的 delivery_logs.reason 约定，不要另造机制")
-        self.assertIn("_schedule_delivery_failed_notification", seg,
+                      "必须带上 #11 自己的标记（与 #5 的无会话标记区分开）")
+        shared = self._fn(self.tree, "_notify_manual_delivery_required")
+        self.assertIsNotNone(shared, "缺少共用的通知收口 _notify_manual_delivery_required")
+        sseg = ast.get_source_segment(self.src, shared) or ""
+        self.assertIn("has_delivery_log_marker", sseg,
+                      "必须用持久化标记去重（重启后仍只通知一次）")
+        self.assertIn("status='skipped'", sseg,
+                      "标记行必须写 status='skipped'（写 failed 会被 #11 的失败计数算进去）")
+        self.assertIn("_schedule_delivery_failed_notification", sseg,
                       "必须复用既有通知入口（上一轮的教训：本仓早有该函数，别再另造一个）")
+        # 「标记 + 只播报一次」只允许一处实现
+        impls = [n.name for n in ast.walk(self.tree)
+                 if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        self.assertEqual(impls.count("_notify_manual_delivery_required"), 1,
+                         "通知收口出现重复实现")
         # 发货失败通知的**实现**只允许一个（防"另造一套"重演）
         dup = [n.name for n in ast.walk(self.tree)
                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
@@ -144,7 +156,8 @@ class RetryBudgetSourceTest(unittest.TestCase):
 
     def test_marker_row_does_not_inflate_failure_count(self):
         """标记行必须以 status='skipped' 落库 —— 否则它自己会被算成一次失败，越滚越大。"""
-        fn = self._fn(self.tree, "_delivery_retry_budget_exhausted")
+        fn = self._fn(self.tree, "_notify_manual_delivery_required")
+        self.assertIsNotNone(fn, "缺少共用的通知收口")
         seg = ast.get_source_segment(self.src, fn) or ""
         idx = seg.find("_record_delivery_log(")
         self.assertNotEqual(idx, -1, "到上限时应留一条持久化痕迹")
