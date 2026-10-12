@@ -52,6 +52,19 @@ def function_body(app: str, marker: str, limit: int = 12000) -> str:
     return app[fn:end]
 
 
+def call_sites(body: str, first: str, second: str):
+    """返回两个**调用点**在函数体里的位置（剥掉 docstring 之后）。
+
+    ★ 2026-10-12 变异检验暴露的假绿：函数 docstring 里写着
+      "3) _await_delivery_landing()：等…回执"，于是 `body.find("_await_delivery_landing")`
+      先命中**文档里的字样**。实测：把 `_learn_conversation_cid` 插到落地校验**之前**，
+      原本的位置断言**仍然通过** —— 护栏形同虚设。
+    所以位置断言一律只认调用点形态，且先剥掉 docstring。
+    """
+    code = re.sub(r'""".*?"""', "", body, flags=re.S)
+    return code.find(first), code.find(second)
+
+
 class TestConversationCidTrust(unittest.TestCase):
 
     @classmethod
@@ -87,21 +100,27 @@ class TestConversationCidTrust(unittest.TestCase):
 
     def test_delivery_landing_is_the_gate_for_learning(self):
         """发送路径的学习必须发生在落会话确认**之后**。"""
-        body = function_body(self.app, "async def send_delivery_steps_once(self, toid, item_id, delivery_steps):")
-        self.assertTrue(body)
-        land = body.find("_await_delivery_landing")
-        learn = body.find("_learn_conversation_cid")
-        self.assertGreater(land, 0, "发货路径应有落地校验")
-        self.assertGreater(learn, 0, "发货路径应在确认后学习会话ID")
+        # ★ 2026-10-12：#5 给该函数加了两个**可选**形参（order_id / buyer_id —— 拿不到会话 ID 时
+        #   要把单号带进人工补发通知），旧断言写死了完整签名 `...delivery_steps):` ⇒ 锚点失配、
+        #   守卫误报。这里改用**前缀**锚定（与下方 133 行同一写法）：不变式不变，只让签名尾部可增长。
+        body = function_body(self.app, "async def send_delivery_steps_once(self, toid, item_id, delivery_steps")
+        self.assertTrue(body, "找不到 send_delivery_steps_once")
+        land, learn = call_sites(body,
+                                 "await self._await_delivery_landing(",
+                                 "self._learn_conversation_cid(")
+        self.assertGreater(land, 0, "发货路径应有落地校验（调用点）")
+        self.assertGreater(learn, 0, "发货路径应在确认后学习会话ID（调用点）")
         self.assertLess(land, learn, "必须先确认落会话，再学习会话ID")
 
     def test_auto_delivery_learns_only_after_landing(self):
         body = function_body(self.app, "async def _handle_auto_delivery(self, websocket, message: dict")
         self.assertTrue(body)
-        landed = body.find("_await_delivery_landing")
-        learn = body.find("_learn_conversation_cid")
-        self.assertGreater(landed, 0)
-        self.assertGreater(learn, 0)
+        # 同一处理（见 call_sites 注释）：只认调用点，且剥掉 docstring
+        landed, learn = call_sites(body,
+                                   "await self._await_delivery_landing(",
+                                   "self._learn_conversation_cid(")
+        self.assertGreater(landed, 0, "自动发货路径应有落地校验（调用点）")
+        self.assertGreater(learn, 0, "自动发货路径应在确认后学习会话ID（调用点）")
         self.assertLess(landed, learn, "自动发货同样必须先确认落会话再学习")
 
     # ---------------- ★ S3 / F-3 残留窗口：未落地即作废"未确认过"的 cid ----------------

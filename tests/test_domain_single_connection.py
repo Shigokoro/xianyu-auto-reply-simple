@@ -77,7 +77,8 @@ class TestSingleConnectionContract(unittest.TestCase):
 
     def test_delivery_refuses_to_open_a_new_connection(self):
         """发货走 ConnectionGuard；拿不到连接时**不许**退回额外建连。"""
-        fn = self.app.find("async def send_delivery_steps_once(self, toid, item_id, delivery_steps):")
+        # ★ 2026-10-12：同上 —— 用**前缀**锚定，避免"签名加可选形参 ⇒ 守卫误报"。
+        fn = self.app.find("async def send_delivery_steps_once(self, toid, item_id, delivery_steps")
         self.assertGreater(fn, 0)
         nxt = self.app.find("\n    async def ", fn + 10)
         body = self.app[fn: nxt if nxt > 0 else fn + 6000]
