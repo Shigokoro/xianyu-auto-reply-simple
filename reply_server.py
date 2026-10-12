@@ -1324,10 +1324,13 @@ async def health_check():
 
 
 # 重定向根路径到登录页面
-@app.get('/', response_class=HTMLResponse)
 def _render_login_page() -> HTMLResponse:
     """★ 2026-10-06：root(GET /) 与 login_page(GET /login.html) 原先**函数体逐字节相同**，
-    唯一差别是路由装饰器 ⇒ 抽成本函数，两条路由各做薄封装（路由与行为均不变）。"""
+    唯一差别是路由装饰器 ⇒ 抽成本函数，两条路由各做薄封装（路由与行为均不变）。
+
+    ★ 2026-10-12 订正：当天抽取时装饰器被一并留在本 helper 上，`root()` 反而成了**死代码**
+      （契约基线里 GET / 的 handler 始终是 `root`，只因门禁当时不比对 handler 才没人发现）。
+      行为等价、无线上影响，但结构漂移已消除：装饰器还给 `root()`。"""
     login_path = os.path.join(static_dir, 'login.html')
     if os.path.exists(login_path):
         with open(login_path, 'r', encoding='utf-8') as f:
@@ -1335,6 +1338,7 @@ def _render_login_page() -> HTMLResponse:
     return HTMLResponse('<h3>Login page not found</h3>')
 
 
+@app.get('/', response_class=HTMLResponse)
 async def root():
     return _render_login_page()
 
@@ -3958,16 +3962,21 @@ async def _run_live_instance_on_manager_loop(
 
 
 
-@app.get("/cookies")
 def _load_user_cookies(current_user: Dict[str, Any]):
     """取 user_id / user_cookies / db_manager（2026-10-06 批次 G）。"""
     # 只抽这三行；两条 detail 文案（CookieManager 未就绪 / 无权限操作该Cookie）刻意
     # 留在各路由内 —— api_contract 的 error_details 门禁把它们钉在路由级（见审计报告附二）。
+    # ★ 2026-10-12 订正：抽取时 `@app.get("/cookies")` 被一并留在了本 helper 上，
+    #   真处理器 `list_cookies` 成了死代码 ⇒ 线上调用 GET /cookies 恒 422
+    #   （FastAPI 把 `current_user: Dict` 当必填 requestBody，openapi 里 requestBody.required=true），
+    #   契约基线记的 handler 一直是 `list_cookies`，只因门禁不比对 handler 才 6 天无人发现。
+    #   装饰器已还给下面的 `list_cookies`；helper 只做三行取值，供 ~45 处调用复用。
     user_id = current_user['user_id']
     from db_manager import db_manager
     return user_id, db_manager.get_all_cookies(user_id), db_manager
 
 
+@app.get("/cookies")
 def list_cookies(current_user: Dict[str, Any] = Depends(get_current_user)):
     if cookie_manager.manager is None:
         return []

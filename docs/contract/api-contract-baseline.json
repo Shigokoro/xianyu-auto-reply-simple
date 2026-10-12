@@ -1106,7 +1106,7 @@
   "body_lines": 35,
   "error_details": {},
   "generic500_wrapped": false,
-  "handler": "generate_captcha",
+  "handler": "serve_captcha_image",
   "line": 1302,
   "raises": [],
   "request_model": "Request",
@@ -1575,7 +1575,7 @@
   "body_lines": 12,
   "error_details": {},
   "generic500_wrapped": false,
-  "handler": "get_all_items",
+  "handler": "list_item_replays",
   "line": 11220,
   "raises": [],
   "request_model": "",
@@ -1591,7 +1591,7 @@
    "403": "无权限访问该Cookie"
   },
   "generic500_wrapped": false,
-  "handler": "get_items_by_cookie",
+  "handler": "list_item_replays_by_cookie",
   "line": 11234,
   "raises": [
    "403"
@@ -1607,7 +1607,7 @@
   "body_lines": 12,
   "error_details": {},
   "generic500_wrapped": false,
-  "handler": "get_all_items",
+  "handler": "list_items",
   "line": 9340,
   "raises": [],
   "request_model": "",
@@ -1623,7 +1623,7 @@
    "403": "无权限访问该Cookie"
   },
   "generic500_wrapped": false,
-  "handler": "get_items_by_cookie",
+  "handler": "list_items_by_cookie",
   "line": 10176,
   "raises": [
    "403"
@@ -2961,7 +2961,7 @@
   "body_lines": 39,
   "error_details": {},
   "generic500_wrapped": false,
-  "handler": "generate_captcha",
+  "handler": "issue_captcha",
   "line": 1961,
   "raises": [],
   "request_model": "CaptchaRequest",

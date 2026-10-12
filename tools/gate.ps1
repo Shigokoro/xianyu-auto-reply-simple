@@ -150,10 +150,19 @@ Write-Head '2. 运行时路由表门禁（容器）'
 #     实测对照：跑这条命令前生产日志命中数 2，跑完 3（新增 00:23:06.096 一行）；
 #     而 00:15:53–00:18:16 那次门禁的 00:15:58 那 4 行就是本道写的。
 #     第 3 道（用例）2026-09-17 就隔离了，本道漏了 —— DESIGN-REQUIREMENTS §5「日志也要隔离」。
-$runtime = (Invoke-Rsh "docker exec -w /app -e XY_LOG_DIR=/tmp/l4-test-logs $Container python3 tools/api_contract.py runtime-check 2>&1 | tail -2" 300)
+$runtime = (Invoke-Rsh "docker exec -w /app -e XY_LOG_DIR=/tmp/l4-test-logs $Container python3 tools/api_contract.py runtime-check 2>&1" 300)
 $runtimeLine = ($runtime -split "`n" | Where-Object { $_ -match '运行时基线' } | Select-Object -Last 1)
-Write-Host "  $($runtimeLine.Trim())"
-Add-Result '运行时路由表' ($runtime -match '运行时基线 206 条 / 当前 206 条') $(if ($runtimeLine) { $runtimeLine.Trim() } else { '未见基线行' })
+#   ★ 2026-10-12：这一道原来只看「条数对不对」的**文本**（"运行时基线 206 条 / 当前 206 条"）。
+#     而 runtime-check 自 2026-10-12 起已把「处理函数绑定」（基线里的 `{"name": ...}`）纳入判据：
+#     只赌文本 ⇒ 绑定被换掉（GET /cookies 曾绑到 helper，真处理器成死代码、线上 422）也会绿。
+#     现在同时要求：① 条数行正确 ② 退出码 0 ③ 输出里没有「处理器绑定变化」。
+$runtimeExit0 = ($runtime -match '---EXIT:0---')
+$runtimeRebind = ($runtime -match '处理器绑定变化')
+$runtimeDetail = $(if ($runtimeLine) { $runtimeLine.Trim() } else { '未见基线行' })
+if (-not $runtimeExit0) { $runtimeDetail += ' · 退出码非 0（见上）' }
+if ($runtimeRebind) { $runtimeDetail += ' · 处理器绑定变化（见上）' }
+Write-Host "  $runtimeDetail"
+Add-Result '运行时路由表' (($runtime -match '运行时基线 206 条 / 当前 206 条') -and $runtimeExit0 -and (-not $runtimeRebind)) $runtimeDetail
 
 # ---------------------------------------------------------------- 3. 容器全量用例
 if ($SkipSuite) {

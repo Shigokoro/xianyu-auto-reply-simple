@@ -190,6 +190,12 @@ def diff(cur, base, generated=None, delegated=None):
                 continue        # 工厂生成：AST 看不到，交给 runtime-check 证明其存在
             problems.append("路由消失: " + key)
             continue
+        # ★ 2026-10-12：基线一直记着 handler，但**从不比对** —— 于是「装饰器被挪到别的函数上」
+        #   这类事故（GET /cookies 绑到 helper `_load_user_cookies`，真处理器 `list_cookies`
+        #   成死代码，运行时 422，坏了 6 天）静态门禁完全看不见。改处理器名＝契约变更，
+        #   必须显式更新基线（`snapshot`），不能静默通过。
+        if c["handler"] != b["handler"]:
+            problems.append("处理器变化: %s (%s -> %s)" % (key, b["handler"], c["handler"]))
         if c["auth"] != b["auth"]:
             problems.append("鉴权要求变化: %s (%s -> %s)" % (key, b["auth"], c["auth"]))
         if c["request_model"] != b["request_model"]:
@@ -278,7 +284,18 @@ def runtime_main(mode):
         print("新增路由 %d 条（不算违规，但要人工确认）:" % len(added))
         for k in added[:20]:
             print("  + " + k)
-    return 1 if missing else 0
+    # ★ 2026-10-12：基线里记的 `{"name": ...}`（FastAPI 真正绑定的处理函数）此前**收了不用** ——
+    #   只比对 key 集合，于是「路由还在、处理函数被换掉」这类事故运行时门禁也看不见
+    #   （实测：GET /cookies 绑到 helper `_load_user_cookies`，真处理器成死代码，调用方拿 422）。
+    #   现在把 name 纳入判据：改名属契约变更，必须显式 `runtime-snapshot` 更新基线。
+    rebind = [(k, (base[k] or {}).get("name") or "", (cur[k] or {}).get("name") or "")
+              for k in sorted(set(base) & set(cur))
+              if ((base[k] or {}).get("name") or "") != ((cur[k] or {}).get("name") or "")]
+    if rebind:
+        print("处理器绑定变化 %d 条（路由仍在，但处理函数变了）:" % len(rebind))
+        for k, b_name, c_name in rebind[:40]:
+            print("  ~ %s (%s -> %s)" % (k, b_name, c_name))
+    return 1 if (missing or rebind) else 0
 
 
 def main():

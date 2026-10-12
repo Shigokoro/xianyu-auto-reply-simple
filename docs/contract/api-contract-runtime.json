@@ -24,7 +24,7 @@
   "name": "delete_user_order"
  },
  "DELETE /cards/{card_id}": {
-  "name": "delete_card"
+  "name": "card_delete"
  },
  "DELETE /cookies/{cid}": {
   "name": "remove_cookie"
@@ -36,7 +36,7 @@
   "name": "delete_default_reply"
  },
  "DELETE /delivery-rules/{rule_id}": {
-  "name": "delete_delivery_rule"
+  "name": "delivery_rule_delete"
  },
  "DELETE /face-verification/screenshot/{account_id}": {
   "name": "delete_account_face_verification_screenshot"
@@ -63,7 +63,7 @@
   "name": "delete_message_notification"
  },
  "DELETE /notification-channels/{channel_id}": {
-  "name": "delete_notification_channel"
+  "name": "notification_channel_delete"
  },
  "DELETE /scheduled-tasks/{task_id}": {
   "name": "delete_scheduled_task"
@@ -171,13 +171,13 @@
   "name": "check_captcha_required"
  },
  "GET /captcha/generate": {
-  "name": "generate_captcha"
+  "name": "serve_captcha_image"
  },
  "GET /cards": {
-  "name": "get_cards"
+  "name": "card_list"
  },
  "GET /cards/{card_id}": {
-  "name": "get_card"
+  "name": "card_get"
  },
  "GET /cookie/{cid}/details": {
   "name": "get_cookie_account_details"
@@ -228,13 +228,13 @@
   "name": "get_recent_delivery_logs"
  },
  "GET /delivery-rules": {
-  "name": "get_delivery_rules"
+  "name": "delivery_rule_list"
  },
  "GET /delivery-rules/stats": {
   "name": "get_delivery_stats"
  },
  "GET /delivery-rules/{rule_id}": {
-  "name": "get_delivery_rule"
+  "name": "delivery_rule_get"
  },
  "GET /face-verification/screenshot/{account_id}": {
   "name": "get_account_face_verification_screenshot"
@@ -246,16 +246,16 @@
   "name": "get_item_reply"
  },
  "GET /itemReplays": {
-  "name": "get_all_items"
+  "name": "list_item_replays"
  },
  "GET /itemReplays/cookie/{cookie_id}": {
-  "name": "get_items_by_cookie"
+  "name": "list_item_replays_by_cookie"
  },
  "GET /items": {
-  "name": "get_all_items"
+  "name": "list_items"
  },
  "GET /items/cookie/{cookie_id}": {
-  "name": "get_items_by_cookie"
+  "name": "list_items_by_cookie"
  },
  "GET /items/{cid}": {
   "name": "get_items_list"
@@ -297,10 +297,10 @@
   "name": "get_account_notifications"
  },
  "GET /notification-channels": {
-  "name": "get_notification_channels"
+  "name": "notification_channel_list"
  },
  "GET /notification-channels/{channel_id}": {
-  "name": "get_notification_channel"
+  "name": "notification_channel_get"
  },
  "GET /notification-templates": {
   "name": "get_notification_templates"
@@ -426,7 +426,7 @@
   "name": "import_backup"
  },
  "POST /cards": {
-  "name": "create_card"
+  "name": "card_create"
  },
  "POST /change-admin-password": {
   "name": "change_admin_password"
@@ -450,10 +450,10 @@
   "name": "clear_default_reply_records"
  },
  "POST /delivery-rules": {
-  "name": "create_delivery_rule"
+  "name": "delivery_rule_create"
  },
  "POST /generate-captcha": {
-  "name": "generate_captcha"
+  "name": "issue_captcha"
  },
  "POST /items/get-all-from-account": {
   "name": "get_all_items_from_account"
@@ -495,7 +495,7 @@
   "name": "set_message_notification"
  },
  "POST /notification-channels": {
-  "name": "create_notification_channel"
+  "name": "notification_channel_create"
  },
  "POST /notification-templates/test": {
   "name": "test_notification_template"
@@ -546,7 +546,7 @@
   "name": "update_message_filter"
  },
  "PUT /cards/{card_id}": {
-  "name": "update_card"
+  "name": "card_update"
  },
  "PUT /cards/{card_id}/image": {
   "name": "update_card_with_image"
@@ -582,7 +582,7 @@
   "name": "update_default_reply"
  },
  "PUT /delivery-rules/{rule_id}": {
-  "name": "update_delivery_rule"
+  "name": "delivery_rule_update"
  },
  "PUT /item-reply/{cookie_id}/{item_id}": {
   "name": "update_item_reply"
@@ -603,7 +603,7 @@
   "name": "update_login_info_settings"
  },
  "PUT /notification-channels/{channel_id}": {
-  "name": "update_notification_channel"
+  "name": "notification_channel_update"
  },
  "PUT /notification-templates/{template_type}": {
   "name": "update_notification_template"
