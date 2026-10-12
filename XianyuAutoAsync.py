@@ -52,7 +52,7 @@ import sys
 import aiohttp
 from collections import defaultdict, deque
 from typing import Any, Dict, Optional, Tuple
-from db_manager import db_manager, MANUAL_RESET_REASON_MARKER
+from db_manager import db_manager, MANUAL_RESET_REASON_MARKER, DELIVERY_RETRY_LIMIT_REASON_MARKER
 from utils.notification_dispatcher import (
     build_face_verify_notification,
     dispatch_account_notifications,
@@ -2266,6 +2266,24 @@ class XianyuLive:
         self.last_delivery_time = {}  # 记录每个商品的最后发货时间
         self.delivery_cooldown = 600  # 10分钟内不重复发货
 
+        # ★ 2026-10-12（#11 有限重试，用户批准）：同一订单自动发货失败达到上限后**不再自动重投**，
+        #   改为通知人工补发。实测依据（只读取证）：10-10 订单 5127844501045023046 被
+        #   `recent_order_watchdog` 每 ~15 分钟重投一次、连投 8+ 次（delivery_logs 逐条留痕），
+        #   买家什么都没收到，平台侧持续被骚扰；旧行为**没有任何"试过几次就停"的机制**。
+        #   用滚动窗口（默认 24h）而不是全量历史：避免很久以前的失败把新单永久堵死。
+        try:
+            self.delivery_retry_max_attempts = max(
+                1, int(os.environ.get('XY_DELIVERY_RETRY_MAX_ATTEMPTS', '5') or 5)
+            )
+        except Exception:
+            self.delivery_retry_max_attempts = 5
+        try:
+            self.delivery_retry_window_hours = max(
+                1, int(os.environ.get('XY_DELIVERY_RETRY_WINDOW_HOURS', '24') or 24)
+            )
+        except Exception:
+            self.delivery_retry_window_hours = 24
+
         # 自动确认发货防重复机制
         self.confirmed_orders = {}  # 记录已确认发货的订单，防止重复确认
         self.order_confirm_cooldown = 600  # 10分钟内不重复确认同一订单
@@ -3879,6 +3897,13 @@ class XianyuLive:
         """
         _need_send, _need_reason = self._resolve_delivery_need(order_id, item_id, buyer_id)
         if _need_send:
+            # ★ 2026-10-12（#11 有限重试，用户批准）：重试预算也放在这个**共用门**里判 ——
+            #   三条发送路径都经过这里（覆盖率由 tests/test_delivery_idempotency.py 钉死），
+            #   放到某条调用方只会覆盖 1/3（上一轮就是这么漏掉实时主路的）。
+            if self._delivery_retry_budget_exhausted(
+                order_id, item_id=item_id, buyer_id=buyer_id, source=source, rule_meta=rule_meta
+            ):
+                return False
             return True
         logger.warning(
             f"【{self.cookie_id}】{source} 幂等跳过本次发货: "
@@ -3894,6 +3919,87 @@ class XianyuLive:
             rule_meta=rule_meta,
         )
         return False
+    def _delivery_retry_budget_exhausted(self, order_id, item_id=None, buyer_id=None, *,
+                                         source="auto", rule_meta=None) -> bool:
+        """该订单是否已用尽自动重试预算（#11）。True = 本次不发，转人工补发。
+
+        判据：最近 `delivery_retry_window_hours` 小时内 status='failed' 的发货尝试次数
+        ≥ `delivery_retry_max_attempts`（默认 24 小时 / 5 次，可用
+        `XY_DELIVERY_RETRY_MAX_ATTEMPTS` / `XY_DELIVERY_RETRY_WINDOW_HOURS` 调）。
+
+        到上限时**只播报一次**：
+          · 痕迹写进 delivery_logs（status='skipped' + reason 带标记），重启后依然只通知一次
+            —— 沿用 F5 的 `MANUAL_RESET_REASON_MARKER` 同一套约定，不新增第二套去重机制；
+          · 通知复用既有的 `send_delivery_failure_notification`（上一轮教训：本仓早有该函数，
+            别再另造一个），失败原因里写明"已停止自动重投，请人工补发"。
+
+        任何读取异常一律**放行**（返回 False）—— 不因判定失败而漏发，与 _resolve_delivery_need 同口径。
+        """
+        try:
+            from db_manager import db_manager as _db
+        except Exception as _imp_err:
+            logger.warning(
+                f"【{self.cookie_id}】{source} 重试预算判定跳过（db_manager 不可用）: {self._safe_str(_imp_err)}"
+            )
+            return False
+        try:
+            max_attempts = max(1, int(getattr(self, 'delivery_retry_max_attempts', 5) or 5))
+        except Exception:
+            max_attempts = 5
+        try:
+            window_hours = max(1, int(getattr(self, 'delivery_retry_window_hours', 24) or 24))
+        except Exception:
+            window_hours = 24
+
+        try:
+            failures = int(_db.count_recent_delivery_failures(order_id, within_hours=window_hours) or 0)
+        except Exception as _cnt_err:
+            logger.warning(
+                f"【{self.cookie_id}】{source} 读取发货失败次数失败，放行: {self._safe_str(_cnt_err)}"
+            )
+            return False
+
+        if failures < max_attempts:
+            return False
+
+        try:
+            already_notified = bool(_db.has_delivery_retry_limit_notice(order_id))
+        except Exception as _notice_err:
+            logger.warning(
+                f"【{self.cookie_id}】{source} 查询重试上限标记失败，按未通知处理: {self._safe_str(_notice_err)}"
+            )
+            already_notified = False
+
+        if already_notified:
+            logger.warning(
+                f"【{self.cookie_id}】{source} 已达自动重试上限，继续跳过自动发货（不再重复通知）: "
+                f"order={order_id} 失败 {failures} 次 / {window_hours}h（上限 {max_attempts}）"
+            )
+            return True
+
+        _reason = (
+            f"{DELIVERY_RETRY_LIMIT_REASON_MARKER} 已达自动重试上限: "
+            f"近 {window_hours} 小时内失败 {failures} 次（上限 {max_attempts}），"
+            f"已停止自动重投，请人工补发"
+        )
+        logger.error(f"【{self.cookie_id}】{source} {_reason} order={order_id}")
+        self._record_delivery_log(
+            order_id=order_id,
+            item_id=item_id,
+            buyer_id=buyer_id,
+            status='skipped',
+            reason=_reason,
+            channel='auto',
+            rule_meta=rule_meta,
+        )
+        self._schedule_delivery_failed_notification(
+            order_id=order_id,
+            item_id=item_id,
+            buyer_id=buyer_id,
+            reason=_reason,
+        )
+        return True
+
     def _resolve_delivery_need(self, order_id, item_id=None, buyer_id=None):
         """按订单真实状态判定「需不需要发货」。返回 (need_send: bool, reason: str)。
 
@@ -3933,10 +4039,17 @@ class XianyuLive:
                                                buyer_id=None, buyer_nick=None, reason=None):
         """把「发货失败」通知投递出去（同步上下文 ⇒ 调度异步通知）。
 
-        ★ 逐单去重：notification_type 里带 order_id ⇒ 同一单只提醒一次，
-          不同订单**互不吞没**。
-          这是必须的：现有 key 形如 token:{notification_type}，若多单共用一个类型，
-          第二单会被第一单的冷却期直接吞掉 —— 那正是"分支没考到"的又一例。
+        ★ 2026-10-12 订正（原文写的是一条**已不成立**的口径，属代码内文档漂移）：
+          旧文声称「逐单去重：notification_type 里带 order_id ⇒ 同一单只提醒一次，
+          不同订单互不吞没，因为 key 形如 token:{notification_type}」。
+          但实现早已改为调用既有 `send_delivery_failure_notification`（见下），
+          它传的 notification_type 是**固定值 'delivery'**；而
+          `utils/notification_dispatcher.py` 的派发链上**没有任何按类型的冷却/去重**
+          （serverchan3 渠道连 notification_type 都不接）。
+          ⇒ 事实是：**不存在"多单互相吞没"**，同时也**没有逐单去重**——
+            同一单若多次走到这里，就会多次通知。
+          真正需要"只提醒一次"的场景（如 #11 重试上限）必须**自己在调用方做持久化去重**
+          （见 `_delivery_retry_budget_exhausted`：痕迹写进 delivery_logs.reason 标记）。
         """
         try:
             loop = asyncio.get_running_loop()

@@ -21,6 +21,11 @@ from loguru import logger
 #   纠偏闸门靠它区分"从没发过货"和"发过但被人工重置"，避免重复发卡。
 MANUAL_RESET_REASON_MARKER = 'MANUAL_RESET_FOR_RESEND'
 
+# #11（2026-10-12，用户批准「有限重试」）：自动发货**已达重试上限、转人工补发**的日志标记。
+#   沿用上面 F5 同一套约定 —— 痕迹写进 delivery_logs.reason，用 LIKE 查询去重，
+#   于是"同一单只播报一次"在进程重启后依然成立，不需要第二套去重机制。
+DELIVERY_RETRY_LIMIT_REASON_MARKER = 'AUTO_RETRY_LIMIT_REACHED'
+
 
 class SecretDecryptError(Exception):
     """敏感字段密文无法解密（密钥被替换/密文损坏）。
@@ -5638,6 +5643,57 @@ Cookie数量: {cookie_count}
                 return cursor.fetchone() is not None
             except Exception as e:
                 logger.error(f"查询人工重置记录失败: {e}")
+                return False
+
+    def count_recent_delivery_failures(self, order_id: str, within_hours: int = 24) -> int:
+        """统计该订单最近 N 小时内的**失败**发货尝试次数（#11 有限重试的判据来源）。
+
+        为什么用 delivery_logs 而不是 delivery_finalization_states：
+        后者每单每单元只有一行（status 会被后一次覆盖），**数不出"试了几次"**；
+        前者是 append-only 的尝试流水（create_delivery_log 每次尝试写一行），
+        实测 10-10 订单 5127844501045023046 的 8+ 次重投在 delivery_logs 里逐条可数。
+
+        读库异常 ⇒ 返回 0（视为"没有失败记录"）⇒ 上层放行 —— 不因判定失败而漏发，
+        与本文件其它判据的 fail-open 口径一致（见 _resolve_delivery_need）。
+        """
+        if not order_id:
+            return 0
+        try:
+            hours = max(1, int(within_hours or 24))
+        except Exception:
+            hours = 24
+        with self.lock:
+            try:
+                cursor = self.conn.cursor()
+                cursor.execute(
+                    "SELECT COUNT(*) FROM delivery_logs WHERE order_id = ? AND status = ? "
+                    "AND datetime(created_at) >= datetime('now', ?)",
+                    (order_id, 'failed', '-%d hours' % hours),
+                )
+                row = cursor.fetchone()
+                return int(row[0]) if row and row[0] is not None else 0
+            except Exception as e:
+                logger.error(f"统计发货失败次数失败: {e}")
+                return 0
+
+    def has_delivery_retry_limit_notice(self, order_id: str) -> bool:
+        """该订单是否已经播报过「自动重试已达上限，请人工补发」（#11）。
+
+        与 has_manual_delivery_reset 同一套持久化痕迹约定（delivery_logs.reason 标记），
+        重启后仍只通知一次。查询异常按"未通知过"处理（宁可多提醒一次，也不要静默）。
+        """
+        if not order_id:
+            return False
+        with self.lock:
+            try:
+                cursor = self.conn.cursor()
+                cursor.execute(
+                    "SELECT 1 FROM delivery_logs WHERE order_id = ? AND reason LIKE ? LIMIT 1",
+                    (order_id, "%" + DELIVERY_RETRY_LIMIT_REASON_MARKER + "%"),
+                )
+                return cursor.fetchone() is not None
+            except Exception as e:
+                logger.error(f"查询重试上限标记失败: {e}")
                 return False
 
     def reset_delivery_finalization_states(self, order_id: str) -> int:
