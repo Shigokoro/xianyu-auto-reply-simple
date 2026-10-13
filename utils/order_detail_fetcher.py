@@ -93,6 +93,7 @@ class OrderDetailFetcher:
         self._active_order_id = ''
         self._captured_amount_candidates: List[Dict[str, Any]] = []
         self._captured_sku_candidates: List[Dict[str, Any]] = []
+        self._captured_status_candidates: List[Dict[str, Any]] = []
         self._pending_response_tasks = set()
         self._response_handler = None
 
@@ -673,6 +674,7 @@ class OrderDetailFetcher:
         self._active_order_id = str(order_id or '').strip()
         self._captured_amount_candidates = []
         self._captured_sku_candidates = []
+        self._captured_status_candidates = []
         self._pending_response_tasks = set()
 
     def _clear_response_capture_handler(self) -> None:
@@ -1224,6 +1226,84 @@ class OrderDetailFetcher:
 
         return candidates
 
+    # ★ P4（2026-10-13）：订单状态也能从**结构化响应**里拿到 —— 而这正是此前一直判 unknown 的缺口。
+    #   实证（只读探针 p4_status_probe.py，订单 3316802845065004668，
+    #   mtop.idle.web.trade.order.detail 响应体）：
+    #     $.data.status                 = "4"
+    #     $.data.utArgs.orderStatus     = "4"
+    #     $.data.utArgs.orderStatusName = "买家已确认收货，交易成功"
+    #   同一次抓取里 DOM 解析（_get_order_status）选择器/按钮/正文**全 unknown**
+    #   （日志 `订单状态解析候选: selector=unknown (empty), button=unknown ([]), button_group=unknown`
+    #   → `无法获取订单状态`），于是平台明确给出的状态被丢弃。
+    #   本响应**本来就被解析**（金额/规格都从这里取），状态只是顺手多取一个字段。
+    #   ※ 数字码→本地状态的对照表**没有经过验证的来源**，故只用平台自带的**名称**归一；
+    #     仅有数字码时保持 unknown（宁可不写，也不猜）。数字码与名称一并留档，供日后积累对照。
+    _STRUCTURED_STATUS_KEY_WEIGHTS = {
+        'orderstatusname': 100,
+        'orderstatusdesc': 80,
+        'orderstatus': 60,
+        'statusname': 50,
+        'status': 30,
+    }
+
+    def _extract_status_candidates_from_payload(self, payload, *, path: str) -> List[Dict[str, Any]]:
+        """从订单详情响应体里抽取"状态"候选（键名白名单 + 有界遍历）。"""
+        from utils.order_history_sync import normalize_platform_status_name
+
+        candidates: List[Dict[str, Any]] = []
+        stack = [(payload, path, 0)]
+        visited = 0
+        while stack and visited < 400:
+            node, node_path, depth = stack.pop()
+            visited += 1
+            if depth > 12:
+                continue
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    key_text = str(key)
+                    key_lower = key_text.lower()
+                    child_path = f"{node_path}.{key_text}"
+                    if key_lower in self._STRUCTURED_STATUS_KEY_WEIGHTS and isinstance(value, (str, int, float)):
+                        raw_text = str(value).strip()
+                        if not raw_text:
+                            continue
+                        is_code = raw_text.isdigit()
+                        score = self._STRUCTURED_STATUS_KEY_WEIGHTS[key_lower]
+                        if 'utargs' in child_path.lower():
+                            score += 20
+                        candidates.append({
+                            'key': key_text,
+                            'raw': raw_text,
+                            'status_name': '' if is_code else raw_text,
+                            'status_code': raw_text if is_code else '',
+                            'status': (normalize_platform_status_name(raw_text) or 'unknown') if not is_code else 'unknown',
+                            'score': score,
+                            'path': child_path,
+                            'source': 'structured_response',
+                        })
+                        continue
+                    if isinstance(value, (dict, list)):
+                        stack.append((value, child_path, depth + 1))
+            elif isinstance(node, list):
+                for index, value in enumerate(node[:40]):
+                    if isinstance(value, (dict, list)):
+                        stack.append((value, f"{node_path}[{index}]", depth + 1))
+        return candidates
+
+    def _get_best_captured_status(self) -> str:
+        """取最可靠的结构化状态候选；没有可归一的值时返回 'unknown'。"""
+        ranked = [
+            candidate for candidate in self._captured_status_candidates
+            if candidate.get('status') and candidate.get('status') != 'unknown'
+        ]
+        if not ranked:
+            return 'unknown'
+        ranked.sort(
+            key=lambda item: (item.get('score', 0), len(str(item.get('status_name') or ''))),
+            reverse=True,
+        )
+        return str(ranked[0]['status'])
+
     async def _process_order_detail_response(self, response, order_id: str) -> None:
         try:
             if not response or response.status != 200:
@@ -1278,6 +1358,26 @@ class OrderDetailFetcher:
                     f"捕获订单规格候选: order_id={order_id}, sku={best_sku_candidate.get('sku_text')}, "
                     f"quantity={best_sku_candidate.get('quantity') or ''}, path={best_sku_candidate.get('path')}"
                 )
+
+            # ★ P4：状态同样来自这份响应（DOM 解析实测全 unknown，见上方方法注释）
+            status_candidates = self._extract_status_candidates_from_payload(
+                payload, path=f"response[{url.split('?')[0]}]"
+            )
+            self._captured_status_candidates.extend(status_candidates)
+            if status_candidates:
+                best_status_candidate = max(status_candidates, key=lambda item: item.get('score', 0))
+                if best_status_candidate.get('status') != 'unknown':
+                    logger.warning(
+                        f"捕获订单状态候选: order_id={order_id}, name={best_status_candidate.get('status_name')}, "
+                        f"code={best_status_candidate.get('status_code')}, normalized={best_status_candidate.get('status')}, "
+                        f"path={best_status_candidate.get('path')}"
+                    )
+                elif best_status_candidate.get('status_name'):
+                    logger.info(
+                        f"捕获订单状态名称但未归一（保守跳过）: order_id={order_id}, "
+                        f"name={best_status_candidate.get('status_name')}, "
+                        f"code={best_status_candidate.get('status_code')}, path={best_status_candidate.get('path')}"
+                    )
         except Exception as e:
             logger.debug(f"解析订单详情响应失败: {e}")
 
@@ -2279,6 +2379,19 @@ class OrderDetailFetcher:
                 self._last_order_status_source = 'body'
                 logger.info(f"从页面文本中检测到订单状态 -> {body_status}")
                 return body_status
+
+            # ★ P4（2026-10-13）：DOM 全 unknown 时，回落到**同一页面早已解析过的结构化响应**状态。
+            #   实测（订单 3316802845065004668）DOM 三条路全空，而响应里 utArgs.orderStatusName
+            #   明确是"买家已确认收货，交易成功" ⇒ 此前白白判 unknown、连带平台状态兜底也救不回老单。
+            #   放在登录墙判定**之前**：既然拿到了该订单的响应状态，就说明不是登录墙。
+            await self._wait_for_response_capture_tasks(timeout=0.3)
+            structured_status = self._get_best_captured_status()
+            if structured_status != 'unknown':
+                self._last_order_status_source = 'structured_response'
+                logger.warning(
+                    f"订单状态解析采用结构化响应结果（DOM 全 unknown）: {structured_status}"
+                )
+                return structured_status
 
             # F8: 状态全解析不出来时，先分辨"页面根本不是订单详情页"。
             if self._detect_login_wall(button_texts, body_text):

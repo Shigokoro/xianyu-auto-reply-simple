@@ -49,6 +49,36 @@ ORDER_STATUS_ALIASES = {
 }
 
 
+# ★ P4（2026-10-13）：平台返回的状态**文本**常是组合句，精确别名匹配不到 ⇒ 状态永久 unknown。
+#   实证（只读探针，订单 3316802845065004668，mtop.idle.web.trade.order.detail 响应）：
+#     $.data.utArgs.orderStatusName = "买家已确认收货，交易成功"   ← 精确别名里没有这一串
+#   因此补一层**保守关键字层**：只在精确别名未命中时使用；顺序 = 具体度（"退款撤销"先于
+#   "退款中"，"部分发货"先于"已发货"）；**未列出的一律返回 None（宁可不写，也不猜）**。
+ORDER_STATUS_NAME_KEYWORDS = (
+    ('refund_cancelled', ('退款撤销', '退款已撤销')),
+    ('refunding', ('退款中', '退款详情', '退货退款', '退款处理中')),
+    ('partial_success', ('部分发货',)),
+    ('completed', ('交易成功', '已确认收货', '买家确认收货', '已完成')),
+    ('shipped', ('已发货', '待收货', '等待买家收货')),
+    ('pending_ship', ('待发货', '等待卖家发货', '等待你发货', '付款完成待发货')),
+    ('pending_payment', ('待付款', '等待买家付款')),
+    ('cancelled', ('交易关闭', '已关闭', '订单关闭', '钱款已原路退返')),
+)
+
+
+def normalize_platform_status_name(value: Any) -> Optional[str]:
+    """按平台状态文本做**保守关键字**归一；未列出的文本返回 None（绝不猜）。"""
+    text = str(value or '').strip()
+    if not text:
+        return None
+
+    for status, keywords in ORDER_STATUS_NAME_KEYWORDS:
+        for keyword in keywords:
+            if keyword in text:
+                return status
+    return None
+
+
 def normalize_order_history_status(value: Any) -> Optional[str]:
     text = str(value or '').strip()
     if not text:
@@ -58,7 +88,13 @@ def normalize_order_history_status(value: Any) -> Optional[str]:
     if normalized:
         return normalized
 
-    return ORDER_STATUS_ALIASES.get(text.lower())
+    normalized = ORDER_STATUS_ALIASES.get(text.lower())
+    if normalized:
+        return normalized
+
+    # ★ P4：精确别名未命中时走保守关键字层（组合句 / 平台新文案）。
+    #   只影响**此前一律 None** 的输入，已有精确别名的结果不变。
+    return normalize_platform_status_name(text)
 
 
 class OrderHistorySyncError(RuntimeError):
