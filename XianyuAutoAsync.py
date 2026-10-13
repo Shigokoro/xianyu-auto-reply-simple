@@ -6010,6 +6010,48 @@ class XianyuLive:
         )
         return None
 
+    # ★ P6（2026-10-13）：recent-orders 列表**短 TTL 复用**。
+    #   实测（15:13 带详情对账）：`_platform_status_fallback` 会为**每一单**调用
+    #   fetch_platform_order_status，每次都新建浏览器 + 抓 2 页列表（≈12 秒/单），
+    #   而对 30 笔以外的老单**注定查不到**（日志原文：订单接口兜底未在前 30 笔订单中找到 …）。
+    #   加 TTL 后同一批里 N 单只抓一次（首单 ~12 秒，其余 ≈0）。
+    #   只做缓存、**不做"按时间推断是否在窗口内"的跳过** —— 本地 platform_paid_at 与平台锚点
+    #   的时区口径未证实，误杀会让兜底本该纠正的状态反而不纠正（收益小、风险大）。
+    _RECENT_ORDERS_CACHE_TTL = 120.0
+
+    async def fetch_recent_orders_cached(self, max_orders: int = 30):
+        """按短 TTL 复用 recent-orders 列表（P6）。失败时**抛出**，由调用方按原语义处理。"""
+        safe_limit = max(5, min(int(max_orders or 30), 50))
+        now = time.time()
+        cached = getattr(self, '_recent_orders_cache', None)
+        if (
+            isinstance(cached, dict)
+            and (now - float(cached.get('at') or 0.0)) < self._RECENT_ORDERS_CACHE_TTL
+            and int(cached.get('max_orders') or 0) >= safe_limit
+        ):
+            logger.info(
+                f"【{self.cookie_id}】复用 recent 订单列表缓存（{int(now - float(cached['at']))} 秒前抓取，"
+                f"max_orders={cached.get('max_orders')}）—— 避免重复开浏览器抓列表"
+            )
+            return cached.get('result') or {}
+
+        from utils.order_history_sync import OrderHistoryPageFetcher
+
+        fetcher = OrderHistoryPageFetcher(self.cookies_str, cookie_id_for_log=self.cookie_id, headless=True)
+        try:
+            result = await fetcher.fetch_recent_orders(max_orders=safe_limit)
+        finally:
+            try:
+                await fetcher.close()
+            except Exception:
+                pass
+        self._recent_orders_cache = {
+            'at': time.time(),
+            'max_orders': safe_limit,
+            'result': result or {},
+        }
+        return result or {}
+
     async def fetch_platform_order_status(self, order_id: str, max_orders: int = 30):
         """通过历史订单接口（HTTP）查询指定订单的平台状态。
 
@@ -6023,17 +6065,12 @@ class XianyuLive:
             return None, None
 
         safe_limit = max(5, min(int(max_orders or 30), 50))
-        fetcher = OrderHistoryPageFetcher(self.cookies_str, cookie_id_for_log=self.cookie_id, headless=True)
+        # ★ P6：列表走短 TTL 缓存（同一批对账/巡检里 N 单只抓一次）
         try:
-            fetch_result = await fetcher.fetch_recent_orders(max_orders=safe_limit)
+            fetch_result = await self.fetch_recent_orders_cached(max_orders=safe_limit)
         except Exception as fetch_error:
             logger.warning(f"【{self.cookie_id}】订单接口兜底查询失败: {self._safe_str(fetch_error)}")
             return None, None
-        finally:
-            try:
-                await fetcher.close()
-            except Exception:
-                pass
 
         for candidate in (fetch_result or {}).get('orders') or []:
             if str(candidate.get('order_id') or '').strip() == target_order_id:
@@ -6045,6 +6082,20 @@ class XianyuLive:
                 return normalized, candidate
         logger.warning(f"【{self.cookie_id}】订单接口兜底未在前 {safe_limit} 笔订单中找到 {target_order_id}")
         return None, None
+
+    def _recent_order_watchdog_interval(self) -> float:
+        """近期订单巡检的**本轮间隔**（P5，2026-10-13）。
+
+        默认 900 秒；连续 ≥2 轮"平台列表无变化且无待发货候选"→ 1800 秒；≥4 轮 → 3600 秒。
+        任何变化或出现 pending_ship 候选都会把空闲计数归零（见 `_recover_recent_missing_orders`），
+        因此退避只发生在真正空闲时，不会拖慢有单可发的场景。
+        """
+        idle_cycles = int(getattr(self, '_recent_order_watchdog_idle_cycles', 0) or 0)
+        if idle_cycles >= 4:
+            return 3600.0
+        if idle_cycles >= 2:
+            return 1800.0
+        return 900.0
 
     async def _recover_recent_missing_orders(self, max_orders: int = 30) -> int:
         from db_manager import db_manager
@@ -6076,6 +6127,35 @@ class XianyuLive:
                 f"【{self.cookie_id}】近期订单巡检完成: scanned={fetch_result.get('scanned_count')}, "
                 f"candidates={len(candidates)}"
             )
+
+            # ★ P5（2026-10-13）：**空闲退避判据**。
+            #   列表指纹（订单号+状态）与上一轮完全相同、且**没有任何待发货候选**时，
+            #   才累加空闲计数（对应把巡检间隔从 900 秒拉长到 1800 / 3600 秒）；
+            #   只要有变化、或有 pending_ship 候选，立即归零回到 900 秒 ——
+            #   发货时效优先，退避只在真正空闲（无单可发）时生效。
+            fingerprint = tuple(
+                (str(item.get('order_id') or '').strip(),
+                 str(item.get('order_status') or '').strip())
+                for item in candidates
+            )
+            has_pending_candidate = any(
+                normalize_order_history_status(item.get('order_status')) == 'pending_ship'
+                for item in candidates
+            )
+            if has_pending_candidate or fingerprint != getattr(
+                self, '_recent_order_watchdog_last_fingerprint', None
+            ):
+                self._recent_order_watchdog_idle_cycles = 0
+            else:
+                self._recent_order_watchdog_idle_cycles = int(
+                    getattr(self, '_recent_order_watchdog_idle_cycles', 0) or 0
+                ) + 1
+                logger.info(
+                    f"【{self.cookie_id}】近期订单巡检列表无变化（第 "
+                    f"{self._recent_order_watchdog_idle_cycles} 轮空闲），"
+                    f"本轮间隔将调整为 {int(self._recent_order_watchdog_interval())} 秒"
+                )
+            self._recent_order_watchdog_last_fingerprint = fingerprint
             for candidate in candidates:
                 order_id = str(candidate.get('order_id') or '').strip()
                 if not order_id:
@@ -15279,7 +15359,8 @@ class XianyuLive:
                     try:
                         last_recent_order_recovery = getattr(self, '_last_recent_order_recovery_time', 0)
                         current_time = time.time()
-                        if current_time - last_recent_order_recovery > 900:
+                        # ★ P5：间隔由空闲退避决定（900 / 1800 / 3600 秒；有待发货候选时恒为 900）
+                        if current_time - last_recent_order_recovery > self._recent_order_watchdog_interval():
                             recent_recovered_count = await self._recover_recent_missing_orders(max_orders=30)
                             if recent_recovered_count > 0:
                                 logger.warning(
