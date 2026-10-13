@@ -10577,6 +10577,30 @@ def _save_history_order_candidate(cookie_id: str, candidate: Dict[str, Any]) -> 
     order_status = _normalize_history_optional_text(candidate.get('order_status'))
     normalized_status = normalize_order_status_value(order_status) if order_status else None
 
+    # ★ P0（2026-10-13）：**列表状态必须过状态机**再写。
+    #   此前这里是"规范化后直接写库"⇒ 平台列表里的旧状态可能把本地终态
+    #   （completed / cancelled / refunding）**降级**回去，破坏依赖终态的链路
+    #   （如 get_pending_auto_comment_orders 要求 order_status = completed）。
+    #   判据与自动发货路径一致：非法转移 ⇒ 保留本地状态，只更新其它字段。
+    if normalized_status:
+        try:
+            from order_status_handler import order_status_handler
+            order_id = str(candidate.get('order_id') or '').strip()
+            current_order = db_manager.get_order_by_id(order_id) if order_id else None
+            current_status = normalize_order_status_value(
+                (current_order or {}).get('order_status')
+            )
+            if current_status and current_status != 'unknown' and not order_status_handler._is_valid_status_transition(
+                current_status, normalized_status
+            ):
+                logger.info(
+                    f"历史同步：列表状态不满足状态机转移，保留本地状态 "
+                    f"(order_id={order_id}, current={current_status}, incoming={normalized_status})"
+                )
+                normalized_status = None
+        except Exception as status_guard_error:
+            logger.warning(f"历史同步：列表状态状态机校验失败，按无状态写入: {status_guard_error}")
+
     return db_manager.insert_or_update_order(
         order_id=str(candidate.get('order_id') or '').strip(),
         item_id=_normalize_history_optional_text(candidate.get('item_id')),
@@ -10773,11 +10797,15 @@ async def _run_order_history_sync_job(job_id: str) -> None:
                             logger.warning(f"历史订单详情同步失败: cookie_id={cookie_id}, order_id={order_id}, error={sync_exc}")
                             _append_order_history_sync_warning(job, f'订单 {order_id} 详情刷新失败: {sync_exc}')
 
-                    if not fetch_details or not detail_saved:
-                        if _save_history_order_candidate(cookie_id, candidate):
-                            detail_saved = True
-                        else:
-                            _append_order_history_sync_warning(job, f'订单 {order_id} 基础信息写库失败')
+                    # ★ P0（2026-10-13）：列表候选**一律**落库。
+                    #   列表自带平台的 order_status，比"详情页解析"更可靠；此前是
+                    #   `if not fetch_details or not detail_saved:` —— 详情"成功"时**不回写列表**，
+                    #   一旦详情状态解析为 unknown，状态字段就一个都没更新
+                    #   （实测 2026-10-13：按日对账 4 单详情 4/4 unknown，73 秒全白跑）。
+                    if _save_history_order_candidate(cookie_id, candidate):
+                        detail_saved = True
+                    else:
+                        _append_order_history_sync_warning(job, f'订单 {order_id} 基础信息写库失败')
 
                     if detail_saved:
                         job['orders_saved'] += 1
