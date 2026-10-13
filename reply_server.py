@@ -10593,14 +10593,20 @@ def _save_history_order_candidate(cookie_id: str, candidate: Dict[str, Any]) -> 
             current_status = normalize_order_status_value(
                 (current_order or {}).get('order_status')
             )
-            if current_status and current_status != 'unknown' and not order_status_handler._is_valid_status_transition(
-                current_status, normalized_status
-            ):
-                logger.info(
-                    f"历史同步：列表状态不满足状态机转移，保留本地状态 "
-                    f"(order_id={order_id}, current={current_status}, incoming={normalized_status})"
-                )
-                normalized_status = None
+            if current_status and current_status != 'unknown':
+                if current_status == normalized_status:
+                    # ★ 同状态不算"转移"（_is_valid_status_transition 会返回 False）——
+                    #   这里静默跳过写状态即可，否则会打出误导性的"状态机拒绝"告警
+                    #   （实测 2026-10-13 15:03：current=cancelled, incoming=cancelled 被误报）。
+                    normalized_status = None
+                elif not order_status_handler._is_valid_status_transition(
+                    current_status, normalized_status
+                ):
+                    logger.info(
+                        f"历史同步：列表状态不满足状态机转移，保留本地状态 "
+                        f"(order_id={order_id}, current={current_status}, incoming={normalized_status})"
+                    )
+                    normalized_status = None
         except Exception as status_guard_error:
             logger.warning(f"历史同步：列表状态状态机校验失败，按无状态写入: {status_guard_error}")
 

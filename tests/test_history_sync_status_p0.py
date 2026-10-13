@@ -55,6 +55,13 @@ class TestHistorySyncStatusP0(unittest.TestCase):
                         '状态机校验必须在写库之前')
         self.assertIn('normalized_status = None', body,
                       '非法转移时应放弃写状态（保留本地状态，仅更新其它字段）')
+        # ★ 同状态必须静默跳过：_is_valid_status_transition(current, current) 为 False，
+        #   若直接走判定分支，会打出误导性的"状态机拒绝"告警（实测 2026-10-13 15:03 误报 3 条）。
+        self.assertIn('current_status == normalized_status', body,
+                      '必须先判「同状态」并静默跳过，再判状态机转移')
+        self.assertLess(body.find('current_status == normalized_status'),
+                        body.find('_is_valid_status_transition'),
+                        '「同状态」判定必须在状态机判定之前')
 
 
 if __name__ == '__main__':
