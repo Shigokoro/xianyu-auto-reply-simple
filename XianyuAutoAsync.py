@@ -2285,6 +2285,16 @@ class XianyuLive:
         except Exception:
             self.delivery_retry_window_hours = 24
 
+        # ★ 2026-10-13（诊断，用户批准「弄吧」）：**只观测、不改行为**的收帧 tap。
+        #   背景（实测 2026-10-13）：`create_chat` 是"发完就等缓存回填"，平台若回的是错误帧
+        #   而非 `singleChatConversation`，我们一条日志都不打 ⇒ 无法区分「平台没回」与
+        #   「平台回了但我们没识别」。而这条链路是"全新买家首单"能否自动发货的关键
+        #   （10-08 前每次成功发货，cid 缓存都在发货前 8–9 秒写入 ⇒ 平台当时是回的）。
+        #   实现纪律：tap 只读、不 await、不发帧、不起任务；窗口与 mid 集合都有上界。
+        self._diag_tap_until = 0.0        # 窗口结束时间戳；过期后每帧只做一次浮点比较
+        self._diag_tap_mids = []          # 关心的 mid（列表，便于按上界丢最旧）
+        self._diag_tap_seconds = 60.0     # 单次窗口时长
+
         # 自动确认发货防重复机制
         self.confirmed_orders = {}  # 记录已确认发货的订单，防止重复确认
         self.order_confirm_cooldown = 600  # 10分钟内不重复确认同一订单
@@ -14282,6 +14292,92 @@ class XianyuLive:
             # 确保任务能正常结束
             logger.info(f"【{self.cookie_id}】Token刷新循环已退出")
 
+    def _note_diag_frame_tap(self, mid: str, what: str) -> None:
+        """登记一次「我要看这个 mid 的响应」（诊断用：纯内存、无副作用、无 await）。"""
+        try:
+            _mid = str(mid or '').strip()
+            if not _mid:
+                return
+            now = time.time()
+            window = float(getattr(self, '_diag_tap_seconds', 60.0) or 60.0)
+            self._diag_tap_until = max(
+                float(getattr(self, '_diag_tap_until', 0.0) or 0.0), now + window
+            )
+            taps = getattr(self, '_diag_tap_mids', None)
+            if not isinstance(taps, list):
+                taps = []
+                self._diag_tap_mids = taps
+            taps.append({'mid': _mid, 'what': str(what or ''), 'at': now})
+            if len(taps) > 20:                      # 上界：只留最近 20 条
+                del taps[:-20]
+            logger.info(
+                f"【{self.cookie_id}】🔎 诊断tap开启[{what}]: mid={_mid}，窗口 {int(window)}s"
+            )
+        except Exception:
+            pass
+
+    def _tap_diag_frame(self, raw_message, message_data: dict) -> bool:
+        """诊断 tap：窗口内记录收到的帧（尤其是 create_chat 的响应）。
+
+        ★ 只读：不 await、不发帧、不起任务、不改任何状态机。
+        窗口外**只做一次浮点比较**即返回（主循环热路径开销可忽略）。
+        调用点由主循环包在 try/except 内（见 main 的消息循环）。
+        返回值仅供测试断言使用（True = 本帧命中了被等待的 mid，已按"响应帧"记录）；
+        生产调用方**忽略**返回值，因此不构成行为变更。
+        """
+        try:
+            now = time.time()
+            if now >= float(getattr(self, '_diag_tap_until', 0.0) or 0.0):
+                return False
+            if not isinstance(message_data, dict):
+                return False
+            headers = message_data.get('headers')
+            if not isinstance(headers, dict):
+                headers = {}
+            mid = str(headers.get('mid') or '').strip()
+            lwp = str(message_data.get('lwp') or '').strip()
+            code = message_data.get('code')
+            body = message_data.get('body')
+            if isinstance(body, dict):
+                body_keys = ','.join(sorted(str(k) for k in body.keys())[:12])
+            elif isinstance(body, list):
+                body_keys = 'list[%d]' % len(body)
+            else:
+                body_keys = type(body).__name__
+            cid = ''
+            peer = ''
+            if isinstance(body, dict):
+                conv = body.get('singleChatConversation')
+                if isinstance(conv, dict):
+                    cid = str(conv.get('cid') or '')
+                    my_id = str(getattr(self, 'myid', '') or '')
+                    for key in ('pairFirst', 'pairSecond'):
+                        other = str(conv.get(key) or '').split('@')[0].strip()
+                        if other and other != my_id:
+                            peer = other
+            taps = getattr(self, '_diag_tap_mids', None) or []
+            hit = next((t for t in taps if isinstance(t, dict) and t.get('mid') == mid), None)
+            preview = str(raw_message if isinstance(raw_message, str) else '')[:400]
+            if hit:
+                logger.warning(
+                    f"【{self.cookie_id}】🔎 诊断tap: **收到 {hit.get('what')} 的响应帧** "
+                    f"mid={mid} lwp={lwp} code={code} body={body_keys}"
+                    + (f" 会话cid={cid} peer={peer}" if cid else '')
+                    + f" | 原文: {preview}"
+                )
+                return True
+            if cid:
+                logger.info(
+                    f"【{self.cookie_id}】🔎 诊断tap: 窗口内收到会话帧 mid={mid} lwp={lwp} cid={cid} peer={peer}"
+                )
+            else:
+                logger.info(
+                    f"【{self.cookie_id}】🔎 诊断tap: 窗口内收到帧 mid={mid} lwp={lwp} code={code} body={body_keys}"
+                )
+            return False
+        except Exception:
+            return False
+
     async def create_chat(self, ws, toid, item_id='891198795482'):
         msg = {
             "lwp": "/r/SingleChatConversation/create",
@@ -14520,6 +14616,13 @@ class XianyuLive:
                 "mid": generate_mid()
             }
         }
+        # ★ 2026-10-13 诊断（只观测、不改行为）：登记本次 mid，主循环在 60 秒窗口内
+        #   会把任何响应帧打出来 —— 用于判定平台是「不回」还是「回了但我们没识别」。
+        #   这里只多两次属性写入 + 一条日志，**发送的帧字节完全不变**。
+        try:
+            self._note_diag_frame_tap(msg['headers']['mid'], 'create_chat')
+        except Exception:
+            pass
         await ws.send(json.dumps(msg))
         await asyncio.sleep(1)
         current_time = int(time.time() * 1000)
@@ -18993,6 +19096,14 @@ class XianyuLive:
                                         f"【{self.cookie_id}】📨 收到消息 [ID:{inbound.msg_id}] "
                                         f"{inbound.preview} {len(message) if message else 0}字节"
                                     )
+
+                                    # ★ 2026-10-13 诊断 tap（只观测）：窗口内把收帧打出来，
+                                    #   用于判定 create_chat 到底有没有被平台回应。
+                                    #   窗口外只做一次时间比较；异常一律吞掉，绝不影响消息处理。
+                                    try:
+                                        self._tap_diag_frame(message, message_data)
+                                    except Exception:
+                                        pass
 
                                     # 2) LWP 回执：可能有协程正 await 它，必须内联处理
                                     if self._resolve_lwp_response_waiter(message_data):
