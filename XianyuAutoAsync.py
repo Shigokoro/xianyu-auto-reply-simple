@@ -16930,7 +16930,8 @@ class XianyuLive:
     def _conversation_dict_from_payload(payload):
         """从各种已知形状里取出**会话对象**（唯一实现；create 响应与会话列表共用）。
 
-        闲鱼 LWP 响应形状不固定。2026-10-13 对齐上游参考实现（zhinianboke）实测的 5 种：
+        闲鱼 LWP 响应形状不固定。2026-10-13 对照本仓留档的上游参考实现
+        （provenance 见 `docs/handoff/UPSTREAM-DELTA-2026-10-01.md`）实测的 5 种：
           1) body[0] = {"singleChatConversation": {...}}
           2) body[0] = {"singleChatUserConversation": {"singleChatConversation": {...}}}  ← 会话列表同款
           3) body[0] = {"data": {"singleChatConversation": {...}}}

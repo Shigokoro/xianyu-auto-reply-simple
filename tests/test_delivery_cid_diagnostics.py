@@ -233,7 +233,7 @@ class DiagnosticsBehaviorTest(unittest.TestCase):
             except Exception as exc:                      # pragma: no cover
                 self.fail("畸形帧不得抛出（会打断消息处理）: %r -> %r" % (bad, exc))
 
-    # ---- 多形状解析：上游实测 5 种（2026-10-13 对齐 zhinianboke） ----
+    # ---- 多形状解析：上游实测 5 种（2026-10-13 对照上游参考实现） ----
     def test_extract_cid_from_all_known_shapes(self):
         obj = self._bare_live()
         cases = [
