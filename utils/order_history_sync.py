@@ -471,16 +471,20 @@ class OrderHistoryPageFetcher:
             if len(captured_orders) >= max_orders or not next_page or not items:
                 break
 
+            # ★ P2（2026-10-13）：只要**本页扫描完**且出现"早于时间范围"的条目，就说明范围已被越过
+            #   （列表按时间倒序）⇒ 可以停止翻页。旧条件要求整页**全部**早于范围，过严：
+            #   实测第 4 页是「2 单命中 + 18 单早于范围」（范围已越过），仍白抓了第 5 页（3.8 秒）。
+            #   unknown_anchor 存在时不提前停 —— 锚点时间取不到就无法判断顺序。
             if (
                 utc_start and utc_end_exclusive
                 and page_scanned_count > 0
-                and page_in_range_count == 0
                 and page_unknown_count == 0
-                and page_before_count == page_scanned_count
+                and page_before_count > 0
             ):
                 stopped_by_range = True
                 logger.info(
-                    f"【{self.cookie_id_for_log}】历史订单列表在第 {page_number} 页已全部早于开始时间，停止继续翻页"
+                    f"【{self.cookie_id_for_log}】历史订单列表第 {page_number} 页已出现早于开始时间的订单"
+                    f"（in_range={page_in_range_count}, before={page_before_count}），停止继续翻页"
                 )
                 break
 

@@ -2697,7 +2697,8 @@ async def fetch_order_detail_simple(
     cookie_string: str = None,
     headless: bool = True,
     force_refresh: bool = False,
-    cookie_id_for_log: str = "unknown"
+    cookie_id_for_log: str = "unknown",
+    reuse_fetcher: "OrderDetailFetcher" = None
 ) -> Optional[Dict[str, Any]]:
     """
     简单的订单详情获取函数（优化版：先检查数据库，再初始化浏览器）
@@ -2779,12 +2780,22 @@ async def fetch_order_detail_simple(
     logger.info(f"🌐 订单 {order_id} 需要浏览器获取，开始初始化浏览器...")
     print(f"🔍 订单 {order_id} 开始浏览器获取详情...")
 
-    fetcher = OrderDetailFetcher(cookie_string, headless, cookie_id_for_log=cookie_id_for_log)
+    # ★ P1（2026-10-13）：批量场景可**复用同一个 fetcher**。
+    #   实测：每单新建并关闭整只浏览器要 6–9 秒（按日对账 4 单 = 55 秒，占 73 秒的 75%）。
+    #   复用时不在这里关闭 —— 由调用方在整批结束后统一 `close()`（否则下一单会拿到已关闭的浏览器）。
+    owns_fetcher = reuse_fetcher is None
+    fetcher = reuse_fetcher or OrderDetailFetcher(cookie_string, headless, cookie_id_for_log=cookie_id_for_log)
     try:
-        if await fetcher.init_browser(headless=headless):
-            return await fetcher.fetch_order_detail(order_id, force_refresh=force_refresh)
+        if owns_fetcher:
+            if await fetcher.init_browser(headless=headless):
+                return await fetcher.fetch_order_detail(order_id, force_refresh=force_refresh)
+        else:
+            # 复用路径用 _ensure_browser_ready：已就绪直接复用，异常/被关闭时它自己会重建
+            if await fetcher._ensure_browser_ready():
+                return await fetcher.fetch_order_detail(order_id, force_refresh=force_refresh)
     finally:
-        await fetcher.close()
+        if owns_fetcher:
+            await fetcher.close()
     return None
 
 

@@ -13029,7 +13029,7 @@ class XianyuLive:
             logger.error(f"【{self.cookie_id}】免拼发货模块调用失败: {self._safe_str(e)}")
             return {"error": f"免拼发货模块调用失败: {self._safe_str(e)}", "order_id": order_id}
 
-    async def fetch_order_detail_info(self, order_id: str, item_id: str = None, buyer_id: str = None, debug_headless: bool = None, sid: str = None, force_refresh: bool = False, buyer_nick: str = None, buyer_id_source: str = None):
+    async def fetch_order_detail_info(self, order_id: str, item_id: str = None, buyer_id: str = None, debug_headless: bool = None, sid: str = None, force_refresh: bool = False, buyer_nick: str = None, buyer_id_source: str = None, detail_fetcher=None):
         """获取订单详情信息（使用独立的锁机制，不受延迟锁影响）
 
         Args:
@@ -13075,12 +13075,14 @@ class XianyuLive:
                     logger.info(f"【{self.cookie_id}】🖥️ 启用有头模式进行调试")
 
                 # 异步获取订单详情（使用当前账号的cookie）
+                # ★ P1：批量调用方可传入 detail_fetcher 复用同一只浏览器（省掉每单 6–9 秒的启动/关闭）
                 result = await fetch_order_detail_simple(
                     order_id,
                     cookie_string,
                     headless=headless_mode,
                     force_refresh=force_refresh,
-                    cookie_id_for_log=self.cookie_id
+                    cookie_id_for_log=self.cookie_id,
+                    reuse_fetcher=detail_fetcher
                 )
 
                 if result:

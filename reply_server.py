@@ -10499,7 +10499,10 @@ class OrderHistorySyncRequest(BaseModel):
     start_date: str
     end_date: str
     max_orders: int = 120
-    fetch_details: bool = True
+    # ★ P3（2026-10-13）：默认**只对状态**（不抓详情）。列表候选自带平台 order_status（P0 后会被写库），
+    #   实测按日对账 73 秒里 55 秒（75%）花在逐单详情上；纯状态对账只需翻页（约 19 秒）。
+    #   需要补全规格/金额等详情时显式传 fetch_details=true（行为与旧版一致）。
+    fetch_details: bool = False
 
 
 class OrderRecoverRequest(BaseModel):
@@ -10665,7 +10668,8 @@ async def _run_order_history_sync_job(job_id: str) -> None:
 
         max_orders = int(request_data.get('max_orders') or 120)
         max_orders = min(max(max_orders, 1), 500)
-        fetch_details = bool(request_data.get('fetch_details', True))
+        # ★ P3：默认只对状态（作业侧兜底；接口侧已在建任务时写入该字段）
+        fetch_details = bool(request_data.get('fetch_details', False))
 
         user_cookies = db_manager.get_all_cookies(current_user_id)
         selected_cookie_id = _normalize_history_optional_text(request_data.get('cookie_id'))
@@ -10717,6 +10721,19 @@ async def _run_order_history_sync_job(job_id: str) -> None:
 
             history_fetcher = OrderHistoryPageFetcher(cookie_string, cookie_id_for_log=cookie_id, headless=True)
             live_instance = cookie_manager.manager.get_xianyu_instance(cookie_id) if cookie_manager.manager else None
+            # ★ P1（2026-10-13）：整批详情**复用同一只浏览器**。实测逐单新建/关闭要 6–9 秒/单
+            #   （按日对账 4 单 = 55 秒，占 73 秒的 75%）。创建失败则回退到逐单新建（保持旧行为）。
+            batch_detail_fetcher = None
+            if fetch_details and live_instance is not None:
+                try:
+                    from utils.order_detail_fetcher import OrderDetailFetcher
+                    batch_detail_fetcher = OrderDetailFetcher(
+                        cookie_string, headless=True, cookie_id_for_log=cookie_id
+                    )
+                except Exception as batch_fetcher_error:
+                    logger.warning(
+                        f"历史同步：批量详情抓取器创建失败，回退逐单新建浏览器: {batch_fetcher_error}"
+                    )
 
             try:
                 try:
@@ -10787,6 +10804,7 @@ async def _run_order_history_sync_job(job_id: str) -> None:
                                     force_refresh=True,
                                     buyer_nick=_normalize_history_optional_text(candidate.get('buyer_nick')),
                                     buyer_id_source='history_sync',
+                                    detail_fetcher=batch_detail_fetcher,
                                 )
                                 detail_saved = bool(detail_result)
                             else:
@@ -10815,6 +10833,12 @@ async def _run_order_history_sync_job(job_id: str) -> None:
 
                 job['accounts_completed'] = account_index
             finally:
+                # 整批结束后统一关闭复用浏览器（复用期间由 OrderDetailFetcher 自己维护）
+                if batch_detail_fetcher is not None:
+                    try:
+                        await batch_detail_fetcher.close()
+                    except Exception as batch_close_error:
+                        logger.warning(f"历史同步：批量详情抓取器关闭异常: {batch_close_error}")
                 await history_fetcher.close()
 
         job['status'] = 'completed'
@@ -10851,7 +10875,8 @@ async def start_order_history_sync(request: OrderHistorySyncRequest, current_use
 
         cookie_id = _normalize_history_optional_text(request_data.get('cookie_id'))
         max_orders = min(max(int(request_data.get('max_orders') or 120), 1), 500)
-        fetch_details = bool(request_data.get('fetch_details', True))
+        # ★ P3：默认只对状态（与 OrderHistorySyncRequest 的默认保持一致）
+        fetch_details = bool(request_data.get('fetch_details', False))
 
         _cleanup_order_history_sync_jobs()
 
