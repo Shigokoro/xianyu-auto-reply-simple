@@ -62,6 +62,16 @@ class TestPlatformStatusNameNormalization(unittest.TestCase):
         self.assertEqual(normalize('退款撤销'), 'refund_cancelled')
         self.assertEqual(normalize('等待买家付款'), 'pending_payment')
         self.assertEqual(normalize('交易关闭'), 'cancelled')
+        # 生产实测文案（2026-10-13 16:09 对账，订单 3316981044035023495）：
+        #   捕获订单状态名称但未归一（保守跳过）: name=因交易超时，系统关闭了该笔交易
+        # ⇒ 补 '关闭了该笔交易'（过去式、无歧义）。不补裸 '关闭'：'关闭倒计时' 之类会被误判。
+        self.assertEqual(normalize('因交易超时，系统关闭了该笔交易'), 'cancelled')
+
+    def test_bare_close_keyword_is_not_used(self):
+        """裸 '关闭' 不得作为判据（会把“即将关闭”误判成已关闭）。"""
+        from utils.order_history_sync import normalize_platform_status_name as normalize
+
+        self.assertIsNone(normalize('剩余 12 小时自动关闭倒计时'))
 
     def test_unknown_names_stay_none(self):
         from utils.order_history_sync import normalize_platform_status_name as normalize
