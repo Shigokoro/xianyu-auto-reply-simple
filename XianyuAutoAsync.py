@@ -14378,28 +14378,50 @@ class XianyuLive:
         except Exception:
             return False
 
+    def _build_create_chat_body(self, toid, item_id) -> list:
+        """`/r/SingleChatConversation/create` 的请求体（**唯一实现**）。
+
+        2026-10-13 抽出：主连接「只发不等」（create_chat）与「等响应」（request_conversation_cid）
+        两条路必须共用同一份载荷，否则会出现"一条路能建会话、另一条不能"的隐性分叉。
+        """
+        return [
+            {
+                "pairFirst": f"{toid}@goofish",
+                "pairSecond": f"{self.myid}@goofish",
+                "bizType": "1",
+                "extension": {
+                    "itemId": item_id
+                },
+                "ctx": {
+                    "appVersion": "1.0",
+                    "platform": "web"
+                }
+            }
+        ]
+
     async def create_chat(self, ws, toid, item_id='891198795482'):
+        """在主连接上发起建会话（**只发不等**），返回 mid。
+
+        等响应那条路走 request_conversation_cid → `_request_lwp_on_current_ws`
+        （它内部注册 mid 等待并在 finally 清理，避免等待泄漏）。
+        """
+        mid = generate_mid()
         msg = {
             "lwp": "/r/SingleChatConversation/create",
             "headers": {
-                "mid": generate_mid()
+                "mid": mid
             },
-            "body": [
-                {
-                    "pairFirst": f"{toid}@goofish",
-                    "pairSecond": f"{self.myid}@goofish",
-                    "bizType": "1",
-                    "extension": {
-                        "itemId": item_id
-                    },
-                    "ctx": {
-                        "appVersion": "1.0",
-                        "platform": "web"
-                    }
-                }
-            ]
+            "body": self._build_create_chat_body(toid, item_id)
         }
+        # ★ 2026-10-13 诊断（只观测、不改行为）：登记本次 mid，主循环在 60 秒窗口内
+        #   会把任何响应帧打出来 —— 用于判定平台是「不回」还是「回了但我们没识别」。
+        #   只多两次属性写入 + 一条日志，**发送的帧字节完全不变**。
+        try:
+            self._note_diag_frame_tap(mid, 'create_chat')
+        except Exception:
+            pass
         await ws.send(json.dumps(msg))
+        return mid
 
     def _learn_conversation_cid(self, peer_uid, cid_text, *, source: str) -> bool:
         """把 (peer_uid -> cid) 认定为**可信**，写内存缓存并持久化。
@@ -14616,13 +14638,6 @@ class XianyuLive:
                 "mid": generate_mid()
             }
         }
-        # ★ 2026-10-13 诊断（只观测、不改行为）：登记本次 mid，主循环在 60 秒窗口内
-        #   会把任何响应帧打出来 —— 用于判定平台是「不回」还是「回了但我们没识别」。
-        #   这里只多两次属性写入 + 一条日志，**发送的帧字节完全不变**。
-        try:
-            self._note_diag_frame_tap(msg['headers']['mid'], 'create_chat')
-        except Exception:
-            pass
         await ws.send(json.dumps(msg))
         await asyncio.sleep(1)
         current_time = int(time.time() * 1000)
@@ -14690,6 +14705,12 @@ class XianyuLive:
         loop = asyncio.get_running_loop()
         future = loop.create_future()
         self.lwp_response_waiters[mid] = future
+        # ★ 2026-10-13 诊断（只观测）：凡"按 mid 等响应"的 LWP 请求都纳入 tap，
+        #   响应一到就打出来（60 秒窗口内）。仅属性写入 + 一条日志，不改控制流。
+        try:
+            self._note_diag_frame_tap(mid, lwp)
+        except Exception:
+            pass
         try:
             await ws.send(json.dumps({
                 "lwp": lwp,
@@ -16905,6 +16926,138 @@ class XianyuLive:
             if other and other != my_id:
                 self._learn_conversation_cid(other, cid, source="platform_conversation_frame")
 
+    @staticmethod
+    def _conversation_dict_from_payload(payload):
+        """从各种已知形状里取出**会话对象**（唯一实现；create 响应与会话列表共用）。
+
+        闲鱼 LWP 响应形状不固定。2026-10-13 对齐上游参考实现（zhinianboke）实测的 5 种：
+          1) body[0] = {"singleChatConversation": {...}}
+          2) body[0] = {"singleChatUserConversation": {"singleChatConversation": {...}}}  ← 会话列表同款
+          3) body[0] = {"data": {"singleChatConversation": {...}}}
+          4) body[0] = {"cid": "...", ...}                    （兜底：本身就是会话对象）
+          5) body    = {"singleChatConversation": {...}}      （body 不是数组）
+        取不到返回 None。**本函数不判断真伪** —— 校验（peer 是否匹配）由调用方负责。
+        """
+        try:
+            first = None
+            if isinstance(payload, list):
+                if payload and isinstance(payload[0], dict):
+                    first = payload[0]
+            elif isinstance(payload, dict):
+                first = payload
+            if not isinstance(first, dict):
+                return None
+            cand = first.get('singleChatConversation')
+            if isinstance(cand, dict):
+                return cand
+            for wrapper_key in ('singleChatUserConversation', 'data'):
+                wrapper = first.get(wrapper_key)
+                if not isinstance(wrapper, dict):
+                    continue
+                cand = wrapper.get('singleChatConversation')
+                if isinstance(cand, dict):
+                    return cand
+                inner = wrapper.get('singleChatUserConversation')
+                if isinstance(inner, dict) and isinstance(inner.get('singleChatConversation'), dict):
+                    return inner['singleChatConversation']
+            return first
+        except Exception:
+            return None
+
+    def _conversation_peer_uid(self, conversation) -> str:
+        """会话对象里的「对方」uid（不含 @goofish）；取不到返回 ''。"""
+        try:
+            if not isinstance(conversation, dict):
+                return ''
+            my_id = str(getattr(self, 'myid', '') or '')
+            cands = []
+            for src in (conversation, conversation.get('extension')):
+                if not isinstance(src, dict):
+                    continue
+                for key in ('pairFirst', 'pairSecond'):
+                    value = src.get(key)
+                    if value:
+                        cands.append(str(value).split('@')[0].strip())
+            for uid in cands:
+                if uid and uid != my_id:
+                    return uid
+            return ''
+        except Exception:
+            return ''
+
+    @staticmethod
+    def _conversation_cid(conversation) -> str:
+        """会话对象里的 cid（去掉 @ 后缀）；取不到返回 ''。"""
+        try:
+            if not isinstance(conversation, dict):
+                return ''
+            cid = conversation.get('cid') or conversation.get('id') or ''
+            cid = str(cid).strip()
+            return cid.split('@', 1)[0] if cid else ''
+        except Exception:
+            return ''
+
+    def _extract_cid_from_create_chat_response(self, response) -> str:
+        """从 create_chat 的响应里提取 cid（多形状）；取不到返回 ''。
+
+        入参兼容两种：`_request_lwp_on_current_ws` 返回的是**body**，
+        而完整响应（含 `code`/`headers`）也接受 —— 有 `body` 键就取 body，否则当作 body 本身。
+        """
+        payload = response
+        if isinstance(response, dict) and 'body' in response:
+            payload = response.get('body')
+        return self._conversation_cid(self._conversation_dict_from_payload(payload))
+
+    async def _find_cid_in_conversations(self, toid, *, deadline: float,
+                                         page_size: int = 20, max_pages: int = 3) -> str:
+        """用**会话列表反查** peer 的 cid（严格校验 pair 含本买家）；找不到返回 ''。
+
+        上游参考实现用 `/r/Conversation/listNewestPagination`：body=[cursor, limit]，
+        响应含 `userConvs` / `hasMore` / `nextCursor`，被流控时 `code == "400600001"`。
+
+        为什么需要这一层：账号掉线期间平台推送的会话帧会**永久丢失**（本地学不到 cid），
+        只靠「建会话 + 等推送」补不回来；列表反查能把"买家其实已有会话"这种情况直接找回来。
+        安全约束：只有**pair 明确包含本次买家**时才返回 cid —— 宁可继续失败，也不发错会话。
+        """
+        toid_text = str(toid or '').strip()
+        if not toid_text:
+            return ''
+        cursor = 9007199254740991        # Number.MAX_SAFE_INTEGER：首页
+        for _page in range(max(1, int(max_pages or 1))):
+            remaining = deadline - time.time()
+            if remaining <= 1.0:
+                logger.info(f"【{self.cookie_id}】会话列表反查时间预算用尽（peer={toid_text}）")
+                return ''
+            body = await self._request_lwp_on_current_ws(
+                "/r/Conversation/listNewestPagination",
+                [cursor, max(1, int(page_size or 20))],
+                timeout=int(min(5.0, remaining)),
+            )
+            if not isinstance(body, dict):
+                return ''
+            if body.get('code') == '400600001':
+                logger.warning(f"【{self.cookie_id}】会话列表被流控（400600001），放弃列表反查")
+                return ''
+            convs = body.get('userConvs')
+            if isinstance(convs, list):
+                for item in convs:
+                    conv = self._conversation_dict_from_payload(item)
+                    if self._conversation_peer_uid(conv) != toid_text:
+                        continue
+                    cid = self._conversation_cid(conv)
+                    if cid:
+                        logger.warning(
+                            f"【{self.cookie_id}】会话列表反查命中: peer={toid_text}, cid={cid}"
+                        )
+                        return cid
+            if not body.get('hasMore'):
+                return ''
+            try:
+                cursor = int(body.get('nextCursor'))
+            except (TypeError, ValueError):
+                return ''
+        return ''
+
     def get_cached_conversation_cid(self, peer_uid: str) -> Optional[str]:
         """取缓存里的会话ID（peer=买家uid）。"""
         if not peer_uid:
@@ -16912,10 +17065,16 @@ class XianyuLive:
         return self._conversation_cid_cache.get(str(peer_uid).strip())
 
     async def request_conversation_cid(self, toid, item_id, timeout: float = 20.0) -> Optional[str]:
-        """获取与买家的会话ID，优先使用已有信息，避免额外建连。
+        """获取与买家的会话ID，优先使用已有信息，避免额外建连（★ 2026-10-13 重构）。
 
-        解析顺序：内存缓存 → 聊天记录里的 chat_id → 用主连接 create_chat 等回填。
-        全程只使用主连接（额外建连会被平台判为新会话并踢掉主会话）。
+        解析顺序（全部走主连接；额外建连会被平台踢掉主会话，见 F-1）：
+          ① 内存缓存 → ② 持久化缓存 → ③ 聊天记录里的 chat_id
+          ④ **create_chat 的响应**（上游实测：cid 可能只在响应里，形状不固定，5 种）
+          ⑤ **会话列表反查**（/r/Conversation/listNewestPagination；补"掉线期间丢推送"的窟窿）
+          ⑥ 等主循环回填推送的会话帧（旧行为，作最后兜底）
+
+        ④⑤ 都要求**平台给出的证据**（④由 mid 匹配保证归属，⑤严格校验 pair 含本买家），
+        学到后即标记为可信（`_learn_conversation_cid`），不引入"猜出来的 cid"。
         """
         toid_text = str(toid or '').strip()
         cached = self.get_cached_conversation_cid(toid_text)
@@ -16952,17 +17111,47 @@ class XianyuLive:
         except Exception as lookup_error:
             logger.debug(f"【{self.cookie_id}】聊天记录查询会话ID失败: {self._safe_str(lookup_error)}")
 
-        # 3) 用主连接发起 create_chat，等待消息循环回填缓存
+        # ④ 主连接发起 create_chat，并**读取它的响应**（2026-10-13 重构）。
+        #    为什么改：旧实现"只发不等"，平台若把会话放在 create 的**响应**里（而不是另外推一帧），
+        #    我们永远学不到 cid —— 实测 10-11 起正是这个症状（每次固定 20 秒后超时）。
+        #    上游参考实现正是"注册 mid → 发送 → 等响应 → 多形状解析"。
         ws = self.ws
         if not ws or getattr(ws, 'closed', False):
             logger.warning(f"【{self.cookie_id}】主连接不可用，无法通过主连接获取会话ID")
             return None
+        deadline = time.time() + max(3.0, float(timeout or 20.0))
+
+        create_response = None
         try:
-            await self.create_chat(ws, toid, item_id)
+            create_response = await self._request_lwp_on_current_ws(
+                "/r/SingleChatConversation/create",
+                self._build_create_chat_body(toid_text, item_id),
+                timeout=int(max(3.0, min(10.0, (deadline - time.time()) * 0.6))),
+            )
         except Exception as create_error:
             logger.warning(f"【{self.cookie_id}】主连接 create_chat 失败: {self._safe_str(create_error)}")
-            return None
-        deadline = time.time() + max(3.0, float(timeout))
+
+        cid_from_response = self._extract_cid_from_create_chat_response(create_response)
+        if cid_from_response:
+            self._learn_conversation_cid(toid_text, cid_from_response, source="create_chat_response")
+            logger.warning(
+                f"【{self.cookie_id}】从 create_chat **响应**直接拿到会话ID: "
+                f"peer={toid_text}, cid={cid_from_response}"
+            )
+            return cid_from_response
+        if isinstance(create_response, dict):
+            logger.warning(
+                f"【{self.cookie_id}】create_chat 响应里没有 cid: code={create_response.get('code')}, "
+                f"body={str(create_response)[:220]}"
+            )
+
+        # ⑤ 会话列表反查（补"账号掉线期间丢失推送"的窟窿）
+        cid_from_list = await self._find_cid_in_conversations(toid_text, deadline=deadline)
+        if cid_from_list:
+            self._learn_conversation_cid(toid_text, cid_from_list, source="conversation_list")
+            return cid_from_list
+
+        # ⑥ 旧兜底：等主循环把推送的会话帧写进缓存（用剩余时间）
         while time.time() < deadline:
             cached = self.get_cached_conversation_cid(toid_text)
             if cached:

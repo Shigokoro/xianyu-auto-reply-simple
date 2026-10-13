@@ -63,10 +63,31 @@ class DiagnosticsSourceTest(unittest.TestCase):
         seg = ast.get_source_segment(self.src, fn) or ""
         self.assertIn('"lwp": "/r/SingleChatConversation/create"', seg,
                       "create_chat 的 lwp 路径不得改动（改协议是本轮明确不做的）")
-        self.assertIn('"pairFirst"', seg)
-        self.assertIn('"pairSecond"', seg)
-        self.assertIn('"itemId"', seg)
         self.assertIn("generate_mid()", seg, "mid 生成方式不得改动")
+        self.assertIn("_build_create_chat_body(", seg,
+                      "请求体必须走唯一实现 _build_create_chat_body（两条路共用同一份载荷）")
+        self.assertIn("return mid", seg, "create_chat 应返回 mid（供上层按 mid 等响应/排查）")
+        builder = ast.get_source_segment(self.src, self._fn("_build_create_chat_body")) or ""
+        for key in ('"pairFirst"', '"pairSecond"', '"bizType"', '"itemId"', '"appVersion"', '"platform"'):
+            self.assertIn(key, builder, "请求体缺少 %s" % key)
+
+    def test_tap_is_registered_in_the_real_send_paths(self):
+        """★ 2026-10-13 教训：第一版 tap 登记被 edit 锚点误插到 `init()`（/reg 帧）里，
+        而当时的守卫**只断言"没破坏什么"**，于是全绿却没验到意图（假绿）。
+        这里把「登记必须出现在哪两个函数里、且不得出现在 init」写成会失败的断言。"""
+        create_seg = ast.get_source_segment(self.src, self._fn("create_chat")) or ""
+        lwp_seg = ast.get_source_segment(self.src, self._fn("_request_lwp_on_current_ws")) or ""
+        init_seg = ast.get_source_segment(self.src, self._fn("init")) or ""
+        self.assertIn("_note_diag_frame_tap(", create_seg,
+                      "create_chat 里必须登记 tap（否则等不到 create 的响应证据）")
+        self.assertIn("_note_diag_frame_tap(mid, lwp)", lwp_seg,
+                      "按 mid 等响应的 LWP 请求也必须登记 tap")
+        self.assertNotIn("_note_diag_frame_tap", init_seg,
+                         "tap 登记**不得**出现在 init()（/reg）里 —— 那是误插，不是意图")
+        # 登记必须在 send 之前（否则响应可能先到而被丢掉）
+        self.assertLess(create_seg.find("_note_diag_frame_tap("),
+                        create_seg.find("await ws.send("),
+                        "create_chat 的 tap 登记必须在发送之前")
 
     # ② ------------------------------------------------------------------
     def test_tap_call_in_main_is_exception_guarded(self):
@@ -120,6 +141,26 @@ class DiagnosticsSourceTest(unittest.TestCase):
         self.assertIn("len(taps) > 20", note, "tap 的 mid 集合必须有上界（避免长期累积）")
 
     # ⑤ ------------------------------------------------------------------
+    def test_resolver_layers_order(self):
+        """解析层次顺序即正确性：④ create 等响应取 cid → ⑤ 会话列表反查 → ⑥ 等推送兜底。"""
+        seg = ast.get_source_segment(self.src, self._fn("request_conversation_cid")) or ""
+        i_create = seg.find("_request_lwp_on_current_ws(")
+        i_resp = seg.find("_extract_cid_from_create_chat_response(")
+        i_list = seg.find("_find_cid_in_conversations(")
+        i_wait = seg.find("等待会话ID超时")
+        for name, pos in (("create 等响应", i_create), ("从响应取 cid", i_resp),
+                          ("会话列表反查", i_list), ("等推送兜底", i_wait)):
+            self.assertNotEqual(pos, -1, "缺少解析层次: %s" % name)
+        self.assertLess(i_create, i_resp)
+        self.assertLess(i_resp, i_list, "会话列表反查应在响应解析之后（先便宜、后昂贵）")
+        self.assertLess(i_list, i_wait, "等推送兜底必须留到最后")
+        self.assertIn("_build_create_chat_body(", seg,
+                      "create 请求体必须复用唯一实现（否则两条路会分叉）")
+        self.assertIn('source="create_chat_response"', seg, "必须标记证据来源")
+        self.assertIn('source="conversation_list"', seg, "必须标记证据来源")
+        self.assertNotIn("await self.create_chat(", seg,
+                         "解析主路应走等响应版本；create_chat（只发不等）不再用于本函数")
+
     def test_single_definitions(self):
         for name in ("_tap_diag_frame", "_note_diag_frame_tap", "create_chat"):
             count = sum(1 for n in ast.walk(self.tree)
@@ -191,6 +232,49 @@ class DiagnosticsBehaviorTest(unittest.TestCase):
                 obj._tap_diag_frame(bad, bad if isinstance(bad, dict) else {})
             except Exception as exc:                      # pragma: no cover
                 self.fail("畸形帧不得抛出（会打断消息处理）: %r -> %r" % (bad, exc))
+
+    # ---- 多形状解析：上游实测 5 种（2026-10-13 对齐 zhinianboke） ----
+    def test_extract_cid_from_all_known_shapes(self):
+        obj = self._bare_live()
+        cases = [
+            ("形状1 body[0].singleChatConversation",
+             [{"singleChatConversation": {"cid": "111@goofish"}}], "111"),
+            ("形状2 body[0].singleChatUserConversation.singleChatConversation",
+             [{"singleChatUserConversation": {"singleChatConversation": {"cid": "222@goofish"}}}], "222"),
+            ("形状3 body[0].data.singleChatConversation",
+             [{"data": {"singleChatConversation": {"cid": "333@goofish"}}}], "333"),
+            ("形状4 body[0] 本身就是会话对象",
+             [{"cid": "444@goofish"}], "444"),
+            ("形状5 body 不是数组",
+             {"singleChatConversation": {"cid": "555@goofish"}}, "555"),
+            ("完整响应（含 body 键）",
+             {"code": 200, "body": [{"singleChatUserConversation": {"singleChatConversation": {"cid": "666@goofish"}}}]}, "666"),
+        ]
+        for label, payload, expect in cases:
+            self.assertEqual(obj._extract_cid_from_create_chat_response(payload), expect, label)
+
+    def test_unknown_shapes_yield_no_cid(self):
+        obj = self._bare_live()
+        for payload in ({}, [], None, "x", {"code": 400, "body": []}, [{"foo": "bar"}], {"cid": ""}):
+            self.assertEqual(obj._extract_cid_from_create_chat_response(payload), "",
+                             "未知/空形状不得给出 cid（宁可失败，也不发错会话）: %r" % (payload,))
+
+    def test_peer_uid_extraction(self):
+        obj = self._bare_live()          # myid = "111"
+        self.assertEqual(
+            obj._conversation_peer_uid({"cid": "1", "pairFirst": "222@goofish", "pairSecond": "111@goofish"}),
+            "222")
+        self.assertEqual(
+            obj._conversation_peer_uid({"cid": "2", "extension": {"pairFirst": "111@goofish", "pairSecond": "333@goofish"}}),
+            "333")
+        self.assertEqual(obj._conversation_peer_uid({}), "", "没有 pair 信息时必须返回空串")
+        self.assertEqual(obj._conversation_peer_uid(None), "")
+
+    def test_cid_strips_suffix(self):
+        obj = self._bare_live()
+        self.assertEqual(obj._conversation_cid({"cid": "67679587585@goofish"}), "67679587585")
+        self.assertEqual(obj._conversation_cid({"id": "99887766"}), "99887766")
+        self.assertEqual(obj._conversation_cid({}), "")
 
 
 if __name__ == "__main__":

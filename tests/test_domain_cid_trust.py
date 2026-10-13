@@ -90,11 +90,18 @@ class TestConversationCidTrust(unittest.TestCase):
         self.assertIn("source", body, "必须记录证据来源，便于排查")
 
     def test_all_learn_sites_are_evidence_based(self):
-        """每一处学习调用都必须带 source，且 source 限定在三种证据内。"""
+        """每一处学习调用都必须带 source，且 source 限定在**平台给出的证据**之内。"""
         sources = re.findall(r'_learn_conversation_cid\(\s*[^)]*?source="([a-z_]+)"', self.app)
         self.assertGreaterEqual(len(sources), 3, "应至少有三处基于证据的学习点")
-        allowed = {"platform_conversation_frame", "inbound_chat_message",
-                   "delivery_landed", "auto_delivery_landed"}
+        allowed = {
+            "platform_conversation_frame",   # 平台推送的 singleChatConversation
+            "inbound_chat_message",          # 买家真实入站消息
+            "delivery_landed",               # 发送后"内容已进入会话"的回执
+            "auto_delivery_landed",
+            # ★ 2026-10-13 新增（对齐上游参考实现）：
+            "create_chat_response",          # create_chat 的**响应**（由 mid 匹配保证归属本次请求）
+            "conversation_list",             # 会话列表反查（**严格校验 pair 含本买家**才采用）
+        }
         for src in sources:
             self.assertIn(src, allowed, "未知的证据来源: " + src)
 
