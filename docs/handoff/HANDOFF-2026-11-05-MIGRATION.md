@@ -28,21 +28,24 @@
 
 | 位置 | 状态 | 判据 |
 |---|---|---|
-| 仓库 `master` | `a8b3512`（本文件之前的最新提交） | `git log --oneline -1` |
+| 仓库 `master` | `6ddec25`（迁移后收尾提交；本文件所在的提交之后可能还有新提交，一律以 `git log --oneline -1` 为准） | `git log --oneline -1` |
 | 门禁 | **999 用例全过**（多次运行，数字不同别混） | 迁移前 `Ran 999 tests in 385.031s`；迁移后新工作区 `376.635s`（11-05 00:56）与 `380.367s`（11-05 01:14，`EXITCODE=0` 机器直写）；AST 206/191+15、路由 206/206、残留 `{}` |
 | 部署源 `/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple` | 与仓库一致，`XianyuAutoAsync.py` md5 `5307bfc87b639479d9c11541a7f53418` | `tools/push.ps1 -Files …` 回执 |
-| 生产容器 `xianyu-auto-reply-simple` | **仍跑旧代码**（md5 `72621b75…`，10-13 的构建）；容器 10-06 创建、10-30 16:03Z 启动 | 未重启 |
+| 生产容器 `xianyu-auto-reply-simple` | **已于 2026-11-05 02:48:36 重启**（`State.StartedAt=2026-11-04T18:48:36.18083119Z`），`Health=healthy`；镜像 `sha256:066965fb8f11…` 未变（代码走 bind mount，不重建镜像） | `docker inspect`；证据 `_xianyu-probe/deploy-2026-11-05.txt` |
 
-> ★ **结论：`a8b3512` 的修复（巡检恢复 900 秒）已提交、已推送、但未生效。**
-> 需重启容器才生效；重启属于生产变更，按 `docs/DESIGN-REQUIREMENTS.md` §1 须用户确认。
+> ★ **结论：`a8b3512` 的修复（巡检恢复 900 秒）已提交、已推送，容器已于 2026-11-05 02:48:36 重启。**
+> 重启前后对比：重启前运行进程是 10-31 启动的旧模块（应用日志 02:34 仍打「本轮间隔将调整为 3600 秒」），
+> 盘上代码三条路径 md5 一致（`5307bfc8…`）。重启后按 `_xianyu-probe/restart-check.ps1` 与
+> `/app/logs/xianyu_<日期>.log` 是否再出现 `本轮间隔将调整为` 判定；证据见 `_xianyu-probe/deploy-2026-11-05.txt`。
+> 注意：**6 小时 session 过期退避是另一个机制，重启不解决**（见证据档案 §6 与 `_xianyu-probe/a8b3512-assessment.md` §7）。
 
 ---
 
 ## 3. 未完成目标（按优先级）
 
-1. **让 900 秒巡检生效**（提交已在，缺一次重启 + 重启后验收）。
+1. ~~**让 900 秒巡检生效**（提交已在，缺一次重启 + 重启后验收）~~ —— **已于 2026-11-05 02:48:36 重启并 healthy**。
    验收：`_xianyu-probe/restart-check.ps1`；并在日志里确认不再出现
-   `本轮间隔将调整为 1800/3600 秒`。
+   `本轮间隔将调整为 1800/3600 秒`。证据：`_xianyu-probe/deploy-2026-11-05.txt`。
 2. **入站消息通道断流**（见证据档案）：先做「`/reg` 应答检查 + 入站帧打点」，
    再重启观察 413/442 字节那两帧的 `code`/`body`。
    这是本次迁移最核心的待办——修好它，发货可从「最多 15 分钟」降到秒级，自动回复也能复活。
@@ -88,7 +91,7 @@
 | 脚本 | 用途 |
 |---|---|
 | `container-run.ps1` | 本机脚本上传到容器执行（`.py` / `.sh` 都支持） |
-| `restart-check.ps1` | 重启后验收：`GET /cookies`、`GET /`、账号状态、`/health` |
+| `restart-check.ps1` | 重启后验收：`GET /cookies`、`GET /`、账号状态、`/health`。⚠ ①② 两项在 PS 5.1 下会因 `Invoke-WebRequest`/`$r2.Content` 报空状态码或 `Object reference not set`，**不代表服务异常**；以 ③④ + 服务端日志（`GET /cookies - 200`）+ `-UseBasicParsing` 直连为准 |
 | `sync-measure.ps1` | 面板对账计时（`POST /api/orders/history-sync` + 轮询） |
 | `collect_evidence.py` | 入站帧/锚点普查（本次证据 A 的产出） |
 | `framecensus.py` | 帧尺寸分布（读 zip） |
