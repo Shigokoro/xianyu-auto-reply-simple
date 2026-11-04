@@ -14,7 +14,7 @@
 [CmdletBinding()]
 param(
     [string]$RshPath   = 'C:\Users\Shigokoro\dsh-work\rsh.ps1',
-    [string]$L4Repo    = 'G:\AI\dsh_projectWorkArea\xianyu-auto-reply-simple',
+    [string]$L4Repo    = 'G:\AI\DSH\projectArea_xianyu-auto-reply-simple\xianyu-auto-reply-simple',
     [string]$L4Dir     = '/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple',
     [string]$ProdDir   = '/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple-data',
     [string]$ProdEnvDump = 'C:\Users\Shigokoro\dsh-work\_prod_env.txt',

@@ -80,7 +80,7 @@ NAS 上现在是**两个平级目录**，名字自解释：
 | `/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple/` | **代码**（bind 到容器 `/app`）。含唯一一份 `Dockerfile` + `docker-compose.yml` |
 | `/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple-data/` | **数据**：`data`(库) / `logs` / `browser_data` / `trajectory_history` / `uploads`(→ `/app/static/uploads`) / `backups` / `global_config.yml` |
 
-本地仓库：`G:\AI\dsh_projectWorkArea\xianyu-auto-reply-simple`（纯本地仓库，**无 git remote**）。
+本地仓库：`G:\AI\DSH\projectArea_xianyu-auto-reply-simple\xianyu-auto-reply-simple`（纯本地仓库，**无 git remote**）。
 Windows 侧 `Z:\_NAS\_config\xianyu-auto-reply-simple` 映射到上面的代码目录，供 `tools/gate.ps1` 做部署源对账。
 
 **迁移前做了什么**（别省这一步）：

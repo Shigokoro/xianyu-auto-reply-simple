@@ -169,7 +169,7 @@ if reg_code != 200:
 ```powershell
 # 容器内帧/锚点普查（只读）
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File _xianyu-probe/container-run.ps1 `
-  -Local 'G:\AI\dsh_projectWorkArea\_xianyu-probe\collect_evidence.py' -TimeoutSec 240
+  -Local 'G:\AI\DSH\projectArea_xianyu-auto-reply-simple\_xianyu-probe\collect_evidence.py' -TimeoutSec 240
 
 # 数据库证据（只读副本，需先把生产库 + -wal/-shm 复制到 _xianyu-probe/xianyu_data.copy.db）
 python _xianyu-probe/db_evidence_1105.py

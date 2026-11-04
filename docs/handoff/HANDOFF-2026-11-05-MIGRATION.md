@@ -29,7 +29,7 @@
 | 位置 | 状态 | 判据 |
 |---|---|---|
 | 仓库 `master` | `a8b3512`（本文件之前的最新提交） | `git log --oneline -1` |
-| 门禁 | **999 用例 7/7 PASS** | `Ran 999 tests in 385.031s`、AST 206/191+15、路由 206/206、残留 `{}` |
+| 门禁 | **999 用例全过**（多次运行，数字不同别混） | 迁移前 `Ran 999 tests in 385.031s`；迁移后新工作区 `376.635s`（11-05 00:56）与 `380.367s`（11-05 01:14，`EXITCODE=0` 机器直写）；AST 206/191+15、路由 206/206、残留 `{}` |
 | 部署源 `/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple` | 与仓库一致，`XianyuAutoAsync.py` md5 `5307bfc87b639479d9c11541a7f53418` | `tools/push.ps1 -Files …` 回执 |
 | 生产容器 `xianyu-auto-reply-simple` | **仍跑旧代码**（md5 `72621b75…`，10-13 的构建）；容器 10-06 创建、10-30 16:03Z 启动 | 未重启 |
 
@@ -59,7 +59,7 @@
 
 | 项 | 值 / 命令 |
 |---|---|
-| 仓库 | `G:\AI\dsh_projectWorkArea\xianyu-auto-reply-simple`（git，无 remote，本地即权威） |
+| 仓库 | `G:\AI\DSH\projectArea_xianyu-auto-reply-simple\xianyu-auto-reply-simple`（git，无 remote，本地即权威） |
 | 部署源 | NAS `10.0.0.1` 的 `/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple`；`Z:` 盘映射同一目录 |
 | 容器 | `xianyu-auto-reply-simple`；`/app` 是部署目录的 **bind mount**（push 后容器用例立即读新码，运行进程需重启） |
 | 面板 | `http://10.0.0.1:8090`（口令见 `docs/deployment.md`，勿写入新文档） |

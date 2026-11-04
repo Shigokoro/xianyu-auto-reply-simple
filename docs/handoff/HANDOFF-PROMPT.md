@@ -27,7 +27,7 @@
 
 | 项 | 值 |
 |---|---|
-| 本地仓库 | `G:\AI\dsh_projectWorkArea\xianyu-auto-reply-simple`（**纯本地、无 git remote**，master 分支） |
+| 本地仓库 | `G:\AI\DSH\projectArea_xianyu-auto-reply-simple\xianyu-auto-reply-simple`（**纯本地、无 git remote**，master 分支） |
 | NAS 代码目录 | `/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple`（bind 到容器 `/app`） |
 | NAS 数据目录 | `/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple-data/`（`data`/`logs`/`browser_data`/`trajectory_history`/`uploads`/`backups`/`global_config.yml`） |
 | Windows 映射 | `Z:\_NAS\_config\xianyu-auto-reply-simple`（门禁做部署源对账用；`Test-Path` 为 True） |
