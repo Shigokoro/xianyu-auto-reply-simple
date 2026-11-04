@@ -38,6 +38,9 @@
 > 盘上代码三条路径 md5 一致（`5307bfc8…`）。重启后按 `_xianyu-probe/restart-check.ps1` 与
 > `/app/logs/xianyu_<日期>.log` 是否再出现 `本轮间隔将调整为` 判定；证据见 `_xianyu-probe/deploy-2026-11-05.txt`。
 > 注意：**6 小时 session 过期退避是另一个机制，重启不解决**（见证据档案 §6 与 `_xianyu-probe/a8b3512-assessment.md` §7）。
+> 2026-11-05 `ac19583` 给它加了**解除路径**：`_execute_cookie_refresh` 里「刷新链路确认恢复可用」时清零并打
+> `解除近期订单巡检退避`。该路径要等一次真实的会话恢复才会触发，本轮观察窗口内未触发，目前只有
+> `tests/test_watchdog_backoff_reset.py` 覆盖。
 
 ---
 
@@ -46,9 +49,11 @@
 1. ~~**让 900 秒巡检生效**（提交已在，缺一次重启 + 重启后验收）~~ —— **已于 2026-11-05 02:48:36 重启并 healthy**。
    验收：`_xianyu-probe/restart-check.ps1`；并在日志里确认不再出现
    `本轮间隔将调整为 1800/3600 秒`。证据：`_xianyu-probe/deploy-2026-11-05.txt`。
-2. **入站消息通道断流**（见证据档案）：先做「`/reg` 应答检查 + 入站帧打点」，
-   再重启观察 413/442 字节那两帧的 `code`/`body`。
-   这是本次迁移最核心的待办——修好它，发货可从「最多 15 分钟」降到秒级，自动回复也能复活。
+2. **入站消息通道断流**（见证据档案）—— **第一阶段已完成（`ac19583`，2026-11-05 03:23 重启生效）**：
+   `/reg` 应答现在会被读出来落盘。实测 `code=200 / 410 字节 /
+   body={'unitName': 'PNM', 'cookie': '', 'timestamp': …, 'isFromChina': False}`，
+   见证据档案 §9。**结论：注册本身成功，断流不是注册失败造成**；下一步是换 ua 做 A/B（§7 #2）。
+   这也是本次迁移最核心的待办——修好它，发货可从「最多 15 分钟」降到秒级，自动回复也能复活。
 3. **兜底方案（与 2 独立）**：轮询会话列表 → 拉消息
    （`/r/Conversation/listNewestPagination` 已有实现 `_find_cid_in_conversations`；
    `/r/MessageManager/listUserMessages` 需按 cid 拉）。代价是平台请求量上升，需用户拍板。
