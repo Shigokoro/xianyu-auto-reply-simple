@@ -14684,6 +14684,9 @@ class XianyuLive:
         self.clear_init_auth_failure_state(self.cookie_id)
         self.init_auth_failures = 0
 
+        # ★ 2026-11-05：给 /reg 留一个可认领的 mid —— 收帧循环（main 里 init 返回后才起）
+        #   靠它把「注册应答」认出来；init() 本身不阻塞等应答（读循环尚未运行）。
+        reg_mid = generate_mid()
         msg = {
             "lwp": "/reg",
             "headers": {
@@ -14695,10 +14698,11 @@ class XianyuLive:
                 "wv": "im:3,au:3,sy:6",
                 "sync": "0,0;0;0;",
                 "did": self.device_id,
-                "mid": generate_mid()
+                "mid": reg_mid
             }
         }
         await ws.send(json.dumps(msg))
+        self._reg_ack_state = {"mid": reg_mid, "sent_at": time.time(), "logged": False}
         await asyncio.sleep(1)
         current_time = int(time.time() * 1000)
         msg = {
@@ -14718,7 +14722,9 @@ class XianyuLive:
             ]
         }
         await ws.send(json.dumps(msg))
-        logger.info(f'【{self.cookie_id}】连接注册完成')
+        logger.info(
+            f'【{self.cookie_id}】连接注册已完成（已发 /reg，mid={reg_mid}），等待注册应答'
+        )
 
     async def _ack_lwp_message(self, ws, message: dict) -> None:
         try:
@@ -14755,6 +14761,89 @@ class XianyuLive:
         except Exception as e:
             logger.debug(f"【{self.cookie_id}】分发LWP响应失败: {self._safe_str(e)}")
             return False
+
+    def _observe_reg_ack(self, raw_message, message_data: dict) -> None:
+        """★ 2026-11-05：把 `/reg` 的应答拿出来记一笔（只观测，不改控制流）。
+
+        为什么这么绕：`init()` 发完 `/reg` 就无条件打「连接注册完成」，平台的应答
+        从来没有落盘 —— 重连后到底是注册成功还是被拒，日志里看不出来，入站断流
+        排查就卡在这里。而收帧循环在 `init()` 返回**之后**才起（`main` 里
+        `await self.init(websocket)` 在 `async for message in websocket:` 之前），
+        所以在 init() 里等 future 会死等。改为「init() 留 mid 记号、收帧时认领」。
+
+        mid 命中即应答；平台若不回带 mid，用「状态未清 + 帧带 code + 10 秒窗口 +
+        排除心跳 mid」认得「疑似」——日志里写明「疑似」，不当成确定结论。
+        """
+        try:
+            state = getattr(self, "_reg_ack_state", None)
+            if not state or state.get("logged"):
+                return
+            # 窗口 10 秒：init() 里还有 1 秒 sleep + ackDiff 要发，收帧循环是 init()
+            # 返回后才起，留足余量；超过窗口就说明这轮没等到，交给下一轮 /reg 覆盖。
+            if time.time() - float(state.get("sent_at") or 0) > 10.0:
+                return
+            if not isinstance(message_data, dict):
+                return
+            headers = message_data.get("headers") or {}
+            mid = str(headers.get("mid") or "")
+            expected = str(state.get("mid") or "")
+            code = message_data.get("code")
+            body = message_data.get("body")
+            try:
+                frame_bytes = len(raw_message) if raw_message else 0
+            except Exception:
+                frame_bytes = 0
+
+            # 心跳帧/心跳应答一律不算（否则会把心跳的 200 误记成注册成功）
+            if str(message_data.get("lwp") or "") == "/!":
+                return
+            if mid != expected:
+                pending_hb = getattr(self, "pending_heartbeat_mids", None)
+                if bool(mid) and (
+                    mid == str(getattr(self, "last_sent_heartbeat_mid", "") or "")
+                    or (pending_hb is not None and mid in pending_hb)
+                ):
+                    return
+
+            matched = mid == expected
+            if not matched and code is None:
+                # 既不是 /reg 的 mid、也没有 code：把「注册后首帧」原样记一次。
+                # 这一帧就是排查要的东西（内容未知），先落盘再判断。
+                if state.get("saw_unknown"):
+                    return
+                state["saw_unknown"] = True
+                logger.info(
+                    f"【{self.cookie_id}】/reg 后首帧（无 code 字段）: "
+                    f"帧={frame_bytes}字节 头部={self._safe_str(raw_message)[:160]}"
+                )
+                return
+
+            body_preview = self._safe_str(body)[:200]
+            try:
+                code_ok = int(code) == 200
+            except Exception:
+                code_ok = False
+            prefix = "注册应答" if matched else "疑似注册应答（mid 未回带）"
+            state["logged"] = True
+            state["code"] = code
+            state["mid"] = mid or expected
+            if code is None:
+                logger.warning(
+                    f"【{self.cookie_id}】⚠️ {prefix} 命中但没有 code 字段: "
+                    f"帧={frame_bytes}字节 body={body_preview}"
+                )
+            elif code_ok:
+                logger.info(
+                    f"【{self.cookie_id}】{prefix}: code={code} mid={mid or expected} "
+                    f"帧={frame_bytes}字节 body={body_preview}"
+                )
+            else:
+                logger.warning(
+                    f"【{self.cookie_id}】⚠️ {prefix} 返回非200: code={code} "
+                    f"mid={mid or expected} 帧={frame_bytes}字节 body={body_preview}"
+                )
+        except Exception as e:
+            logger.debug(f"【{self.cookie_id}】注册应答观测失败: {self._safe_str(e)}")
 
     async def _request_lwp_on_current_ws(self, lwp: str, body: list, timeout: int = 10):
         ws = self.ws
@@ -15631,6 +15720,14 @@ class XianyuLive:
                 if clear_message_received_flag:
                     # 仅在刷新链路确认恢复可用后，才清空消息接收标志。
                     self.last_message_received_time = 0
+                    # ★ 2026-11-05：同一判据下解除「近期订单巡检 6 小时退避」。
+                    #   原实现只在 permission_denied / session_expired 时置 6 小时，
+                    #   却没有解除路径 —— session 恢复后巡检仍被卡到满 6 小时。
+                    if getattr(self, '_recent_order_watchdog_disabled_until', 0):
+                        self._recent_order_watchdog_disabled_until = 0
+                        logger.warning(
+                            f"【{self.cookie_id}】刷新链路已确认恢复，解除近期订单巡检退避"
+                        )
                     logger.warning(f"【{self.cookie_id}】Cookie刷新完成，已清空消息接收标志")
                 else:
                     logger.warning(f"【{self.cookie_id}】Cookie刷新未确认恢复可用，保留消息接收标志")
@@ -19306,6 +19403,12 @@ class XianyuLive:
                             async for message in websocket:
                                 try:
                                     message_data = json.loads(message)
+
+                                    # ★ 2026-11-05：认领 /reg 应答（只写日志，不改控制流）
+                                    try:
+                                        self._observe_reg_ack(message, message_data)
+                                    except Exception:
+                                        pass
 
                                     # ★ S1-P3：报文的分类与分发交给 conn.router（纯函数、可单测），
                                     #   主循环只负责调用与副作用，判断顺序集中在一处。

@@ -78,6 +78,11 @@ class FakeGoofishServer:
         self.heartbeats_answered = 0
         self.heartbeats_ignored = 0
         self.events: List[Dict[str, Any]] = []
+        # ★ 2026-11-05：`/reg` 应答（真实服务端会回 {code, headers.mid}）。
+        #   reg_code 可改成非 200 以覆盖「注册被拒」的分支。
+        self.reg_code = 200
+        self.reg_acks_sent = 0
+        self.reg_acks_enabled = True
         self.default_heartbeat_mid: Optional[str] = None
 
     # ---------------- 生命周期 ----------------
@@ -159,6 +164,17 @@ class FakeGoofishServer:
                     else:
                         self.heartbeats_ignored += 1
                         self._note("heartbeat_ignored", mid=mid)
+                elif lwp == "/reg":
+                    # 真实服务端会对 /reg 回一帧 {code, headers.mid}；这里照做，
+                    # 让「注册应答被读出来」这件事在端到端测试里真的可观察。
+                    mid = str(((msg.get("headers") or {}).get("mid")) or "")
+                    self._note("reg_seen", mid=mid)
+                    if self.reg_acks_enabled and self.mode != "silent":
+                        await websocket.send(
+                            json.dumps({"code": self.reg_code, "headers": {"mid": mid}})
+                        )
+                        self.reg_acks_sent += 1
+                        self._note("reg_acked", mid=mid, code=self.reg_code)
                 else:
                     self._note("frame", lwp=lwp)
         except Exception as exc:
