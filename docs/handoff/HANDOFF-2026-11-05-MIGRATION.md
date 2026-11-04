@@ -29,9 +29,9 @@
 | 位置 | 状态 | 判据 |
 |---|---|---|
 | 仓库 `master` | 以 `git log --oneline -1` 为准（本文件自己也随提交更新，写死哈希必然立刻过期） | `git log --oneline -1` |
-| 门禁 | **999 用例全过**（多次运行，数字不同别混） | 迁移前 `Ran 999 tests in 385.031s`；迁移后新工作区 `376.635s`（11-05 00:56）与 `380.367s`（11-05 01:14，`EXITCODE=0` 机器直写）；AST 206/191+15、路由 206/206、残留 `{}` |
-| 部署源 `/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple` | 与仓库一致，`XianyuAutoAsync.py` md5 `5307bfc87b639479d9c11541a7f53418` | `tools/push.ps1 -Files …` 回执 |
-| 生产容器 `xianyu-auto-reply-simple` | **已于 2026-11-05 02:48:36 重启**（`State.StartedAt=2026-11-04T18:48:36.18083119Z`），`Health=healthy`；镜像 `sha256:066965fb8f11…` 未变（代码走 bind mount，不重建镜像） | `docker inspect`；证据 `_xianyu-probe/deploy-2026-11-05.txt` |
+| 门禁 | **1,014 用例全过**（11-05 03:26–03:33 那次，提交 `ac19583` 之后；此前是 999） | `_xianyu-probe/gate-final-raw.txt`：`GATE_PASS=7 / FAIL=0 / SKIP=0 / GATE_RAN_TESTS=1014 / GATE_VERDICT=PASS`；历史数字（385.031s 迁移前 / 376.635s / 380.367s）是更早的 999 用例运行，别混 |
+| 部署源 `/mnt/sda1/_NAS/_config/xianyu-auto-reply-simple` | 与仓库一致；`XianyuAutoAsync.py` md5 **`660dca68939fe36f5008f8d94ffa7917`**（2026-11-05 03:2x 推 `ac19583` 之后）。历史值：`a8b3512` 时代是 `5307bfc87b639479d9c11541a7f53418` | `tools/push.ps1 -Files …` 回执 + 远端 `md5sum` 逐个比对（4/4 一致） |
+| 生产容器 `xianyu-auto-reply-simple` | **最近一次重启 2026-11-05 03:22:57**（`State.StartedAt=2026-11-04T19:22:57.77029809Z`，`Health=healthy`，`RestartCount=0`）；镜像 `sha256:066965fb8f11…` 未变（代码走 bind mount，不重建）。此前一次是 02:48:36 | `docker inspect`；证据 `_xianyu-probe/deploy-2026-11-05.txt` 与 `_xianyu-probe/observe-inbound-fix-stdout.txt` |
 
 > ★ **结论：`a8b3512` 的修复（巡检恢复 900 秒）已提交、已推送，容器已于 2026-11-05 02:48:36 重启。**
 > 重启前后对比：重启前运行进程是 10-31 启动的旧模块（应用日志 02:34 仍打「本轮间隔将调整为 3600 秒」），
@@ -138,7 +138,11 @@
   docs/handoff/EVIDENCE-2026-11-05-INBOUND-CHANNEL.md
 然后按 docs/DESIGN-REQUIREMENTS.md 的纪律开工：
   第一件事跑门禁确认基线（注意 PS 5.1 要传 -RepoRoot），再动手。
-当前最高优先级：入站消息通道断流（平台从 2026-09-14 起不再推送业务帧），
-已定位到 /reg 注册应答被忽略；下一步是加应答检查与帧打点，需要一次重启观察。
+当前最高优先级：入站消息通道断流（平台从 2026-09-14 起不再推送业务帧）。
+  `/reg` 应答检查已于 11-05 落地（ac19583，03:22:57 重启生效）：实测 code=200、410/411 字节，
+  body 只有 unitName/cookie/timestamp/isFromChina —— 注册本身成功，断流不是注册被拒。
+  下一步是换 ua（133 → 146）做 A/B，前后都能从日志 `注册应答: code=…` 看到结果。
 其次：a8b3512（巡检恢复 900 秒）已于 2026-11-05 02:48:36 重启生效，不用再等重启窗口。
+另外：6 小时 session 退避现在有解除路径（ac19583），要等一次真实的会话恢复才会打
+  `解除近期订单巡检退避`；今天日志里该行与 `近期订单巡检处于退避中` 都是 0。
 ```
