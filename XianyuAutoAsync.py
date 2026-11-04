@@ -6083,19 +6083,22 @@ class XianyuLive:
         logger.warning(f"【{self.cookie_id}】订单接口兜底未在前 {safe_limit} 笔订单中找到 {target_order_id}")
         return None, None
 
-    def _recent_order_watchdog_interval(self) -> float:
-        """近期订单巡检的**本轮间隔**（P5，2026-10-13）。
+    # ★ 2026-11-04 撤销 P5（900→1800→3600 空闲退避）—— 它是**发货延迟**的直接原因。
+    #   证据（生产 2026-11-04）：当日 `检测到自动发货触发消息` = **0** 次，3 笔发货的
+    #   reason 全是 `recent_order_watchdog 自动发货步骤发送成功` ⇒ 巡检是当前**唯一**的
+    #   新订单发现路径。把巡检间隔拉长到 1800/3600 秒 = 把"新订单被发现"推迟到最多 60 分钟。
+    #   实测（DB paid_at → sent_at）：上线退避后 10-29 48 分、11-01 46/59 分、11-04 49/50 分；
+    #   10-13 之前固定 900 秒时最大 14 分钟。发货时效优先 ⇒ 间隔固定，**不得按空闲退避**。
+    _RECENT_ORDER_WATCHDOG_INTERVAL = 900.0
 
-        默认 900 秒；连续 ≥2 轮"平台列表无变化且无待发货候选"→ 1800 秒；≥4 轮 → 3600 秒。
-        任何变化或出现 pending_ship 候选都会把空闲计数归零（见 `_recover_recent_missing_orders`），
-        因此退避只发生在真正空闲时，不会拖慢有单可发的场景。
+    def _recent_order_watchdog_interval(self) -> float:
+        """近期订单巡检间隔（秒）：固定 15 分钟。
+
+        它同时是新订单的**发现延迟上限**（见上方常量注释），因此不允许任何退避；
+        需要更短的发现延迟时改这一个常量，并同步 `tests/test_recent_watchdog_latency.py`
+        里的上限断言。
         """
-        idle_cycles = int(getattr(self, '_recent_order_watchdog_idle_cycles', 0) or 0)
-        if idle_cycles >= 4:
-            return 3600.0
-        if idle_cycles >= 2:
-            return 1800.0
-        return 900.0
+        return self._RECENT_ORDER_WATCHDOG_INTERVAL
 
     async def _recover_recent_missing_orders(self, max_orders: int = 30) -> int:
         from db_manager import db_manager
@@ -6128,34 +6131,9 @@ class XianyuLive:
                 f"candidates={len(candidates)}"
             )
 
-            # ★ P5（2026-10-13）：**空闲退避判据**。
-            #   列表指纹（订单号+状态）与上一轮完全相同、且**没有任何待发货候选**时，
-            #   才累加空闲计数（对应把巡检间隔从 900 秒拉长到 1800 / 3600 秒）；
-            #   只要有变化、或有 pending_ship 候选，立即归零回到 900 秒 ——
-            #   发货时效优先，退避只在真正空闲（无单可发）时生效。
-            fingerprint = tuple(
-                (str(item.get('order_id') or '').strip(),
-                 str(item.get('order_status') or '').strip())
-                for item in candidates
-            )
-            has_pending_candidate = any(
-                normalize_order_history_status(item.get('order_status')) == 'pending_ship'
-                for item in candidates
-            )
-            if has_pending_candidate or fingerprint != getattr(
-                self, '_recent_order_watchdog_last_fingerprint', None
-            ):
-                self._recent_order_watchdog_idle_cycles = 0
-            else:
-                self._recent_order_watchdog_idle_cycles = int(
-                    getattr(self, '_recent_order_watchdog_idle_cycles', 0) or 0
-                ) + 1
-                logger.info(
-                    f"【{self.cookie_id}】近期订单巡检列表无变化（第 "
-                    f"{self._recent_order_watchdog_idle_cycles} 轮空闲），"
-                    f"本轮间隔将调整为 {int(self._recent_order_watchdog_interval())} 秒"
-                )
-            self._recent_order_watchdog_last_fingerprint = fingerprint
+            # ★ 2026-11-04：此处原有的 P5「空闲退避」判据（指纹 + 空闲计数）已移除。
+            #   巡检是当前唯一的新订单发现路径，退避会直接变成发货延迟（见
+            #   `_RECENT_ORDER_WATCHDOG_INTERVAL` 的注释与 `tests/test_recent_watchdog_latency.py`）。
             for candidate in candidates:
                 order_id = str(candidate.get('order_id') or '').strip()
                 if not order_id:
@@ -15359,7 +15337,8 @@ class XianyuLive:
                     try:
                         last_recent_order_recovery = getattr(self, '_last_recent_order_recovery_time', 0)
                         current_time = time.time()
-                        # ★ P5：间隔由空闲退避决定（900 / 1800 / 3600 秒；有待发货候选时恒为 900）
+                        # ★ 间隔固定 900 秒（2026-11-04 撤销 P5 退避）：巡检是发货发现路径，
+                        #   拉长间隔 = 直接拉长"新订单被发现"的延迟（见 _RECENT_ORDER_WATCHDOG_INTERVAL）
                         if current_time - last_recent_order_recovery > self._recent_order_watchdog_interval():
                             recent_recovered_count = await self._recover_recent_missing_orders(max_orders=30)
                             if recent_recovered_count > 0:
