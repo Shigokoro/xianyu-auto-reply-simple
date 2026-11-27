@@ -2301,6 +2301,7 @@ class XianyuLive:
         self.pending_platform_confirm_retry_lock = asyncio.Lock()  # 待补确认自动重试锁
         self.last_pending_platform_confirm_retry_time = 0.0
         self.pending_platform_confirm_retry_cooldown = 60  # 1分钟内不重复自动扫描待补确认订单
+        self._delivery_failure_notify_at = {}  # ★ 2026-11-27 发货失败推送去重（order_id -> 上次推送时间）
         self.last_platform_confirm_auth_recovery_time = 0.0
         self.platform_confirm_auth_recovery_cooldown = 300  # 5分钟内不重复触发确认发货失败后的认证恢复
 
@@ -3874,15 +3875,37 @@ class XianyuLive:
             #   （AGENTS §17：不要逐个调用点补，那必然漏）。
             #   真实痛点：10-10 那笔发货失败 15 次、全程**无人知晓** ⇒ 买家等不到货 ⇒ 退货。
             if normalized_status == 'failed':
-                self._schedule_delivery_failed_notification(
-                    order_id=order_id,
-                    item_id=item_id,
-                    buyer_id=buyer_id,
-                    buyer_nick=resolved_buyer_nick,
-                    reason=reason,
-                )
+                reason_text = str(reason or '')
+                # ★ 2026-11-27（用户报「实际已发货却提示失败」）：平台确认失败 ≠ 发货失败。
+                #   卡券已发出（card_send_confirmed=True），只是平台确认没完成；这类失败每 10 分钟
+                #   重试一次，若逐次推送会把用户淹没（实测 1 小时 10 条）。
+                #   规则：确认类失败只落库、不推送；其它失败按订单 30 分钟去重。
+                confirm_only = any(k in reason_text for k in (
+                    '补确认发货失败', '平台确认发货失败', '自动确认发货失败',
+                    '卡券尚未确认发出',
+                ))
+                if not confirm_only and self._should_notify_delivery_failure(order_id):
+                    self._schedule_delivery_failed_notification(
+                        order_id=order_id,
+                        item_id=item_id,
+                        buyer_id=buyer_id,
+                        buyer_nick=resolved_buyer_nick,
+                        reason=reason,
+                    )
         except Exception as log_e:
             logger.error(f"【{self.cookie_id}】记录发货日志失败: {self._safe_str(log_e)}")
+
+    def _should_notify_delivery_failure(self, order_id=None, cooldown_sec: int = 1800) -> bool:
+        """同一订单的发货失败推送去重（内存级；重启后清零）。"""
+        key = str(order_id or '')
+        now = time.time()
+        last = self._delivery_failure_notify_at.get(key)
+        if last and (now - last) < cooldown_sec:
+            return False
+        if len(self._delivery_failure_notify_at) > 500:
+            self._delivery_failure_notify_at.clear()
+        self._delivery_failure_notify_at[key] = now
+        return True
 
     # ── 发货幂等：按**订单真实状态**判定是否需要发货（2026-10-12 用户定的判据）──────────
     #   用户原话：「需要获取订单状态，基于状态判定需不需要发货」。
@@ -4373,7 +4396,20 @@ class XianyuLive:
             or confirm_result.get('stop_confirm_retry')
         ):
             return True
-        return 'ORDER_STATUS_ERROR' in error_text or '订单状态不正确' in error_text
+        # ★ 2026-11-28：平台明确回答"订单/物流单不存在"时，补确认永远不会成功。
+        #   生产实证：订单 3316591779044163496 每轮都返回
+        #   「自动确认发货失败: B01::物流订单不存在」，而历史订单列表仍报 pending_ship；
+        #   旧代码只认 ORDER_STATUS_ERROR/订单状态不正确 ⇒ 每 30 分钟重试一次并推送一次。
+        #   这里把它归入不可重试终态，由 retry_pending_platform_confirms 落成
+        #   confirm_retry_stopped，避免无限补确认。
+        # 标记清单的唯一真源在 secure_confirm_decrypted.NON_RETRYABLE_CONFIRM_MARKERS，
+        # 两处各写一份必然改一处漏一处。
+        from secure_confirm_decrypted import NON_RETRYABLE_CONFIRM_MARKERS
+        text = str(error_text or '')
+        for marker in NON_RETRYABLE_CONFIRM_MARKERS:
+            if marker in text:
+                return True
+        return False
 
     def _mark_delivery_platform_confirm_no_longer_required(self, order_id: str, item_id: str, buyer_id: str,
                                                            delivery_meta: dict = None, reason: str = '',
@@ -4686,7 +4722,7 @@ class XianyuLive:
                     error_text = finalize_result.get('error') or '平台确认发货仍失败'
                     confirm_result = finalize_result.get('confirm_result') or {}
                     if self._is_non_retryable_platform_confirm_error(error_text, confirm_result):
-                        stop_reason = f"平台返回订单状态不正确，停止补确认重试: {error_text}"
+                        stop_reason = f"平台返回不可重试错误，停止补确认重试: {error_text}"
                         self._mark_delivery_platform_confirm_no_longer_required(
                             order_id=state_order_id,
                             item_id=state_item_id,
@@ -5637,6 +5673,10 @@ class XianyuLive:
         if not order_id:
             return False
 
+        if db_manager.is_order_dismissed(order_id):
+            logger.info(f"【{self.cookie_id}】订单已被用户删除，跳过补录: {order_id}")
+            return False
+
         existing_order = db_manager.get_order_by_id(order_id) or {}
         incoming_status = normalize_order_history_status(candidate.get('order_status'))
         order_status = self._resolve_external_order_status(
@@ -5887,10 +5927,21 @@ class XianyuLive:
         *,
         fallback_order: Optional[Dict[str, Any]] = None,
         source: str = 'order_recovery',
+        detail_verified: bool = True,
     ) -> bool:
         from db_manager import db_manager
 
         fallback_order = fallback_order or {}
+        if not detail_verified:
+            # ★ 2026-11-28：历史订单列表的 pending_ship 不能单独驱动自动发货。
+            #   生产实证：订单 3316591779044163496 详情页连续 4 次解析失败、
+            #   平台确认接口回「B01::物流订单不存在」，但列表接口始终报 pending_ship。
+            #   旧代码据此把无效订单当待发货，删除后还会被巡检插回并再次尝试发货。
+            logger.warning(
+                f"【{self.cookie_id}】{source} 详情未验证为待发货，拒绝仅凭列表状态自动发货: "
+                f"order_id={order.get('order_id')}"
+            )
+            return False
         order_id = str(order.get('order_id') or fallback_order.get('order_id') or '').strip()
         item_id = str(order.get('item_id') or fallback_order.get('item_id') or '').strip()
         buyer_id = str(order.get('buyer_id') or fallback_order.get('buyer_id') or '').strip()
@@ -5981,6 +6032,18 @@ class XianyuLive:
         if not platform_status:
             logger.warning(
                 f"【{self.cookie_id}】订单接口兜底未取到平台状态: order_id={target}, context={context}"
+            )
+            return None
+
+        if platform_status == 'pending_ship':
+            # ★ 2026-11-28：列表接口的 pending_ship 不能当作"待发货"的独立证据。
+            #   本函数只在详情页解析失败时被调用；此时列表状态可能是平台的陈旧/错误
+            #   状态（实证订单 3316591779044163496：列表 pending_ship、详情解析不出、
+            #   确认接口回「B01::物流订单不存在」）。直接写库会驱动自动发货与无限补确认。
+            #   这里只拒绝 pending_ship；shipped/completed 等终态仍照旧兜底纠正。
+            logger.warning(
+                f"【{self.cookie_id}】订单接口兜底返回 pending_ship，但详情页无法解析，"
+                f"不据此写库（避免把无效订单当待发货）: order_id={target}, context={context}"
             )
             return None
 
@@ -6131,12 +6194,21 @@ class XianyuLive:
                 f"candidates={len(candidates)}"
             )
 
+            # ★ 2026-11-28：用户手动删除过的订单不得再补录（否则删了又出现）。
+            dismissed_order_ids = db_manager.get_dismissed_order_ids(self.cookie_id)
+            if dismissed_order_ids:
+                logger.info(f"【{self.cookie_id}】近期订单巡检将跳过已忽略订单: {len(dismissed_order_ids)} 个")
+
             # ★ 2026-11-04：此处原有的 P5「空闲退避」判据（指纹 + 空闲计数）已移除。
             #   巡检是当前唯一的新订单发现路径，退避会直接变成发货延迟（见
             #   `_RECENT_ORDER_WATCHDOG_INTERVAL` 的注释与 `tests/test_recent_watchdog_latency.py`）。
             for candidate in candidates:
                 order_id = str(candidate.get('order_id') or '').strip()
                 if not order_id:
+                    continue
+
+                if order_id in dismissed_order_ids:
+                    # 用户删过的单：平台列表里可能还挂着，但不得补录/补发。
                     continue
 
                 incoming_status = normalize_order_history_status(candidate.get('order_status'))
@@ -6148,11 +6220,45 @@ class XianyuLive:
                     current_status not in {'shipped', 'completed', 'partial_success', 'partial_pending_finalize'}
                 )
 
+                detail_status = None
+                if should_refresh_detail:
+                    detail_result = await self.fetch_order_detail_info(
+                        order_id=order_id,
+                        item_id=str(candidate.get('item_id') or '').strip() or None,
+                        buyer_id=str(candidate.get('buyer_id') or '').strip() or None,
+                        sid=str(candidate.get('sid') or '').strip() or None,
+                        buyer_nick=str(candidate.get('buyer_nick') or '').strip() or None,
+                        buyer_id_source='recent_order_watchdog',
+                        force_refresh=True,
+                    )
+                    detail_status = normalize_order_history_status(
+                        (detail_result or {}).get('order_status')
+                    )
+
+                # ★ 2026-11-28：只有「详情页本轮明确解析为 pending_ship」才算待发货证据。
+                #   列表接口的 pending_ship 单独不足以驱动发货：实证订单
+                #   3316591779044163496 详情页 4 次解析失败、确认接口回
+                #   「B01::物流订单不存在」，只凭列表仍会被补录/补发，删了又被巡检插回。
+                detail_verified_pending = detail_status == 'pending_ship'
+
                 if not existing_order:
+                    # ★ 2026-11-28（用户报「删了又出现」）：详情页没解析出 pending_ship 时
+                    #   **不得补录**。旧行为是补一条 order_status=unknown 的行「保留可见性」，
+                    #   但对无效订单（实证 3316591779044163496：详情页 4 次解析失败、平台
+                    #   确认回「B01::物流订单不存在」）来说，这条行会常驻订单列表，用户删掉后
+                    #   15 分钟内又被巡检插回 —— 表现就是「删了又出现」。改为：只有详情页
+                    #   确认是待发货才写入，其余跳过（下一轮再试）。
+                    if should_refresh_detail and not detail_verified_pending:
+                        logger.warning(
+                            f"【{self.cookie_id}】近期订单巡检跳过补录: 详情未解析为 pending_ship "
+                            f"(detail_status={detail_status or 'unknown'}): order_id={order_id}"
+                        )
+                        await asyncio.sleep(0)
+                        continue
                     if self._save_recent_order_candidate(candidate):
                         logger.warning(
                             f"【{self.cookie_id}】近期订单巡检补录漏单: "
-                            f"order_id={order_id}, status={incoming_status or 'unknown'}"
+                            f"order_id={order_id}, status={candidate.get('order_status') or 'unknown'}"
                         )
                         recovered_count += 1
                 else:
@@ -6166,13 +6272,20 @@ class XianyuLive:
                     #   shipped×5 / refunding×1，自动补评价一轮都没跑起来。
                     #   合并规则交给 resolve_external_order_status（拒绝降级、拒绝未知状态），
                     #   所以只有"确实需要纠正"时才写库。
+                    #   ★ 2026-11-28：待发货场景必须用**详情页**状态做合并依据；
+                    #   详情没解析出来时不得把列表的 pending_ship 写回去。
+                    effective_incoming = detail_status if should_refresh_detail else incoming_status
                     merged_status = self._resolve_external_order_status(
                         existing_order.get('order_status'),
-                        incoming_status,
+                        effective_incoming,
                         source='recent_order_watchdog',
                     )
                     if merged_status and merged_status != current_status:
-                        if self._save_recent_order_candidate(candidate):
+                        merged_candidate = candidate
+                        if should_refresh_detail:
+                            merged_candidate = dict(candidate)
+                            merged_candidate['order_status'] = effective_incoming
+                        if self._save_recent_order_candidate(merged_candidate):
                             logger.warning(
                                 f"【{self.cookie_id}】近期订单巡检纠正订单状态: "
                                 f"order_id={order_id}, {current_status or 'missing'} -> {merged_status}"
@@ -6180,31 +6293,27 @@ class XianyuLive:
                             recovered_count += 1
 
                 if should_refresh_detail:
-                    await self.fetch_order_detail_info(
-                        order_id=order_id,
-                        item_id=str(candidate.get('item_id') or '').strip() or None,
-                        buyer_id=str(candidate.get('buyer_id') or '').strip() or None,
-                        sid=str(candidate.get('sid') or '').strip() or None,
-                        buyer_nick=str(candidate.get('buyer_nick') or '').strip() or None,
-                        buyer_id_source='recent_order_watchdog',
-                        force_refresh=True,
-                    )
                     latest_order = db_manager.get_order_by_id(order_id) or {}
                     latest_status = db_manager._normalize_order_status(latest_order.get('order_status'))
-                    if latest_status == 'pending_ship':
+                    if latest_status == 'pending_ship' and detail_verified_pending:
                         if await self._auto_deliver_recovered_pending_order(
                             latest_order,
                             fallback_order=candidate,
                             source='recent_order_watchdog',
+                            detail_verified=True,
                         ):
                             recovered_count += 1
+                    elif latest_status == 'pending_ship':
+                        logger.warning(
+                            f"【{self.cookie_id}】近期订单巡检跳过自动发货: 详情未解析为 pending_ship "
+                            f"(detail_status={detail_status or 'unknown'}): order_id={order_id}"
+                        )
                     elif latest_status and latest_status != current_status:
                         logger.info(
                             f"【{self.cookie_id}】近期订单巡检刷新后状态变化: "
                             f"order_id={order_id}, {current_status or 'missing'} -> {latest_status}"
                         )
                         recovered_count += 1
-
                 await asyncio.sleep(0)
         except asyncio.CancelledError:
             raise
@@ -6815,7 +6924,8 @@ class XianyuLive:
                         item_id=item_id,
                         error_message="发货成功",
                         chat_id=chat_id,
-                        order_id=order_id
+                        order_id=order_id,
+                        outcome='success'
                     )
                     logger.info(f'[{msg_time}] 【{self.cookie_id}】[{msg_id}] ✅ 简化消息自动发货补完成收尾成功')
                     return
@@ -6992,28 +7102,23 @@ class XianyuLive:
                         item_id=item_id,
                         error_message="发货成功",
                         chat_id=chat_id,
-                        order_id=order_id
+                        order_id=order_id,
+                        outcome='success'
                     )
                     
                     logger.info(f'[{msg_time}] 【{self.cookie_id}】[{msg_id}] ✅ 简化消息自动发货完成')
                 else:
                     logger.warning(f'[{msg_time}] 【{self.cookie_id}】[{msg_id}] ❌ 未找到匹配的发货规则或获取发货内容失败')
+                    # ★ 2026-11-27：无规则/无效订单不是「发货失败」，也不该推送告警。
+                    #   记 skipped 供面板排查即可；失败推送只留给真正的发送失败。
                     self._record_delivery_log(
                         order_id=order_id,
                         item_id=item_id,
                         buyer_id=user_id,
-                        status='failed',
+                        status='skipped',
                         reason=delivery_error or '未找到匹配的发货规则或获取发货内容失败',
                         channel='auto',
                         rule_meta=delivery_rule_meta
-                    )
-                    await self.send_delivery_failure_notification(
-                        send_user_name="买家",
-                        send_user_id=user_id,
-                        item_id=item_id,
-                        error_message="未找到匹配的发货规则或获取发货内容失败",
-                        chat_id=chat_id,
-                        order_id=order_id
                     )
 
         except Exception as e:
@@ -7833,21 +7938,21 @@ class XianyuLive:
                                 )
                             else:
                                 notify_message = f"多数量发货成功，共完成 {finalized_count}/{quantity_to_send} 个卡券"
-                            await self.send_delivery_failure_notification(send_user_name, send_user_id, item_id, notify_message, chat_id, order_id=order_id)
+                            await self.send_delivery_failure_notification(send_user_name, send_user_id, item_id, notify_message, chat_id, order_id=order_id, outcome=('partial' if (pending_finalize_count or remaining_count) else 'success'))
                         else:
-                            await self.send_delivery_failure_notification(send_user_name, send_user_id, item_id, "发货成功", chat_id, order_id=order_id)
+                            await self.send_delivery_failure_notification(send_user_name, send_user_id, item_id, "发货成功", chat_id, order_id=order_id, outcome='success')
                     else:
                         logger.warning(f'[{msg_time}] 【自动发货】未找到匹配的发货规则或获取发货内容失败')
+                        # ★ 2026-11-27：同 no-rule-A —— 无规则记 skipped，不推送。
                         self._record_delivery_log(
                             order_id=order_id,
                             item_id=item_id,
                             buyer_id=send_user_id,
                             buyer_nick=send_user_name,
-                            status='failed',
+                            status='skipped',
                             reason=last_delivery_error or "未找到匹配的发货规则或获取发货内容失败",
                             channel='auto'
                         )
-                        await self.send_delivery_failure_notification(send_user_name, send_user_id, item_id, last_delivery_error or "未找到匹配的发货规则或获取发货内容失败", chat_id, order_id=order_id)
 
                 except Exception as e:
                     self._record_delivery_log(
@@ -12977,6 +13082,7 @@ class XianyuLive:
         error_message: str,
         chat_id: str = None,
         order_id: str = None,
+        outcome: str = 'failed',
     ):
         """发送自动发货通知。"""
         try:
@@ -12987,7 +13093,13 @@ class XianyuLive:
                 order_id=order_id,
                 log_prefix=f"【{self.cookie_id}】",
             )
-            notification_message = render_notification_template(
+            _outcome = str(outcome or 'failed').strip().lower()
+            _title = {
+                'success': '自动发货成功',
+                'partial': '自动发货部分完成',
+            }.get(_outcome, '自动发货失败')
+            _prefix = {'success': '✅ ', 'partial': '⚠️ '}.get(_outcome, '')
+            notification_message = _prefix + render_notification_template(
                 'delivery',
                 account_id=self.cookie_id,
                 buyer_name=resolved_buyer_name,
@@ -13001,7 +13113,7 @@ class XianyuLive:
             notification_sent = await dispatch_account_notifications(
                 self.cookie_id,
                 notification_message,
-                title='自动发货通知',
+                title=_title,
                 notification_type='delivery',
             )
             if not notification_sent:
@@ -14687,13 +14799,20 @@ class XianyuLive:
         # ★ 2026-11-05：给 /reg 留一个可认领的 mid —— 收帧循环（main 里 init 返回后才起）
         #   靠它把「注册应答」认出来；init() 本身不阻塞等应答（读循环尚未运行）。
         reg_mid = generate_mid()
+        # ★ 2026-11-05 A/B（入站断流）：`/reg` 的客户端 ua 从 Chrome/133 换成 146 —— 146 是
+        #   上游留档实现所用的版本，本仓一直停在 133。
+        #   目的：验证平台是否因 ua 版本把这条连接降级成「只能发不能收」。
+        #   2026-11-28 用户裁决：保留 146，不再回退。
+        #   回滚：把下面这行的两个 `146.0.0.0` 改回 `133.0.0.0`（一行改动，重启生效）。
+        #   注意：必须保持**单行**字面量 —— tests/test_cookie_chain_fixes.py 断言全仓只有这一处
+        #   写死的浏览器版本（唯一豁免），拆成多行会数出两处、把那条守卫弄红。
         msg = {
             "lwp": "/reg",
             "headers": {
                 "cache-header": "app-key token ua wv",
                 "app-key": APP_CONFIG.get('app_key'),
                 "token": self.current_token,
-                "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36 DingTalk(2.1.5) OS(Windows/10) Browser(Chrome/133.0.0.0) DingWeb/2.1.5 IMPaaS DingWeb/2.1.5",
+                "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36 DingTalk(2.1.5) OS(Windows/10) Browser(Chrome/146.0.0.0) DingWeb/2.1.5 IMPaaS DingWeb/2.1.5",
                 "dt": "j",
                 "wv": "im:3,au:3,sy:6",
                 "sync": "0,0;0;0;",
@@ -14723,7 +14842,7 @@ class XianyuLive:
         }
         await ws.send(json.dumps(msg))
         logger.info(
-            f'【{self.cookie_id}】连接注册已完成（已发 /reg，mid={reg_mid}），等待注册应答'
+            f'【{self.cookie_id}】连接注册已完成（已发 /reg，mid={reg_mid}，ua=Chrome/146），等待注册应答'
         )
 
     async def _ack_lwp_message(self, ws, message: dict) -> None:

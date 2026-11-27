@@ -12,6 +12,20 @@ from kernel.xianyu_utils import generate_sign, trans_cookies
 from utils.browser_identity import resolve_user_agent
 
 
+# ★ 2026-11-28：平台明确回答「订单/物流单不存在」等终态错误时，重试永远不会成功。
+#   这里是标记清单的唯一真源：auto_confirm 用它提前返回真实原因，
+#   XianyuAutoAsync._is_non_retryable_platform_confirm_error 复用同一份清单。
+#   生产实证：订单 3316591779044163496 每轮都收到 B01::物流订单不存在，
+#   旧代码在本函数里重试 4 次，最后把真实原因替换成「重试次数过多」返回，
+#   调用方无法判定终态 ⇒ 30 分钟一轮无限补确认。
+NON_RETRYABLE_CONFIRM_MARKERS = (
+    'ORDER_STATUS_ERROR',
+    '订单状态不正确',
+    'B01::物流订单不存在',
+    '物流订单不存在',
+)
+
+
 class SecureConfirm:
     """自动确认发货类"""
 
@@ -238,7 +252,9 @@ class SecureConfirm:
                                 "confirm_retry_required": True,
                             }
 
-                        if 'ORDER_STATUS_ERROR' in error_msg or '订单状态不正确' in error_msg:
+                        # ★ 2026-11-28：终态错误就地返回，让调用方看到真实原因；
+                        #   不能只重试到耗尽再回「重试次数过多」（会丢掉 B01 这类终态证据）。
+                        if any(marker in error_msg for marker in NON_RETRYABLE_CONFIRM_MARKERS):
                             return {
                                 "error": error_msg,
                                 "order_id": order_id,

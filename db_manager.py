@@ -600,6 +600,17 @@ class DBManager:
             )
             ''')
             
+            # ★ 2026-11-28：用户手动删除的订单登记为「已忽略」。
+            #   否则近期订单巡检会把平台列表里仍存在的单再次补录回来（删了又出现）。
+            cursor.execute('''
+            CREATE TABLE IF NOT EXISTS dismissed_orders (
+                order_id TEXT PRIMARY KEY,
+                cookie_id TEXT,
+                reason TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            ''')
+
             # 检查并添加 sid 列到 orders 表（用于简化消息查找订单）
             try:
                 self._execute_sql(cursor, "SELECT sid FROM orders LIMIT 1")
@@ -8094,6 +8105,16 @@ Cookie数量: {cookie_count}
 
                 if cursor.rowcount > 0:
                     self.conn.commit()
+                    # ★ 2026-11-28：删除要持久 —— 登记忽略，否则巡检 15 分钟内补录回来。
+                    try:
+                        cursor.execute(
+                            "INSERT OR REPLACE INTO dismissed_orders (order_id, cookie_id, reason) "
+                            "VALUES (?, ?, ?)",
+                            (str(order_id), cookie_id, 'user_delete'),
+                        )
+                        self.conn.commit()
+                    except Exception as dismiss_e:
+                        logger.warning(f"登记忽略订单失败（删除本身已生效）: {order_id} - {dismiss_e}")
                     logger.info(f"删除订单成功: {order_id}")
                     return True
 
@@ -8103,6 +8124,73 @@ Cookie数量: {cookie_count}
                 logger.error(f"删除订单失败: {order_id} - {e}")
                 self.conn.rollback()
                 return False
+
+    def dismiss_order(self, order_id: str, cookie_id: str = None, reason: str = 'user_delete') -> bool:
+        """登记「已忽略订单」：近期订单巡检不再把它补录回来。
+
+        ★ 2026-11-28（用户报「删了又出现」）：巡检会把平台列表里存在、本地缺失的
+        订单一律补录，所以手删的行 15 分钟内就会回来。删除即登记忽略，
+        让「删除」成为持久动作。误删可用 undismiss_order() 恢复。
+        """
+        order_id = str(order_id or '').strip()
+        if not order_id:
+            return False
+        with self.lock:
+            try:
+                cursor = self.conn.cursor()
+                cursor.execute(
+                    "INSERT OR REPLACE INTO dismissed_orders (order_id, cookie_id, reason) VALUES (?, ?, ?)",
+                    (order_id, cookie_id, reason),
+                )
+                self.conn.commit()
+                logger.info(f"订单已登记为忽略（巡检不再补录）: {order_id}")
+                return True
+            except Exception as e:
+                logger.error(f"登记忽略订单失败: {order_id} - {e}")
+                self.conn.rollback()
+                return False
+
+    def undismiss_order(self, order_id: str) -> bool:
+        """取消忽略（误删恢复；下次巡检会重新补录）。"""
+        order_id = str(order_id or '').strip()
+        if not order_id:
+            return False
+        with self.lock:
+            try:
+                cursor = self.conn.cursor()
+                cursor.execute("DELETE FROM dismissed_orders WHERE order_id = ?", (order_id,))
+                self.conn.commit()
+                return cursor.rowcount > 0
+            except Exception as e:
+                logger.error(f"取消忽略订单失败: {order_id} - {e}")
+                self.conn.rollback()
+                return False
+
+    def is_order_dismissed(self, order_id: str) -> bool:
+        """该订单是否被用户删除过（巡检不得补录）。"""
+        order_id = str(order_id or '').strip()
+        if not order_id:
+            return False
+        with self.lock:
+            try:
+                cursor = self.conn.cursor()
+                cursor.execute("SELECT 1 FROM dismissed_orders WHERE order_id = ? LIMIT 1", (order_id,))
+                return cursor.fetchone() is not None
+            except Exception:
+                return False
+
+    def get_dismissed_order_ids(self, cookie_id: str = None) -> set:
+        """一次取全部忽略订单 id（巡检每轮开头调用）。"""
+        with self.lock:
+            try:
+                cursor = self.conn.cursor()
+                if cookie_id:
+                    cursor.execute("SELECT order_id FROM dismissed_orders WHERE cookie_id = ? OR cookie_id IS NULL", (cookie_id,))
+                else:
+                    cursor.execute("SELECT order_id FROM dismissed_orders")
+                return {str(row[0]) for row in cursor.fetchall() if row and row[0]}
+            except Exception:
+                return set()
 
     def update_buyer_nick_by_buyer_id(self, buyer_id: str, buyer_nick: str, cookie_id: str = None):
         """根据买家ID更新所有相关订单的买家昵称
