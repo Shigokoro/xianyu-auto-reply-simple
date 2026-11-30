@@ -1,10 +1,15 @@
 # -*- coding: utf-8 -*-
-"""无效订单不得驱动自动发货 / 不得无限补确认（2026-11-28）。
+"""无效订单不得驱动无限补确认；正常订单不得因详情解析失败被丢弃（2026-12-01 回归）。
 
-生产实证（订单 3316591779044163496）：历史订单列表始终报 pending_ship，
-详情页连续 4 次解析失败，平台确认接口每轮返回「B01::物流订单不存在」；
-旧代码把列表状态当待发货、把 B01 当可重试 ⇒ 删除后 15 分钟被巡检插回，
-并每 30 分钟重试一次补确认 + 推送一次失败通知。
+历史：2026-11-28 为修「无效订单 3316591779044163496 删了又出现 / 无限补确认」，
+曾以「详情页未解析为 pending_ship」为由跳过补录与自动发货。生产后果（2026-11-30）：
+详情文案「买家拍下了宝贝，并且已经付款」未被归一化 ⇒ 状态 unknown ⇒ 正常订单
+3317042569010006988 / 3316596423008022388 既无补录也无法发货。
+
+现在的判据：
+  * 详情页状态文案必须归一化（「买家拍下了宝贝」= 已付款待发货）；
+  * 详情解析失败 ≠ 订单无效，列表 pending_ship 仍可补录/驱动发货；
+  * 「删除持久化」（dismissed_orders）与「平台明确说不存在」（B01）继续兜底。
 """
 import ast
 import io
@@ -61,56 +66,66 @@ class InvalidOrderNoInfiniteConfirmTest(unittest.TestCase):
         self.assertIn("NON_RETRYABLE_CONFIRM_MARKERS", body,
                       "auto_confirm 必须在重试前就识别终态错误")
 
-    def test_list_fallback_refuses_pending_ship(self):
+    def test_buyer_paid_status_text_maps_to_pending_ship(self):
+        """生产实证（2026-11-30）：详情 orderStatusName=「买家拍下了宝贝，并且已经付款」
+        必须归一为 pending_ship，否则正常订单会被写成 unknown。
+
+        本机精简 Python 没有 aiohttp，无法 import utils.order_history_sync；
+        因此先用 AST 断言关键字表（任何环境都能跑），能 import 时再补行为断言。
+        """
+        with io.open(os.path.join(ROOT, "utils", "order_history_sync.py"), encoding="utf-8") as fh:
+            sync_src = fh.read()
+        tree = ast.parse(sync_src)
+        keywords = None
+        for node in tree.body:
+            if isinstance(node, ast.Assign):
+                for tgt in node.targets:
+                    if isinstance(tgt, ast.Name) and tgt.id == "ORDER_STATUS_NAME_KEYWORDS":
+                        keywords = ast.literal_eval(node.value)
+        self.assertIsNotNone(keywords, "缺少 ORDER_STATUS_NAME_KEYWORDS")
+        pending = dict(keywords).get("pending_ship", ())
+        for text in ("买家拍下了宝贝，并且已经付款", "买家已付款", "买家拍下了宝贝"):
+            self.assertTrue(
+                any(k in text for k in pending),
+                "已付款待发货文案必须能归一为 pending_ship: " + text,
+            )
+        try:
+            from utils.order_history_sync import normalize_platform_status_name
+        except ImportError:
+            return
+        for text in ("买家拍下了宝贝，并且已经付款", "买家已付款", "买家拍下了宝贝"):
+            self.assertEqual(normalize_platform_status_name(text), "pending_ship")
+        self.assertIsNone(normalize_platform_status_name("平台未知新文案XYZ"))
+
+    def test_list_fallback_accepts_pending_ship(self):
+        """详情解析失败时，平台订单列表的 pending_ship 必须能写库。
+        2026-11-28 的「不据此写库」守卫是正常订单收不到的直接原因之一。"""
         fn = self._fn("_platform_status_fallback")
         self.assertIsNotNone(fn, "缺少 _platform_status_fallback")
-        guarded = False
-        for node in ast.walk(fn):
-            if not isinstance(node, ast.If):
-                continue
-            test_src = ast.unparse(node.test)
-            if "platform_status" in test_src and "pending_ship" in test_src:
-                if any(isinstance(stmt, ast.Return) and isinstance(stmt.value, ast.Constant)
-                       and stmt.value.value is None for stmt in node.body):
-                    guarded = True
-                    break
-        self.assertTrue(guarded, "列表兜底必须在写库前拒绝 pending_ship")
+        body = ast.get_source_segment(self.src, fn) or ""
+        self.assertNotIn("不据此写库", body)
+        self.assertIn("update_order_status", body)
 
-    def test_watchdog_requires_detail_verified_pending(self):
+    def test_watchdog_backfills_pending_ship_without_detail_gate(self):
+        """巡检必须保留补录路径，且不得再以 detail_verified 门控补录/发货。"""
         fn = self._fn("_recover_recent_missing_orders")
         self.assertIsNotNone(fn, "缺少 _recover_recent_missing_orders")
         body = ast.get_source_segment(self.src, fn) or ""
-        self.assertIn("detail_verified_pending", body)
+        self.assertNotIn("detail_verified_pending", body,
+                         "详情解析失败不得再作为补录/发货门槛")
+        self.assertNotIn("近期订单巡检跳过补录", body)
+        self.assertNotIn("跳过自动发货: 详情未解析", body)
+        self.assertIn("_save_recent_order_candidate", body)
         delivered = []
         for node in ast.walk(fn):
             if not isinstance(node, ast.Call):
                 continue
-            if getattr(node.func, 'attr', '') != '_auto_deliver_recovered_pending_order':
+            if getattr(node.func, "attr", "") != "_auto_deliver_recovered_pending_order":
                 continue
             delivered.append({k.arg: ast.unparse(k.value) for k in node.keywords if k.arg})
         self.assertTrue(delivered, "巡检里必须仍能触发自动发货")
-        self.assertTrue(any(kw.get('detail_verified') == 'True' for kw in delivered))
-
-    def test_watchdog_skips_insert_when_detail_unverified(self):
-        """详情未确认时必须跳过补录：否则用户删掉后 15 分钟内又被巡检插回。"""
-        fn = self._fn("_recover_recent_missing_orders")
-        self.assertIsNotNone(fn)
-        skip_line = None
-        for node in ast.walk(fn):
-            if not isinstance(node, ast.If):
-                continue
-            test_src = ast.unparse(node.test)
-            if "should_refresh_detail" in test_src and "detail_verified_pending" in test_src:
-                if any(isinstance(stmt, ast.Continue) for stmt in node.body):
-                    skip_line = node.lineno
-        self.assertIsNotNone(skip_line, "详情未验证时必须 continue（跳过补录），不得落库")
-        save_lines = [n.lineno for n in ast.walk(fn)
-                      if isinstance(n, ast.Call)
-                      and getattr(n.func, 'attr', '') == '_save_recent_order_candidate']
-        self.assertTrue(save_lines, "巡检里仍应保留正常补录路径")
-        self.assertLess(skip_line, min(save_lines), "跳过分支必须先于写库调用")
-        body = ast.get_source_segment(self.src, fn) or ""
-        self.assertIn("近期订单巡检跳过补录", body)
+        self.assertFalse(any("detail_verified" in kw for kw in delivered),
+                         "自动发货调用不得再要求 detail_verified")
 
     def test_user_delete_is_durable_against_watchdog_backfill(self):
         """删除必须持久：用户删掉的单不得被巡检补录（否则「删了又出现」）。"""
@@ -137,22 +152,14 @@ class InvalidOrderNoInfiniteConfirmTest(unittest.TestCase):
         saver_body = ast.get_source_segment(self.src, saver) or ""
         self.assertIn("is_order_dismissed", saver_body)
 
-    def test_auto_deliver_rejects_unverified_detail(self):
+    def test_auto_deliver_has_no_detail_verified_gate(self):
         fn = self._fn("_auto_deliver_recovered_pending_order")
         self.assertIsNotNone(fn, "缺少 _auto_deliver_recovered_pending_order")
         args = [a.arg for a in fn.args.args] + [a.arg for a in fn.args.kwonlyargs]
-        self.assertIn("detail_verified", args)
-        guarded = False
-        for node in ast.walk(fn):
-            if not isinstance(node, ast.If):
-                continue
-            test_src = ast.unparse(node.test)
-            if "detail_verified" in test_src and "not" in test_src:
-                if any(isinstance(stmt, ast.Return) and isinstance(stmt.value, ast.Constant)
-                       and stmt.value.value is False for stmt in node.body):
-                    guarded = True
-                    break
-        self.assertTrue(guarded)
+        self.assertNotIn("detail_verified", args,
+                         "详情解析失败不能阻止列表 pending_ship 驱动发货")
+        body = ast.get_source_segment(self.src, fn) or ""
+        self.assertNotIn("detail_verified", body)
 
 
 if __name__ == "__main__":

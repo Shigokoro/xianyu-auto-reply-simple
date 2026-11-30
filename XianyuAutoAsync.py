@@ -5927,21 +5927,10 @@ class XianyuLive:
         *,
         fallback_order: Optional[Dict[str, Any]] = None,
         source: str = 'order_recovery',
-        detail_verified: bool = True,
     ) -> bool:
         from db_manager import db_manager
 
         fallback_order = fallback_order or {}
-        if not detail_verified:
-            # ★ 2026-11-28：历史订单列表的 pending_ship 不能单独驱动自动发货。
-            #   生产实证：订单 3316591779044163496 详情页连续 4 次解析失败、
-            #   平台确认接口回「B01::物流订单不存在」，但列表接口始终报 pending_ship。
-            #   旧代码据此把无效订单当待发货，删除后还会被巡检插回并再次尝试发货。
-            logger.warning(
-                f"【{self.cookie_id}】{source} 详情未验证为待发货，拒绝仅凭列表状态自动发货: "
-                f"order_id={order.get('order_id')}"
-            )
-            return False
         order_id = str(order.get('order_id') or fallback_order.get('order_id') or '').strip()
         item_id = str(order.get('item_id') or fallback_order.get('item_id') or '').strip()
         buyer_id = str(order.get('buyer_id') or fallback_order.get('buyer_id') or '').strip()
@@ -6035,18 +6024,10 @@ class XianyuLive:
             )
             return None
 
-        if platform_status == 'pending_ship':
-            # ★ 2026-11-28：列表接口的 pending_ship 不能当作"待发货"的独立证据。
-            #   本函数只在详情页解析失败时被调用；此时列表状态可能是平台的陈旧/错误
-            #   状态（实证订单 3316591779044163496：列表 pending_ship、详情解析不出、
-            #   确认接口回「B01::物流订单不存在」）。直接写库会驱动自动发货与无限补确认。
-            #   这里只拒绝 pending_ship；shipped/completed 等终态仍照旧兜底纠正。
-            logger.warning(
-                f"【{self.cookie_id}】订单接口兜底返回 pending_ship，但详情页无法解析，"
-                f"不据此写库（避免把无效订单当待发货）: order_id={target}, context={context}"
-            )
-            return None
-
+        # ★ 2026-12-01：不再拒绝 pending_ship。本函数只在详情页解析失败时被调用，
+        #   而「解析失败」只能说明页面结构/文案没匹配上，不能说明订单无效。
+        #   平台订单列表的 pending_ship 是待发货的直接证据；2026-11-28 拒绝写库
+        #   导致正常订单（3317042569010006988 / 3316596423008022388）永久 unknown。
         try:
             from order_status_handler import order_status_handler
             applied = await asyncio.to_thread(
@@ -6235,26 +6216,15 @@ class XianyuLive:
                         (detail_result or {}).get('order_status')
                     )
 
-                # ★ 2026-11-28：只有「详情页本轮明确解析为 pending_ship」才算待发货证据。
-                #   列表接口的 pending_ship 单独不足以驱动发货：实证订单
-                #   3316591779044163496 详情页 4 次解析失败、确认接口回
-                #   「B01::物流订单不存在」，只凭列表仍会被补录/补发，删了又被巡检插回。
-                detail_verified_pending = detail_status == 'pending_ship'
-
+                # ★ 2026-12-01：恢复「列表 pending_ship 即补录」。
+                #   2026-11-28 曾以「详情页未解析为 pending_ship」为由跳过补录，
+                #   生产后果：订单 3317042569010006988 / 3316596423008022388 的详情文案
+                #   「买家拍下了宝贝，并且已经付款」当时未归一（已补关键字），状态落 unknown，
+                #   巡检又跳过补录 ⇒ 正常订单彻底收不到。
+                #   详情解析失败只能证明「没解析出来」，不能证明「订单无效」；
+                #   无效订单改由 dismissed_orders（删除持久化）与
+                #   B01::物流订单不存在（补确认终态）兜底。
                 if not existing_order:
-                    # ★ 2026-11-28（用户报「删了又出现」）：详情页没解析出 pending_ship 时
-                    #   **不得补录**。旧行为是补一条 order_status=unknown 的行「保留可见性」，
-                    #   但对无效订单（实证 3316591779044163496：详情页 4 次解析失败、平台
-                    #   确认回「B01::物流订单不存在」）来说，这条行会常驻订单列表，用户删掉后
-                    #   15 分钟内又被巡检插回 —— 表现就是「删了又出现」。改为：只有详情页
-                    #   确认是待发货才写入，其余跳过（下一轮再试）。
-                    if should_refresh_detail and not detail_verified_pending:
-                        logger.warning(
-                            f"【{self.cookie_id}】近期订单巡检跳过补录: 详情未解析为 pending_ship "
-                            f"(detail_status={detail_status or 'unknown'}): order_id={order_id}"
-                        )
-                        await asyncio.sleep(0)
-                        continue
                     if self._save_recent_order_candidate(candidate):
                         logger.warning(
                             f"【{self.cookie_id}】近期订单巡检补录漏单: "
@@ -6272,9 +6242,14 @@ class XianyuLive:
                     #   shipped×5 / refunding×1，自动补评价一轮都没跑起来。
                     #   合并规则交给 resolve_external_order_status（拒绝降级、拒绝未知状态），
                     #   所以只有"确实需要纠正"时才写库。
-                    #   ★ 2026-11-28：待发货场景必须用**详情页**状态做合并依据；
-                    #   详情没解析出来时不得把列表的 pending_ship 写回去。
-                    effective_incoming = detail_status if should_refresh_detail else incoming_status
+                    #   ★ 2026-12-01：详情页确认 pending_ship 时以详情为准；
+                    #   详情没解析出来时回退到列表状态（列表是平台侧订单真值，
+                    #   解析失败不等于订单无效）。
+                    effective_incoming = (
+                        detail_status
+                        if should_refresh_detail and detail_status == 'pending_ship'
+                        else incoming_status
+                    )
                     merged_status = self._resolve_external_order_status(
                         existing_order.get('order_status'),
                         effective_incoming,
@@ -6295,19 +6270,13 @@ class XianyuLive:
                 if should_refresh_detail:
                     latest_order = db_manager.get_order_by_id(order_id) or {}
                     latest_status = db_manager._normalize_order_status(latest_order.get('order_status'))
-                    if latest_status == 'pending_ship' and detail_verified_pending:
+                    if latest_status == 'pending_ship':
                         if await self._auto_deliver_recovered_pending_order(
                             latest_order,
                             fallback_order=candidate,
                             source='recent_order_watchdog',
-                            detail_verified=True,
                         ):
                             recovered_count += 1
-                    elif latest_status == 'pending_ship':
-                        logger.warning(
-                            f"【{self.cookie_id}】近期订单巡检跳过自动发货: 详情未解析为 pending_ship "
-                            f"(detail_status={detail_status or 'unknown'}): order_id={order_id}"
-                        )
                     elif latest_status and latest_status != current_status:
                         logger.info(
                             f"【{self.cookie_id}】近期订单巡检刷新后状态变化: "
