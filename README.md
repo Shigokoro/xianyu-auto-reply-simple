@@ -1,11 +1,13 @@
 # 🐟 闲鱼管理系统（xianyu-auto-reply-simple）
 
 > **正式项目名称：`xianyu-auto-reply-simple`**
-> 本项目是 [GuDong2003/xianyu-auto-reply-fix](https://github.com/GuDong2003/xianyu-auto-reply-fix)
-> 的下游自维护分支（上游又源自 [zhinianboke/xianyu-auto-reply](https://github.com/zhinianboke/xianyu-auto-reply)）。
-> 依据 AGPL-3.0，上游归属与许可声明**原样保留**，仅在下方补充本分支的差异说明。
+> 本仓库：[Shigokoro/xianyu-auto-reply-simple](https://github.com/Shigokoro/xianyu-auto-reply-simple)
+> 本项目是 [GuDong2003/xianyu-auto-reply-fix](https://github.com/GuDong2003/xianyu-auto-reply-fix) 的下游自维护分支
+> （上游又源自 [zhinianboke/xianyu-auto-reply](https://github.com/zhinianboke/xianyu-auto-reply)）。
+> 依据 AGPL-3.0，上游归属与许可声明**原样保留**；差异、优缺点与适用场景见下文。
 
-[![GitHub](https://img.shields.io/badge/GitHub-GuDong2003%2Fxianyu--auto--reply--fix-blue?logo=github)](https://github.com/GuDong2003/xianyu-auto-reply-fix)
+[![GitHub](https://img.shields.io/badge/GitHub-Shigokoro%2Fxianyu--auto--reply--simple-blue?logo=github)](https://github.com/Shigokoro/xianyu-auto-reply-simple)
+[![Upstream](https://img.shields.io/badge/Upstream-GuDong2003%2Fxianyu--auto--reply--fix-lightgrey?logo=github)](https://github.com/GuDong2003/xianyu-auto-reply-fix)
 [![Docker Compose](https://img.shields.io/badge/Docker%20Compose-源码构建-blue?logo=docker)](#-快速开始)
 [![Python](https://img.shields.io/badge/Python-3.11+-green?logo=python)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
@@ -28,13 +30,47 @@
 - **监控维护**：支持实时日志、健康检查、安全统计、系统统计和日志文件轮转。
 - **容器化部署**：支持本地运行、Docker Compose 和多架构构建。
 
+## 🔀 与上游的关系、优缺点
+
+本项目是 [GuDong2003/xianyu-auto-reply-fix](https://github.com/GuDong2003/xianyu-auto-reply-fix) 的下游分支，
+上游又源自 [zhinianboke/xianyu-auto-reply](https://github.com/zhinianboke/xianyu-auto-reply)。
+本分支保留 AGPL-3.0 的上游归属与许可声明，并在此明确鸣谢；下面的比较只针对本仓库实际做过的改动，不替代上游文档。
+
+### 本分支相对上游的主要改动
+
+- **发货结果语义**：区分「卡券已发、平台确认失败」与真正发货失败；确认类失败不再计入失败重试并按订单去重，避免已发货却持续推送失败。
+- **无效订单处理**：详情页状态未知时不再按列表的 `pending_ship` 自动发货；平台明确返回「物流订单不存在」时停止无限补确认，并把订单登记为忽略。
+- **订单识别**：恢复「买家拍下了宝贝」「买家已付款」等状态的归一，撤销过严的详情校验，避免正常订单被拒收。
+- **token 与会话**：建会话、列表与手动发货路径按需惰性刷新 token；列表 token 不可用时返回 `token_unavailable` 并回退本地缓存，不再伪装空列表；无会话 ID 时进入 `waiting_session`，不写失败、不消耗重试预算。
+- **出站回执**：`XY_OUTBOUND_ACK_MODE=shadow` 只观测平台回执，不改变发送顺序，为后续同 uuid 重放保留验证空间。
+- **工程化**：仓库自带 AST 契约、运行时路由、容器全量用例与残留扫描门禁；最近一次记录为 1058 条用例（以 `tools/gate.ps1` 的实际结果为准）。
+
+### 上游的优点
+
+- 社区更大、更新更集中，适合希望跟随主线、减少 fork 维护成本的用户。
+- 部署方式、文档与镜像面向更广泛的默认环境，通用性更好。
+- 上游持续接收社区反馈，新功能和兼容性更新通常先到上游。
+
+### 本分支的取舍与缺点
+
+- **面向本地单实例部署**：容器名、端口、NAS/挂载路径与编排文件都和上游不同，不能直接照抄上游命令。
+- **维护成本高**：本分支的修复是在真实运行问题上逐项验证出来的，不保证与上游实时同步；合并上游新版本需要重新跑门禁并人工核对冲突。
+- **行为更复杂**：为了区分等待、确认失败、无效订单等状态，增加了较多守卫和状态字段，升级或迁移前需要读发版说明并跑测试。
+- **公开仓库有取舍**：内部交接、生产审计和归档记录含真实账号、NAS 路径、内网地址等运行数据，**不随公开仓库发布**；需要这些资料请向维护者索取。
+- **不提供可用性保证**：平台规则、风控和接口随时可能变化，使用前请自行评估合规与运行风险。
+
+### 如何选择
+
+- 想要社区支持、通用部署、跟随上游主线：优先使用上游项目。
+- 需要上述发货、订单识别、token/会话恢复等具体修复，并且能自行维护 fork：使用本分支，并按 [发版说明](docs/release.md) 归档版本。
+
 ## 🚀 快速开始
 
 ### Docker Compose（推荐）
 
 ```bash
-git clone https://github.com/GuDong2003/xianyu-auto-reply-fix.git
-cd xianyu-auto-reply-fix
+git clone https://github.com/Shigokoro/xianyu-auto-reply-simple.git
+cd xianyu-auto-reply-simple
 docker compose up -d
 ```
 
@@ -47,8 +83,8 @@ docker compose up -d
 ### 本地运行
 
 ```bash
-git clone https://github.com/GuDong2003/xianyu-auto-reply-fix.git
-cd xianyu-auto-reply-fix
+git clone https://github.com/Shigokoro/xianyu-auto-reply-simple.git
+cd xianyu-auto-reply-simple
 
 python -m venv venv
 source venv/bin/activate  # Windows 使用 venv\Scripts\activate
@@ -78,7 +114,7 @@ AI 回复使用统一的 `model_name` / `api_key` / `base_url` / `api_type` 配�
 | [配置说明](docs/configuration.md) | 环境变量、`global_config.yml`、AI 回复配置、运行期目录 |
 | [使用指南](docs/usage.md) | 用户注册、添加账号、自动回复、自动发货 |
 | [常见问题](docs/faq.md) | 端口、数据库、WebSocket、Playwright、Docker、Windows 问题 |
-| [发版与热更新说明](docs/release.md) | 热更新清单、版本号、`release_precheck.py`、Release 流程 |
+| [发版与标签归档](docs/release.md) | 版本号、`main` / `latest` / `vX.Y.Z` 标签、发版步骤 |
 | [安全政策](SECURITY.md) | 安全问题反馈和处理方式 |
 
 ## 🏗️ 技术架构
@@ -137,7 +173,7 @@ AI 回复使用统一的 `model_name` / `api_key` / `base_url` / `api_type` 配�
 4. 推送分支：`git push origin feature/your-feature`。
 5. 提交 Pull Request。
 
-贡献前建议先查看 [Issues](https://github.com/GuDong2003/xianyu-auto-reply-fix/issues)，并确保变更不引入真实 Cookie、Token、数据库文件或其他敏感信息。
+贡献前建议先查看 [Issues](https://github.com/Shigokoro/xianyu-auto-reply-simple/issues)，并确保变更不引入真实 Cookie、Token、数据库文件或其他敏感信息。
 
 ## ❓ 常见问题
 
@@ -184,13 +220,3 @@ docker compose up -d
 使用、修改、分发或通过网络提供服务时，应遵守 AGPL-3.0 的源码提供、版权声明保留等要求。使用者需自行承担部署、配置和运行风险，并确保实际用途符合当地法律法规和平台规则。
 
 本项目按“现状”提供，不提供任何明示或暗示的保证；因使用本项目产生的风险、损失或责任，由使用者自行承担。
-
-## Star History
-
-<a href="https://www.star-history.com/#GuDong2003/xianyu-auto-reply-fix&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=GuDong2003/xianyu-auto-reply-fix&type=Date&theme=dark&sealed_token=P3o8nIGCB4Y4KGlfZogILPfgp0REbjEcS8s8BScY9WUcxbgx9b9JK_2HPPn7pF39I703tgOcIWPx-4RI5Zfsd0VBVLRc6AIKpKgDOekOySsw7T5-BWZHBA" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=GuDong2003/xianyu-auto-reply-fix&type=Date&sealed_token=P3o8nIGCB4Y4KGlfZogILPfgp0REbjEcS8s8BScY9WUcxbgx9b9JK_2HPPn7pF39I703tgOcIWPx-4RI5Zfsd0VBVLRc6AIKpKgDOekOySsw7T5-BWZHBA" />
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=GuDong2003/xianyu-auto-reply-fix&type=Date&sealed_token=P3o8nIGCB4Y4KGlfZogILPfgp0REbjEcS8s8BScY9WUcxbgx9b9JK_2HPPn7pF39I703tgOcIWPx-4RI5Zfsd0VBVLRc6AIKpKgDOekOySsw7T5-BWZHBA" />
-  </picture>
-</a>

@@ -1,37 +1,51 @@
-# 发版与热更新说明
-
-> ⚠️ **本文档继承自上游项目，描述的是上游的默认部署方式。**
-> 本分支（`xianyu-auto-reply-simple`）是**纯本地部署**，实例名 / 端口 / 编排文件都不同，**照抄本文的命令会失败**。
-> 本项目的部署与运维请看 [docs/handoff/HANDOFF-PROMPT.md](handoff/HANDOFF-PROMPT.md) 与 [docs/DESIGN-REQUIREMENTS.md](DESIGN-REQUIREMENTS.md)。
+# 发版与标签归档
 
 > 返回：[README](../README.md) ｜ 相关：[部署与运行指南](deployment.md) ｜ [配置说明](configuration.md)
 
-当前仓库的 GitHub Actions 会在 `push` 到 `main` 后读取 `static/version.txt`。如果该版本对应的 Release 还不存在，则会自动生成 `update_files.json` 并创建同名 Release。
+本分支不再使用上游的 `release_precheck.py`、`generate_update_manifest.py` 或热更新清单。
+版本以 `static/version.txt` 为唯一来源，发版通过 Git 标签归档。
 
-## 自动纳入热更新清单的文件
+## 引用模型
 
-- 任意目录下的 `.py` 文件
-- 任意目录下的 `.html` 文件
-- `static/` 目录下的静态资源，例如 `.js`、`.css`、`.txt`、`.json`、图片和字体文件
-- `static/` 目录下的前端源码文件，例如 `.ts`、`.tsx`、`.jsx`、`.vue`
+| 引用 | 含义 | 更新方式 |
+| --- | --- | --- |
+| `main` | 当前开发分支 | 正常提交与 push |
+| `vX.Y.Z` | 一次归档版本，内容不可变 | 每个版本创建一次 annotated tag |
+| `latest` | 指向最近一次归档版本 | 每次发版强制移动到新版本 tag |
 
-## 默认排除的内容
+`vX.Y.Z` 与 `latest` 指向同一个提交；`latest` 只作为「最近归档」的快捷引用，不替代版本号。
 
-- 用户配置和运行时目录，例如 `global_config.yml`、`data/`、`logs/`、`browser_data/`、`update_backup/`、`venv/`
-- 发布和部署文件，例如 `.github/`、`Dockerfile*`、`docker-compose*.yml`、`nginx/`
-- 文档、脚本、数据库和缓存文件，例如 `.md`、`.sh`、`.sql`
+## 发版步骤
 
-## 建议发版步骤
-
-1. 修改代码或新增需要热更新的文件。
-2. 更新 `static/version.txt` 为新的版本号。
-3. 执行发布前检查：
+1. 修改代码并更新 `static/version.txt`（例如 `v1.2.2`）。
+2. 更新必要的文档与测试，运行门禁：
 
    ```bash
-   python3 release_precheck.py   # ⚠️ 本分支已删除该脚本（`generate_update_manifest.py` 亦已删除）
+   python tools/api_contract.py check
+   pwsh -File tools/gate.ps1
    ```
 
-4. 提交并 `push` 到 `main`。
-5. 等待 Action 自动生成 Release 和 `update_files.json`（⚠️ 本分支已删除 `generate_update_manifest.py`，`auto-release.yml` 走到这一步必然失败）。
+3. 提交到 `main`：`git add ... && git commit -m "release: v1.2.2"`。
+4. 创建并推送标签：
 
-热更新在覆盖和新增文件之外，还支持通过 manifest 的 `deleted_files` 清理旧文件。删除前会先备份原文件，再执行清理。
+   ```bash
+   python tools/release_archive.py --push
+   ```
+
+   脚本会校验 `static/version.txt`、要求工作树干净、创建 `vX.Y.Z` 与移动 `latest`，然后推送 `main` 和两个标签。
+
+5. 验证远端引用：
+
+   ```bash
+   git ls-remote --tags origin
+   ```
+
+## 自动归档
+
+`.github/workflows/auto-release.yml` 在 `main` 上 `static/version.txt` 变化时执行同一套标签归档逻辑：
+版本 tag 不存在则创建，`latest` 每次强制移动；不创建 GitHub Release，也不生成 `update_files.json`。
+
+## 注意
+
+- 已存在的版本 tag 不允许移动；需要修正版本时发布新版本号。
+- 公开仓库不包含内部交接/审计记录，发布前请确认没有把 `backups/`、`data/`、`logs/`、真实 Cookie 或账号信息带入提交。

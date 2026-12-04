@@ -853,3 +853,12 @@ qr_screenshots/
 # 有价值的结论都已写进 docs/ 的报告，不依赖这个目录；故整体忽略，不进版本库。
 _vis/
 
+
+# ---- 公开仓库：内部交接/审计记录不发布 ----
+docs/handoff/
+docs/archive/
+docs/CODE-AUDIT-2026-10-06.md
+docs/BACKLOG.md
+docs/PROJECT-STRUCTURE.md
+docs/交接-2026-10-12-发货链路.md
+docs/恢复指引.md
