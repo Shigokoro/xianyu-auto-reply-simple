@@ -75,6 +75,11 @@ from utils.lwp_result import (
     LWP_BUSINESS,
     LWP_EMPTY,
 )
+from utils.outbound_ack import (
+    classify_outbound_ack,
+    should_replay_after_ack,
+    ACK_OK,
+)
 
 
 MANUAL_VERIFICATION_CONTEXTS = {
@@ -2315,6 +2320,16 @@ class XianyuLive:
         self._diag_tap_until = 0.0        # 窗口结束时间戳；过期后每帧只做一次浮点比较
         self._diag_tap_mids = []          # 关心的 mid（列表，便于按上界丢最旧）
         self._diag_tap_seconds = 60.0     # 单次窗口时长
+
+        # ★ P2（2026-12-04）：出站消息回执 **shadow** 观测。
+        #   只登记 mid、等待平台回执、记录 code/分类；不改发送顺序、不重放、不抛错。
+        #   环境变量可关：XY_OUTBOUND_ACK_MODE=off；默认 shadow。
+        self._outbound_ack_mode = str(
+            os.environ.get('XY_OUTBOUND_ACK_MODE', 'shadow') or 'shadow'
+        ).strip().lower()
+        if self._outbound_ack_mode not in ('off', 'shadow'):
+            self._outbound_ack_mode = 'shadow'
+        self._outbound_ack_stats = {}
 
         # 自动确认发货防重复机制
         self.confirmed_orders = {}  # 记录已确认发货的订单，防止重复确认
@@ -14828,6 +14843,56 @@ class XianyuLive:
         )
         return True
 
+    def _register_outbound_ack_observer(self, mid, kind, cid, toid, uuid):
+        """P2 shadow：登记一次出站 mid 的回执等待（只观测，不改发送行为）。"""
+        if getattr(self, '_outbound_ack_mode', 'off') != 'shadow':
+            return
+        ws = getattr(self, 'ws', None)
+        if ws is None or getattr(ws, 'closed', False):
+            return
+        loop = asyncio.get_running_loop()
+        future = loop.create_future()
+        self.lwp_response_waiters[mid] = future
+        self._create_tracked_task(self._observe_outbound_ack(mid, future, kind, cid, toid, uuid))
+
+    async def _observe_outbound_ack(self, mid, future, kind, cid, toid, uuid):
+        started = time.monotonic()
+        try:
+            response = await asyncio.wait_for(future, timeout=5.0)
+            code = response.get('code') if isinstance(response, dict) else None
+            body = response.get('body', {}) if isinstance(response, dict) else {}
+            result = LwpResult(
+                lwp='/r/MessageSend/sendByReceiverScope',
+                code=code,
+                body=body,
+                elapsed=max(0.0, time.monotonic() - started),
+                token_age=self._current_token_age_seconds(),
+            )
+            status = classify_outbound_ack(result)
+            self._outbound_ack_stats[status] = self._outbound_ack_stats.get(status, 0) + 1
+            replay_candidate = should_replay_after_ack(status)
+            log_fn = logger.info if status == ACK_OK else logger.warning
+            log_fn(
+                f"【{self.cookie_id}】出站回执[shadow]: kind={kind} mid={mid} uuid={uuid} "
+                f"cid={cid} toid={toid} code={result.code_text} ack={status} "
+                f"replay_candidate={replay_candidate} elapsed={result.elapsed:.3f}s"
+            )
+        except asyncio.TimeoutError:
+            self._outbound_ack_stats['timeout'] = self._outbound_ack_stats.get('timeout', 0) + 1
+            logger.warning(
+                f"【{self.cookie_id}】出站回执[shadow]: kind={kind} mid={mid} uuid={uuid} "
+                f"cid={cid} toid={toid} ack=timeout elapsed={time.monotonic() - started:.3f}s"
+            )
+        except Exception as e:
+            logger.warning(
+                f"【{self.cookie_id}】出站回执[shadow] 观测失败: kind={kind} mid={mid} "
+                f"err={self._safe_str(e)}"
+            )
+        finally:
+            current = self.lwp_response_waiters.pop(mid, None)
+            if current and not current.done():
+                current.cancel()
+
     async def send_msg(self, ws, cid, toid, text):
         text = {
             "contentType": 1,
@@ -14836,14 +14901,16 @@ class XianyuLive:
             }
         }
         text_base64 = str(base64.b64encode(json.dumps(text).encode('utf-8')), 'utf-8')
+        mid = generate_mid()
+        uuid = generate_uuid()
         msg = {
             "lwp": "/r/MessageSend/sendByReceiverScope",
             "headers": {
-                "mid": generate_mid()
+                "mid": mid
             },
             "body": [
                 {
-                    "uuid": generate_uuid(),
+                    "uuid": uuid,
                     "cid": f"{cid}@goofish",
                     "conversationType": 1,
                     "content": {
@@ -14881,6 +14948,7 @@ class XianyuLive:
         #   旧代码在 ws.send 之前就把 (toid -> cid) 写进内存缓存并落库，
         #   只校验"非空"；一旦 cid 是错的，它会被永久记住，后续所有发送都往
         #   错会话发（自锁死循环）。现在只信三种证据，见 _learn_conversation_cid()。
+        self._register_outbound_ack_observer(mid, 'text', cid, toid, uuid)
         await ws.send(json.dumps(msg))
 
     async def _ensure_token_before_connect(self) -> None:
@@ -20725,14 +20793,16 @@ class XianyuLive:
             logger.info(f"【{self.cookie_id}】Base64编码长度: {len(content_base64)}")
 
             # 构造WebSocket消息（完全参考send_msg的格式）
+            mid = generate_mid()
+            uuid = generate_uuid()
             msg = {
                 "lwp": "/r/MessageSend/sendByReceiverScope",
                 "headers": {
-                    "mid": generate_mid()
+                    "mid": mid
                 },
                 "body": [
                     {
-                        "uuid": generate_uuid(),
+                        "uuid": uuid,
                         "cid": f"{cid}@goofish",
                         "conversationType": 1,
                         "content": {
@@ -20762,6 +20832,7 @@ class XianyuLive:
                 ]
             }
 
+            self._register_outbound_ack_observer(mid, 'image', cid, toid, uuid)
             await ws.send(json.dumps(msg))
             logger.info(f"【{self.cookie_id}】图片消息发送成功: {image_url}")
 
