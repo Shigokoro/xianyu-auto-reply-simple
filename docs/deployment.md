@@ -2,7 +2,7 @@
 
 > ⚠️ **本文档继承自上游项目，描述的是上游的默认部署方式。**
 > 本分支（`xianyu-auto-reply-simple`）是**纯本地部署**，实例名 / 端口 / 编排文件都不同，**照抄本文的命令会失败**。
-> 本项目的部署与运维请看 [docs/handoff/HANDOFF-PROMPT.md](handoff/HANDOFF-PROMPT.md) 与 [docs/DESIGN-REQUIREMENTS.md](DESIGN-REQUIREMENTS.md)。
+> 本项目的部署与运维请看 [DESIGN-REQUIREMENTS.md](DESIGN-REQUIREMENTS.md) 与 [release.md](release.md)。
 
 > 返回：[README](../README.md) ｜ 相关：[配置说明](configuration.md) ｜ [常见问题](faq.md)
 
@@ -34,7 +34,7 @@ chmod +x scripts/docker-deploy.sh
 
 默认访问地址：
 
-- `docker-compose.yml`：`http://localhost:9000`
+- `docker-compose.yml`：`http://localhost:8090`
 - `docker-compose-cn.yml`（**本分支已删除**）：`http://localhost:8000`
 
 ### Windows
@@ -47,7 +47,7 @@ scripts/docker-deploy.bat
 
 默认访问地址：
 
-- `docker-compose.yml`：`http://localhost:9000`
+- `docker-compose.yml`：`http://localhost:8090`
 - `docker-compose-cn.yml`（**本分支已删除**）：`http://localhost:8000`
 
 ## 方式二：手动使用 Docker Compose
@@ -60,7 +60,7 @@ cd xianyu-auto-reply-fix
 docker compose up -d
 ```
 
-访问：`http://localhost:9000`
+访问：`http://localhost:8090`
 
 ### 国内构建配置
 
@@ -119,7 +119,7 @@ python Start.py
 
 | 场景 | Web 管理界面 | API 文档 | 健康检查 |
 | --- | --- | --- | --- |
-| Docker Compose 默认配置 | `http://localhost:9000` | `http://localhost:9000/docs` | `http://localhost:9000/health` |
+| Docker Compose 默认配置 | `http://localhost:8090` | `http://localhost:8090/docs` | `http://localhost:8090/health` |
 | Docker Compose 国内配置 | `http://localhost:8000` | `http://localhost:8000/docs` | `http://localhost:8000/health` |
 | 本地运行 | `http://localhost:8090` | `http://localhost:8090/docs` | `http://localhost:8090/health` |
 

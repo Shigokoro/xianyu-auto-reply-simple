@@ -36,17 +36,15 @@ services:
     volumes:
       # 代码目录（自身）
       - .:/app:rw
-      # ★ 数据已迁到独立的数据根 xianyu-auto-reply-simple-data/（与代码目录平级、同名同源）。
-      #   旧布局是「旧版代码 + 数据混在一个 xianyu-auto-reply-fix/ 目录里」，
-      #   本次只把**在用的 7 项数据**迁出来，旧代码留在原处待清（见 docs/PROJECT-STRUCTURE.md）。
-      #   迁移前已确认数据里**没有**写死的绝对路径（全库 + 15852 个文件扫描 0 命中）。
-      - /mnt/sda1/_NAS/_config/xianyu-auto-reply-simple-data/data:/app/data:rw
-      - /mnt/sda1/_NAS/_config/xianyu-auto-reply-simple-data/logs:/app/logs:rw
-      - /mnt/sda1/_NAS/_config/xianyu-auto-reply-simple-data/browser_data:/app/browser_data:rw
-      - /mnt/sda1/_NAS/_config/xianyu-auto-reply-simple-data/trajectory_history:/app/trajectory_history:rw
-      - /mnt/sda1/_NAS/_config/xianyu-auto-reply-simple-data/uploads:/app/static/uploads:rw
-      - /mnt/sda1/_NAS/_config/xianyu-auto-reply-simple-data/global_config.yml:/app/global_config.yml:ro
-      - /mnt/sda1/_NAS/_config/xianyu-auto-reply-simple-data/backups:/app/backups:rw
+      # 数据目录使用相对路径，便于公开仓库/其他部署直接复用；
+      # 生产环境可按需改为绝对路径或环境变量。
+      - ./data:/app/data:rw
+      - ./logs:/app/logs:rw
+      - ./browser_data:/app/browser_data:rw
+      - ./trajectory_history:/app/trajectory_history:rw
+      - ./static/uploads:/app/static/uploads:rw
+      - ./global_config.yml:/app/global_config.yml:ro
+      - ./backups:/app/backups:rw
     environment:
       - PYTHONUNBUFFERED=${PYTHONUNBUFFERED:-1}
       - PYTHONDONTWRITEBYTECODE=${PYTHONDONTWRITEBYTECODE:-1}

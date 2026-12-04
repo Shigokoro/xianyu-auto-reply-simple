@@ -76,9 +76,9 @@ docker compose up -d
 
 默认访问：
 
-- Web 管理界面：`http://localhost:9000`
-- API 文档：`http://localhost:9000/docs`
-- 健康检查：`http://localhost:9000/health`
+- Web 管理界面：`http://localhost:8090`
+- API 文档：`http://localhost:8090/docs`
+- 健康检查：`http://localhost:8090/health`
 
 ### 本地运行
 
@@ -98,7 +98,7 @@ python Start.py
 
 默认访问：`http://localhost:8090`
 
-> 更多部署方式、Windows 脚本、国内 Docker Compose 配置、多架构构建和访问地址见 [部署与运行指南](docs/deployment.md)。
+> 更多部署方式、环境要求、访问地址见 [部署与运行指南](docs/deployment.md)；该文档部分内容继承自上游，若与本仓库的 `docker-compose.yml` 冲突，以本仓库实际编排为准。
 
 ## 🤖 AI 回复配置
 
@@ -126,7 +126,7 @@ AI 回复使用统一的 `model_name` / `api_key` / `base_url` / `api_type` 配�
 - **前端**：Bootstrap 5 + Vanilla JavaScript + Chart.js
 - **通信协议**：REST API + WebSocket + SSE
 - **自动化能力**：Playwright + DrissionPage
-- **部署方式**：Docker + Docker Compose + Nginx（可选）
+- **部署方式**：Docker + Docker Compose（单入口 `docker-compose.yml`）
 - **日志系统**：Loguru + 文件轮转 + 实时收集
 
 ```text
@@ -179,7 +179,7 @@ AI 回复使用统一的 `model_name` / `api_key` / `base_url` / `api_type` 配�
 
 ### 端口被占用怎么办？
 
-Docker Compose 修改 `docker-compose.yml` / `docker-compose-cn.yml` 的端口映射；本地运行可修改 `API_PORT` 或 `global_config.yml`。
+Docker Compose 修改 `docker-compose.yml` 的端口映射（当前编排使用 host 网络，应用监听 8090）；本地运行可修改 `API_PORT` 或 `global_config.yml`。
 
 ### Playwright 浏览器缺失怎么办？
 
