@@ -15368,6 +15368,27 @@ class XianyuLive:
             if current and not current.done():
                 current.cancel()
 
+    async def _request_lwp_with_token_recovery(self, lwp: str, body: list, *,
+                                               timeout: int = 10,
+                                               reason: str = "LWP 请求返回空 400") -> LwpResult:
+        """带证据驱动 token 恢复的 LWP 请求（P3）。
+
+        只读会话列表 / 消息分页原先用 with_meta=False，顶层 code 被丢掉，
+        token 失效时表现为“空列表 / 空消息”，调用方无法区分“确实没有”与
+        “凭证暂时不可用”。这里统一为：只有 token 证据才刷新，刷新成功后
+        只重放一次；业务失败、限流、超时原样交给调用方。
+        """
+        result = await self._request_lwp_on_current_ws(
+            lwp, body, timeout=timeout, with_meta=True
+        )
+        kind = classify_lwp_result(result) if isinstance(result, LwpResult) else None
+        if kind in (LWP_TOKEN_SUSPECT, LWP_TOKEN_DEAD):
+            if await self._ensure_token_fresh_lazy(reason):
+                result = await self._request_lwp_on_current_ws(
+                    lwp, body, timeout=timeout, with_meta=True
+                )
+        return result
+
     async def list_all_conversations(self, cid: str, page_size: int = 20):
         """拉取指定会话的历史消息。"""
         logger.info(f"【{self.cookie_id}】开始通过独立临时连接拉取历史消息: chat_id={cid}, page_size={page_size}")
@@ -15512,23 +15533,37 @@ class XianyuLive:
 
         last_body = {}
         for attempt in range(3):
-            body = await self._request_lwp_on_current_ws(
+            result = await self._request_lwp_with_token_recovery(
                 "/r/Conversation/listNewestPagination",
                 [start_timestamp, limit],
                 timeout=10,
+                reason="最近会话列表返回空 400",
             )
-            last_body = body if isinstance(body, dict) else {}
-            if isinstance(last_body, dict) and last_body.get("code") == "400600001" and attempt < 2:
-                wait_seconds = (attempt + 1) * 2
+            last_body = result.payload if isinstance(result, LwpResult) else result
+            if not isinstance(last_body, dict):
+                last_body = {}
+            kind = classify_lwp_result(result) if isinstance(result, LwpResult) else None
+            if kind in (LWP_TOKEN_SUSPECT, LWP_TOKEN_DEAD):
                 logger.warning(
-                    f"【{self.cookie_id}】最近会话拉取被流控，{wait_seconds}秒后重试 "
-                    f"({attempt + 1}/3)"
+                    f"【{self.cookie_id}】最近会话列表 token 刷新后仍不可用: "
+                    f"kind={kind}, cursor={start_timestamp}, limit={limit}"
                 )
-                await asyncio.sleep(wait_seconds)
-                continue
+                return {
+                    "code": "token_unavailable",
+                    "reason": "token 暂时不可用，请稍后重试",
+                }
+            if kind == LWP_RATE_LIMIT or last_body.get("code") == "400600001":
+                if attempt < 2:
+                    wait_seconds = (attempt + 1) * 2
+                    logger.warning(
+                        f"【{self.cookie_id}】最近会话拉取被流控，{wait_seconds}秒后重试 "
+                        f"({attempt + 1}/3)"
+                    )
+                    await asyncio.sleep(wait_seconds)
+                    continue
             logger.info(
                 f"【{self.cookie_id}】最近会话拉取完成: "
-                f"count={len(last_body.get('userConvs', [])) if isinstance(last_body, dict) else 0}"
+                f"count={len(last_body.get('userConvs', []))}"
             )
             return last_body
 
@@ -15558,16 +15593,34 @@ class XianyuLive:
             f"【{self.cookie_id}】开始通过主连接分页拉取消息: "
             f"chat_id={normalized_cid}, cursor={start_timestamp}, limit={limit}"
         )
-        body = await self._request_lwp_on_current_ws(
+        result = await self._request_lwp_with_token_recovery(
             "/r/MessageManager/listUserMessages",
             [full_cid, False, start_timestamp, limit, False],
             timeout=10,
+            reason="会话消息分页返回空 400",
         )
+        body = result.payload if isinstance(result, LwpResult) else result
+        if not isinstance(body, dict):
+            body = {}
+        kind = classify_lwp_result(result) if isinstance(result, LwpResult) else None
+        if kind in (LWP_TOKEN_SUSPECT, LWP_TOKEN_DEAD):
+            logger.warning(
+                f"【{self.cookie_id}】分页消息 token 刷新后仍不可用: "
+                f"chat_id={normalized_cid}, kind={kind}"
+            )
+            return {
+                "code": "token_unavailable",
+                "reason": "token 暂时不可用，请稍后重试",
+            }
+        if kind == LWP_RATE_LIMIT:
+            logger.warning(
+                f"【{self.cookie_id}】分页消息拉取被流控: chat_id={normalized_cid}"
+            )
         logger.info(
             f"【{self.cookie_id}】分页消息拉取完成: "
-            f"chat_id={normalized_cid}, count={len(body.get('userMessageModels', [])) if isinstance(body, dict) else 0}"
+            f"chat_id={normalized_cid}, count={len(body.get('userMessageModels', []))}"
         )
-        return body if isinstance(body, dict) else {}
+        return body
 
 
 

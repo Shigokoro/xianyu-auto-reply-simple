@@ -189,6 +189,24 @@ class LwpRecoverySourceTest(unittest.TestCase):
         self.assertTrue(found, "找不到「停止补确认重试」的 delivery_log 记录")
 
 
+    def test_token_recovery_helper_replays_once(self):
+        seg = self._seg("_request_lwp_with_token_recovery")
+        self.assertIn("with_meta=True", seg)
+        self.assertIn("_ensure_token_fresh_lazy", seg)
+        self.assertIn("LWP_TOKEN_SUSPECT", seg)
+        self.assertIn("LWP_TOKEN_DEAD", seg)
+        self.assertEqual(seg.count("_request_lwp_on_current_ws("), 2,
+                         "刷新后只允许重放一次")
+
+    def test_list_paths_recover_token_before_empty_result(self):
+        for name in ("list_newest_conversations", "list_conversation_messages_page"):
+            seg = self._seg(name)
+            self.assertIn("_request_lwp_with_token_recovery(", seg)
+            self.assertIn("classify_lwp_result", seg)
+            self.assertIn("token_unavailable", seg,
+                          "token 不可用必须显式返回，不得伪装成空列表")
+
+
 class ReplyServerManualWaitingTest(unittest.TestCase):
     """手动发货的主连接路径也必须与自动路径一致：无 cid 进入等待。"""
 
