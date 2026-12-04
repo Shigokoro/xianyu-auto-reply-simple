@@ -63,6 +63,12 @@ class TestUnitResults(unittest.TestCase):
         self.assertEqual(list(du.unit_card_sent(1).keys()), ["unit_index", "status"])
         self.assertEqual(list(du.unit_finalized(1).keys()), ["unit_index", "status"])
 
+    def test_waiting_session_shape(self):
+        item = du.unit_waiting_session(5, "等待会话建立")
+        self.assertEqual(list(item.keys()), ["unit_index", "status", "error"])
+        self.assertEqual(item["status"], "waiting_session")
+        self.assertEqual(item["error"], "等待会话建立")
+
     def test_pending_finalize_error_key_is_optional(self):
         self.assertEqual(list(du.unit_pending_finalize(1).keys()), ["unit_index", "status"])
         self.assertEqual(list(du.unit_pending_finalize(1, "x").keys()),
@@ -76,11 +82,13 @@ class TestUnitResults(unittest.TestCase):
         """进度统计（services/delivery_result.unit_message_parts）按这些字符串分类。"""
         from services import delivery_result as dr
         results = [du.unit_finalized(1), du.unit_card_sent(2),
-                   du.unit_pending_finalize(3), du.unit_failed(4, "e")]
+                   du.unit_pending_finalize(3), du.unit_waiting_session(4, "e"),
+                   du.unit_failed(5, "e")]
         parts = dr.unit_message_parts(0, results)
         self.assertEqual(parts, ["仅补发卡券成功 1 个单元（未调用平台确认发货）",
                                  "本次补发成功 1 个单元",
                                  "仍有 1 个单元待补确认",
+                                 "仍有 1 个单元等待会话建立（未计为失败）",
                                  "仍有 1 个单元补发失败"])
 
 

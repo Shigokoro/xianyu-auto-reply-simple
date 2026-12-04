@@ -63,6 +63,18 @@ from utils.notification_dispatcher import (
     render_notification_template,
 )
 from utils.item_pagination import normalize_item_list_page_size
+from utils.lwp_result import (
+    LwpResult,
+    classify_lwp_result,
+    LWP_OK,
+    LWP_TOKEN_SUSPECT,
+    LWP_TOKEN_DEAD,
+    LWP_RATE_LIMIT,
+    LWP_SESSION_MISSING,
+    LWP_TRANSIENT,
+    LWP_BUSINESS,
+    LWP_EMPTY,
+)
 
 
 MANUAL_VERIFICATION_CONTEXTS = {
@@ -1505,21 +1517,30 @@ class XianyuLive:
             else:
                 logger.info(state_msg)
 
-    async def _interruptible_sleep(self, duration: float):
+    async def _interruptible_sleep(self, duration: float, wake_event=None):
         """可中断的sleep，将长时间sleep拆分成多个短时间sleep，以便及时响应取消信号
-        
+
         Args:
             duration: 总睡眠时间（秒）
+            wake_event: 可选 asyncio.Event；置位时立即返回（用于"学到会话ID"后马上巡检）
         """
         # 将长时间sleep拆分成多个1秒的短sleep，这样可以及时响应取消信号
         chunk_size = 1.0  # 每次sleep 1秒
         remaining = duration
-        
+
         while remaining > 0:
             sleep_time = min(chunk_size, remaining)
             try:
-                await asyncio.sleep(sleep_time)
-                remaining -= sleep_time
+                if wake_event is not None:
+                    try:
+                        await asyncio.wait_for(wake_event.wait(), timeout=sleep_time)
+                        # 事件置位：本次等待结束，交给调用方读取/清除
+                        return
+                    except asyncio.TimeoutError:
+                        remaining -= sleep_time
+                else:
+                    await asyncio.sleep(sleep_time)
+                    remaining -= sleep_time
             except asyncio.CancelledError:
                 # 如果收到取消信号，立即抛出
                 raise
@@ -2314,6 +2335,27 @@ class XianyuLive:
         #   已确认的保留 —— 落地回执偶发丢帧时删掉好 cid 会让下次走 create_chat 另建会话，
         #   那正是 F-3 要修的原始病灶。
         self._conversation_cid_trusted = set()
+
+        # ★ 2026-12-04 P0/P1：LWP 级失败分类 + 惰性 token 恢复 + 发货等待会话。
+        #   生产实证（2026-12-04 16:17–17:05）：token 过期时 create/list 返回顶层 400 且 body 为空，
+        #   旧代码把 body 丢掉后只看到"没有 cid"，于是把「token 暂时失效」误判成「该单必须人工补发」。
+        #   这里只记录**证据**，不做 token_age 定时刷新（用户口径：有用就续用，无用时才刷新）。
+        self._lwp_token_suspect_hits = {}       # role -> [时间戳]
+        self._lwp_token_suspect_roles = set()
+        self._lwp_token_suspect_confirmed = False
+        self._last_lazy_token_refresh_attempt = 0.0
+        self._lazy_token_refresh_cooldown = 60.0
+        self._lazy_token_refresh_inflight = False
+        self.last_conversation_cid_status = None
+
+        # 发货等待会话（P1）：拿不到 cid 时进入等待，不写 failed、不消耗重试预算。
+        self.last_delivery_waiting = False
+        self.last_delivery_waiting_order_id = None
+        self._delivery_waiting = {}             # key(order_id 或 peer) -> 等待记录
+        self._delivery_waiting_peers = set()
+        self._delivery_waiting_manual_notified = set()
+        self._delivery_waiting_wake_tasks = {}
+        self._recent_order_wakeup = asyncio.Event()
 
         self.session = None  # 用于API调用的aiohttp session
 
@@ -4020,6 +4062,118 @@ class XianyuLive:
             )
         return True
 
+    def _delivery_waiting_key(self, order_id=None, toid=None) -> str:
+        oid = str(order_id or '').strip()
+        if oid:
+            return oid
+        peer = str(toid or '').strip().split('@')[0]
+        return f"peer:{peer}" if peer else "unknown"
+
+    def _is_delivery_waiting_for_order(self, order_id=None, toid=None) -> bool:
+        """按订单/会话键判断等待态。
+
+        实例级 last_delivery_waiting 只用于兼容旧展示；不同订单并发发送时
+        后者会把它重置，不能作为"本单是否等待"的判据。
+        """
+        return self._delivery_waiting_key(order_id, toid) in self._delivery_waiting
+
+    def _note_delivery_waiting(self, *, order_id=None, toid=None, item_id=None,
+                               buyer_id=None, reason=None) -> None:
+        """记录"会话ID暂不可用"的等待态（P1）。
+
+        与旧行为的关键差别：不立刻叫人工、不写 failed、不消耗重试预算。
+        同一单 30 分钟最多一条 warning；等待满 2 小时才通知人工一次。
+        """
+        now = time.time()
+        key = self._delivery_waiting_key(order_id, toid)
+        entry = self._delivery_waiting.get(key)
+        if not entry:
+            entry = {
+                'first_at': now,
+                'attempts': 0,
+                'last_warn_at': 0.0,
+                'order_id': str(order_id or ''),
+                'toid': str(toid or '').split('@')[0],
+                'item_id': str(item_id or ''),
+                'buyer_id': str(buyer_id or toid or ''),
+            }
+            self._delivery_waiting[key] = entry
+        entry['attempts'] = int(entry.get('attempts') or 0) + 1
+        entry['last_attempt_at'] = now
+        entry['last_reason'] = str(reason or '')
+        entry['last_status'] = self.last_conversation_cid_status
+        peer = str(entry.get('toid') or '').split('@')[0]
+        if peer:
+            self._delivery_waiting_peers.add(peer)
+
+        waited = max(0.0, now - float(entry.get('first_at') or now))
+        if entry['attempts'] > 1 and now - float(entry.get('last_warn_at') or 0.0) >= 1800.0:
+            entry['last_warn_at'] = now
+            logger.warning(
+                f"【{self.cookie_id}】发货等待会话中（不写失败、不消耗重试预算）: "
+                f"order={order_id or '未知'}, peer={peer or '未知'}, "
+                f"已等待 {int(waited)}s, 第 {entry['attempts']} 次尝试, reason={reason or ''}"
+            )
+
+        if waited >= 7200.0 and key not in self._delivery_waiting_manual_notified:
+            self._delivery_waiting_manual_notified.add(key)
+            self._notify_manual_delivery_required(
+                order_id=order_id,
+                item_id=item_id,
+                buyer_id=buyer_id or toid,
+                reason=f"会话ID等待超过 2 小时仍未恢复（{reason or '无会话'}）",
+            )
+            logger.warning(
+                f"【{self.cookie_id}】发货等待会话超过 2 小时，通知人工补发: order={order_id or '未知'}"
+            )
+
+        self._schedule_delivery_waiting_wake(key, entry)
+
+    def _schedule_delivery_waiting_wake(self, key: str, entry: dict) -> None:
+        existing = self._delivery_waiting_wake_tasks.get(key)
+        if existing is not None and not existing.done():
+            return
+        ladder = (15.0, 60.0, 300.0, 900.0)
+        attempts = max(1, int(entry.get('attempts') or 1))
+        delay = ladder[min(attempts - 1, len(ladder) - 1)]
+
+        async def _wake():
+            try:
+                await asyncio.sleep(delay)
+                self._recent_order_wakeup.set()
+                logger.info(
+                    f"【{self.cookie_id}】发货等待阶梯到点，唤醒近期订单巡检: key={key}, delay={int(delay)}s"
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as wake_error:
+                logger.debug(f"【{self.cookie_id}】发货等待唤醒失败: {self._safe_str(wake_error)}")
+
+        try:
+            wake_task = self._create_tracked_task(_wake())
+        except RuntimeError:
+            return
+        self._delivery_waiting_wake_tasks[key] = wake_task
+
+    def _clear_delivery_waiting(self, *, order_id=None, toid=None) -> None:
+        key = self._delivery_waiting_key(order_id, toid)
+        entry = self._delivery_waiting.pop(key, None)
+        if entry:
+            peer = str(entry.get('toid') or '').split('@')[0]
+            if peer and not any(
+                str(other.get('toid') or '').split('@')[0] == peer
+                for other in self._delivery_waiting.values()
+            ):
+                self._delivery_waiting_peers.discard(peer)
+        task = self._delivery_waiting_wake_tasks.pop(key, None)
+        if task is not None and not task.done():
+            task.cancel()
+        self._delivery_waiting_manual_notified.discard(key)
+        oid = str(order_id or '').strip()
+        if oid and str(getattr(self, 'last_delivery_waiting_order_id', '') or '') == oid:
+            self.last_delivery_waiting = False
+            self.last_delivery_waiting_order_id = None
+
     def _notify_manual_delivery_required(self, *, order_id=None, item_id=None, buyer_id=None,
                                          buyer_nick=None, reason=None, marker=None) -> bool:
         """「该单必须人工补发」的通知收口（#5 / #11 共用，**唯一实现**）。
@@ -4659,7 +4813,8 @@ class XianyuLive:
                         order_id=state_order_id,
                         item_id=state_item_id,
                         buyer_id=state_buyer_id,
-                        status='success',
+                        # 本地订单已是平台终态：停止补确认不是发货成功
+                        status='skipped',
                         reason=f'停止补确认重试: {stop_reason}',
                         channel=source or 'manual',
                         rule_meta=meta,
@@ -4731,11 +4886,12 @@ class XianyuLive:
                             reason=stop_reason,
                             channel=source or 'manual',
                         )
+                        # 终态停止不是"发货成功"：写 skipped，避免面板/推送把"停止重试"当成功
                         self._record_delivery_log(
                             order_id=state_order_id,
                             item_id=state_item_id,
                             buyer_id=state_buyer_id,
-                            status='success',
+                            status='skipped',
                             reason=f'停止补确认重试: {stop_reason}',
                             channel=source or 'manual',
                             rule_meta=meta,
@@ -5639,12 +5795,19 @@ class XianyuLive:
                             f"created_at={latest_order.get('platform_created_at') or latest_order.get('created_at')}, "
                             f"超过 {self._stale_recovery_delivery_max_age_days} 天 —— 需人工确认后手动发货"
                         )
-                    elif await self._auto_deliver_recovered_pending_order(
-                        latest_order,
-                        fallback_order=order,
-                        source='stale_unsettled_recovery',
-                    ):
-                        recovered_count += 1
+                    else:
+                        delivered = await self._auto_deliver_recovered_pending_order(
+                            latest_order,
+                            fallback_order=order,
+                            source='stale_unsettled_recovery',
+                        )
+                        if self._is_delivery_waiting_for_order(order_id=order_id):
+                            logger.info(
+                                f"【{self.cookie_id}】陈旧订单补偿发货进入等待会话，不计入本轮补偿: "
+                                f"order_id={order_id}"
+                            )
+                        elif delivered:
+                            recovered_count += 1
                 elif latest_status != old_status:
                     logger.info(
                         f"【{self.cookie_id}】补偿刷新已纠正订单状态: "
@@ -5829,6 +5992,23 @@ class XianyuLive:
                     buyer_id, item_id, delivery_steps, order_id=order_id, buyer_id=buyer_id
                 )
                 if not sent_ok:
+                    if self._is_delivery_waiting_for_order(order_id=order_id):
+                        # P1：无 cid 是"暂不可用"，不是发货失败 —— 落 waiting_session，
+                        # 不写 failed、不消耗 #11 的重试预算；会话学到后由事件唤醒立即补发。
+                        self._persist_delivery_finalization_state(
+                            order_id=order_id,
+                            item_id=item_id,
+                            buyer_id=buyer_id,
+                            delivery_meta=delivery_meta,
+                            channel='auto',
+                            status='waiting_session',
+                            last_error='会话ID暂不可用，等待会话建立后自动补发（不记失败、不消耗重试预算）',
+                        )
+                        logger.warning(
+                            f"【{self.cookie_id}】{source} 发货进入等待会话，不记失败: "
+                            f"order_id={order_id}, cid_status={self.last_conversation_cid_status or 'unknown'}"
+                        )
+                        return True
                     raise Exception('发货步骤发送失败: 未获得平台发送确认')
 
                 # 卡券已确认发出：打标记（平台"确认发货"的前置条件）
@@ -6225,10 +6405,17 @@ class XianyuLive:
                 #   无效订单改由 dismissed_orders（删除持久化）与
                 #   B01::物流订单不存在（补确认终态）兜底。
                 if not existing_order:
-                    if self._save_recent_order_candidate(candidate):
+                    # 详情给出已知状态（已发货/已完成/已取消/待发货）时以详情为准；
+                    # 只有详情解析失败（unknown/None）才回退列表状态。
+                    # 否则「详情=shipped、列表=pending_ship」会被按列表补录并再次发货。
+                    candidate_to_save = candidate
+                    if detail_status in self._DELIVERY_STATUS_NO_SEND or detail_status == 'pending_ship':
+                        candidate_to_save = dict(candidate)
+                        candidate_to_save['order_status'] = detail_status
+                    if self._save_recent_order_candidate(candidate_to_save):
                         logger.warning(
                             f"【{self.cookie_id}】近期订单巡检补录漏单: "
-                            f"order_id={order_id}, status={candidate.get('order_status') or 'unknown'}"
+                            f"order_id={order_id}, status={candidate_to_save.get('order_status') or 'unknown'}"
                         )
                         recovered_count += 1
                 else:
@@ -6245,11 +6432,12 @@ class XianyuLive:
                     #   ★ 2026-12-01：详情页确认 pending_ship 时以详情为准；
                     #   详情没解析出来时回退到列表状态（列表是平台侧订单真值，
                     #   解析失败不等于订单无效）。
-                    effective_incoming = (
-                        detail_status
-                        if should_refresh_detail and detail_status == 'pending_ship'
-                        else incoming_status
+                    detail_status_trusted = (
+                        should_refresh_detail
+                        and (detail_status in self._DELIVERY_STATUS_NO_SEND
+                             or detail_status == 'pending_ship')
                     )
+                    effective_incoming = detail_status if detail_status_trusted else incoming_status
                     merged_status = self._resolve_external_order_status(
                         existing_order.get('order_status'),
                         effective_incoming,
@@ -6271,11 +6459,18 @@ class XianyuLive:
                     latest_order = db_manager.get_order_by_id(order_id) or {}
                     latest_status = db_manager._normalize_order_status(latest_order.get('order_status'))
                     if latest_status == 'pending_ship':
-                        if await self._auto_deliver_recovered_pending_order(
+                        delivered = await self._auto_deliver_recovered_pending_order(
                             latest_order,
                             fallback_order=candidate,
                             source='recent_order_watchdog',
-                        ):
+                        )
+                        if self._is_delivery_waiting_for_order(order_id=order_id):
+                            # waiting 不是本轮补偿成功，不计入 recovered_count
+                            logger.info(
+                                f"【{self.cookie_id}】近期订单巡检发货进入等待会话，不计入本轮补偿: "
+                                f"order_id={order_id}"
+                            )
+                        elif delivered:
                             recovered_count += 1
                     elif latest_status and latest_status != current_status:
                         logger.info(
@@ -14582,6 +14777,12 @@ class XianyuLive:
         cid = str(cid_text or '').split('@')[0].strip()
         if not peer or not cid:
             return False
+        if peer in self._delivery_waiting_peers:
+            # 学到会话ID后立刻唤醒巡检，不必等 900 秒的固定周期
+            self._recent_order_wakeup.set()
+            logger.warning(
+                f"【{self.cookie_id}】学到等待发货的会话ID，唤醒巡检立即补发: peer={peer}, cid={cid}"
+            )
         if self._conversation_cid_cache.get(peer) == cid:
             self._conversation_cid_trusted.add(peer)
             return True
@@ -14933,9 +15134,133 @@ class XianyuLive:
         except Exception as e:
             logger.debug(f"【{self.cookie_id}】注册应答观测失败: {self._safe_str(e)}")
 
-    async def _request_lwp_on_current_ws(self, lwp: str, body: list, timeout: int = 10):
+    def _lwp_token_role(self, lwp: str) -> str:
+        text = str(lwp or '')
+        if '/SingleChatConversation/create' in text:
+            return 'create'
+        if 'listNewestPagination' in text:
+            return 'list'
+        return text or 'other'
+
+    def _clear_lwp_token_suspects(self) -> None:
+        self._lwp_token_suspect_hits.clear()
+        self._lwp_token_suspect_roles.clear()
+        self._lwp_token_suspect_confirmed = False
+
+    def _note_lwp_result(self, result: LwpResult) -> str:
+        """记录一次 LWP 结果的 token 证据（只判定，不在这里刷新）。"""
+        kind = classify_lwp_result(result)
+        if kind == LWP_OK:
+            # 一次成功就证明 token 可用：清空证据，避免单次抖动被累计成"失效"
+            self._clear_lwp_token_suspects()
+            return kind
+        if kind not in (LWP_TOKEN_SUSPECT, LWP_TOKEN_DEAD):
+            return kind
+
+        now = time.time()
+        if kind == LWP_TOKEN_DEAD:
+            if not self._lwp_token_suspect_confirmed:
+                logger.warning(
+                    f"【{self.cookie_id}】LWP 返回明确 token/会话失效: lwp={result.lwp}, "
+                    f"code={result.code_text}, token_age={result.token_age}"
+                )
+            self._lwp_token_suspect_confirmed = True
+            self._lwp_token_suspect_roles.add('dead')
+            return kind
+
+        role = self._lwp_token_role(result.lwp)
+        hits = self._lwp_token_suspect_hits.setdefault(role, [])
+        hits[:] = [ts for ts in hits if now - ts <= 120.0]
+        hits.append(now)
+        self._lwp_token_suspect_roles.add(role)
+        # 用户定的惰性判据：同一端点 120 秒内连续 2 次空 400，或 create/list 各出现 1 次。
+        confirmed = len(hits) >= 2 or {'create', 'list'}.issubset(self._lwp_token_suspect_roles)
+        if confirmed and not self._lwp_token_suspect_confirmed:
+            self._lwp_token_suspect_confirmed = True
+            logger.warning(
+                f"【{self.cookie_id}】LWP 连续返回空 400（疑似 token 过期），"
+                f"不再把无 cid 当人工补发: role={role}, lwp={result.lwp}, "
+                f"token_age={result.token_age}, roles={sorted(self._lwp_token_suspect_roles)}"
+            )
+        return kind
+
+    async def _ensure_token_fresh_lazy(self, reason: str) -> bool:
+        """只在**证据确认** token 失效时刷新一次；不做 token_age 定时主动刷新。
+
+        单飞 + 60 秒冷却：并发调用只让一个真正去刷；已有刷新持锁时直接返回 False，
+        不排队（排队会把发货路径拖到锁释放后，和"有用就续用"的惰性口径相反）。
+        """
+        try:
+            now = time.time()
+            if getattr(self, '_lazy_token_refresh_inflight', False):
+                return False
+            if self.token_refresh_lock.locked():
+                logger.info(
+                    f"【{self.cookie_id}】已有 token 刷新在进行，本次不排队: reason={reason}"
+                )
+                return False
+            if not getattr(self, '_lwp_token_suspect_confirmed', False):
+                return False
+            last_attempt = float(getattr(self, '_last_lazy_token_refresh_attempt', 0.0) or 0.0)
+            if now - last_attempt < float(self._lazy_token_refresh_cooldown or 60.0):
+                return False
+
+            self._last_lazy_token_refresh_attempt = now
+            self._lazy_token_refresh_inflight = True
+            logger.warning(
+                f"【{self.cookie_id}】按需刷新 token（惰性，非定时）: reason={reason}, "
+                f"token_age={self._current_token_age_seconds()}"
+            )
+            token = await self.refresh_token(allow_password_login_recovery=False)
+            ok = bool(token) and str(getattr(self, 'last_token_refresh_status', '') or '') == 'success'
+            if ok:
+                self._clear_lwp_token_suspects()
+                logger.warning(
+                    f"【{self.cookie_id}】token 已刷新，重放原 LWP 操作一次: reason={reason}"
+                )
+            else:
+                logger.warning(
+                    f"【{self.cookie_id}】按需刷新 token 未成功，保留现有 token 等待下一轮: reason={reason}"
+                )
+            return ok
+        except asyncio.CancelledError:
+            raise
+        except Exception as refresh_error:
+            logger.warning(f"【{self.cookie_id}】按需刷新 token 异常: {self._safe_str(refresh_error)}")
+            return False
+        finally:
+            self._lazy_token_refresh_inflight = False
+
+    async def _request_lwp_on_current_ws(self, lwp: str, body: list, timeout: int = 10,
+                                         with_meta: bool = False):
+        """主连接上发一次 LWP 请求。
+
+        默认（with_meta=False）返回 body，保持所有旧调用方不变；with_meta=True 返回
+        LwpResult（含顶层 code / transport_error / elapsed / token_age），供需要
+        "区分 token 失效与业务失败"的发货 / 会话路径使用。
+        """
+        started = time.monotonic()
+
+        def _token_age():
+            try:
+                return self._current_token_age_seconds()
+            except Exception:
+                return None
+
+        def _meta(code=None, payload=None, transport_error=None):
+            return LwpResult(
+                lwp=lwp,
+                code=code,
+                body=payload,
+                transport_error=transport_error,
+                elapsed=max(0.0, time.monotonic() - started),
+                token_age=_token_age(),
+            )
+
         ws = self.ws
         if not ws or getattr(ws, 'closed', False):
+            if with_meta:
+                return _meta(code='not_connected', payload={}, transport_error='not_connected')
             return {"code": "not_connected", "reason": "账号WebSocket未连接"}
 
         mid = generate_mid()
@@ -14955,10 +15280,20 @@ class XianyuLive:
                 "body": body,
             }))
             response = await asyncio.wait_for(future, timeout=max(1, int(timeout or 10)))
+            if with_meta:
+                code = response.get("code") if isinstance(response, dict) else None
+                payload = response.get("body", {}) if isinstance(response, dict) else {}
+                result = _meta(code=code, payload=payload if payload is not None else {})
+                self._note_lwp_result(result)
+                return result
             return response.get("body", {}) if isinstance(response, dict) else {}
         except asyncio.TimeoutError:
+            if with_meta:
+                return _meta(code='timeout', payload={}, transport_error='timeout')
             return {"code": "timeout", "reason": "IM请求超时"}
         except Exception as e:
+            if with_meta:
+                return _meta(code='request_failed', payload={}, transport_error=self._safe_str(e))
             return {"code": "request_failed", "reason": self._safe_str(e)}
         finally:
             current = self.lwp_response_waiters.pop(mid, None)
@@ -15512,11 +15847,24 @@ class XianyuLive:
                     # 10 单窗口会把那单挤出去（实证见 _recover_recent_missing_orders 的注释）。
                     # 只有详情确认待发货时才推进自动发货。
                     try:
+                        wake_requested = False
+                        try:
+                            wake_requested = self._recent_order_wakeup.is_set()
+                            if wake_requested:
+                                self._recent_order_wakeup.clear()
+                        except Exception:
+                            wake_requested = False
                         last_recent_order_recovery = getattr(self, '_last_recent_order_recovery_time', 0)
                         current_time = time.time()
                         # ★ 间隔固定 900 秒（2026-11-04 撤销 P5 退避）：巡检是发货发现路径，
                         #   拉长间隔 = 直接拉长"新订单被发现"的延迟（见 _RECENT_ORDER_WATCHDOG_INTERVAL）
-                        if current_time - last_recent_order_recovery > self._recent_order_watchdog_interval():
+                        # ★ 2026-12-04（P1）：学到等待中的 cid / 等待阶梯到点时，事件会提前唤醒
+                        #   本次 sleep，这里读到置位就立即巡检，不再等 900 秒。
+                        if wake_requested or current_time - last_recent_order_recovery > self._recent_order_watchdog_interval():
+                            if wake_requested:
+                                logger.warning(
+                                    f"【{self.cookie_id}】收到发货等待唤醒事件，立即执行近期订单巡检"
+                                )
                             recent_recovered_count = await self._recover_recent_missing_orders(max_orders=30)
                             if recent_recovered_count > 0:
                                 logger.warning(
@@ -15558,8 +15906,8 @@ class XianyuLive:
                     except Exception as db_clean_e:
                         logger.error(f"【{self.cookie_id}】清理数据库历史数据时出错: {db_clean_e}")
 
-                    # 每5分钟清理一次
-                    await self._interruptible_sleep(300)
+                    # 每5分钟清理一次；发货等待事件可提前唤醒
+                    await self._interruptible_sleep(300, wake_event=self._recent_order_wakeup)
                 except asyncio.CancelledError:
                     # 收到取消信号，立即退出循环
                     logger.info(f"【{self.cookie_id}】清理循环收到取消信号，准备退出")
@@ -17018,7 +17366,11 @@ class XianyuLive:
 
         返回值语义与旧实现一致：True = 发送帧已被平台接受。
         落会话结论写在 self.last_delivery_landed，供调用方（手动发货接口）如实上报。
+        拿不到会话ID时进入 **waiting 状态**（P1）：返回 False 但不算失败，不写 failed、不耗预算。
         """
+        # 本次尝试先清掉"上一次等待"的标记；等待记录本身保留（用于 2 小时人工阈值与阶梯）
+        self.last_delivery_waiting = False
+        self.last_delivery_waiting_order_id = None
         try:
             ws = self._connection_guard.require()
         except NoActiveConnection:
@@ -17027,6 +17379,20 @@ class XianyuLive:
                 f"【{self.cookie_id}】主连接不可用，拒绝为同一账号新建 WebSocket（单连接原则）"
             )
             self.last_delivery_landed = False
+            self.last_delivery_waiting = True
+            self.last_delivery_waiting_order_id = str(order_id) if order_id else None
+            self.last_conversation_cid_status = 'connection_unavailable'
+            self._note_delivery_waiting(
+                order_id=order_id,
+                toid=toid,
+                item_id=item_id,
+                buyer_id=buyer_id or toid,
+                reason='主连接不可用，等待连接恢复后自动补发',
+            )
+            logger.warning(
+                f"【{self.cookie_id}】主连接不可用，进入等待重试（不记失败、不消耗重试预算）: "
+                f"order={order_id or '未知'}, item_id={item_id}"
+            )
             return False
 
         logger.info(
@@ -17036,23 +17402,27 @@ class XianyuLive:
 
         cid = await self.request_conversation_cid(toid, item_id)
         if not cid:
-            # ★ 2026-10-12（#5，用户批准「无会话 ID 时通知我，我手机发」）：把这里从
-            #   "静默按发送失败处理" 改成 **明确判定 + 通知人工**。
-            #   实测（10-10 订单 5127844501045023046）：买家与账号**从无会话** ⇒ 三级兜底全空
-            #   （内存缓存 / 持久化缓存 / 聊天记录）⇒ create_chat 等回填 20 秒超时 ⇒
-            #   旧代码只写一行 error 就 return False，于是巡检每 15 分钟重投、连投 8+ 次，
-            #   买家什么都没收到、最后退货；失败全程无人知晓。
-            #   F-1 单连接原则下**不能**为同一账号额外建连 ⇒ 唯一正解就是叫人工来发。
-            logger.error(
-                f"【{self.cookie_id}】★ 明确判定：无法获取会话ID（toid={toid}, item_id={item_id}, "
-                f"order={order_id or '未知'}），按 F-1 单连接原则拒绝额外建连 ⇒ 该单需要人工补发"
+            # ★ 2026-12-04（P1）：无 cid 先进入 waiting，不立刻叫人工。
+            #   生产实证（2026-12-04 16:17–17:05）：token 过期时 create/list 都返回 400 空 body，
+            #   20 秒后必然拿不到 cid；旧代码每次都写 failed 并推送"需要人工补发"，
+            #   而 17:05 token 刷新后同一单其实能自动发出去。等待 + 事件唤醒才是正确语义。
+            reason = (
+                "无法获取会话ID（买家与该账号之间没有可用会话，三级兜底 + create_chat 回填均失败）"
             )
             self.last_delivery_landed = False
-            self._notify_manual_delivery_required(
+            self.last_delivery_waiting = True
+            self.last_delivery_waiting_order_id = str(order_id) if order_id else None
+            self._note_delivery_waiting(
                 order_id=order_id,
+                toid=toid,
                 item_id=item_id,
                 buyer_id=buyer_id or toid,
-                reason="无法获取会话ID（买家与该账号之间没有可用会话，三级兜底 + create_chat 回填均失败）",
+                reason=reason,
+            )
+            logger.warning(
+                f"【{self.cookie_id}】会话ID暂不可用，进入等待重试（不记失败、不消耗重试预算）: "
+                f"toid={toid}, item_id={item_id}, order={order_id or '未知'}, "
+                f"cid_status={self.last_conversation_cid_status or 'unknown'}"
             )
             return False
 
@@ -17079,6 +17449,8 @@ class XianyuLive:
             )
             # ★ F-3 残留窗口：这次没落地 —— 若该 cid 从未被权威证据确认过就立刻作废
             self._invalidate_untrusted_conversation_cid(toid)
+        # 发送帧已被平台接受：等待态解除（即使落会话回执还没回来，也不该再叫人工）
+        self._clear_delivery_waiting(order_id=order_id, toid=toid)
         return True
 
     async def fetch_conversation_last_message(self, toid, item_id, timeout: float = 25.0):
@@ -17252,7 +17624,9 @@ class XianyuLive:
         而完整响应（含 `code`/`headers`）也接受 —— 有 `body` 键就取 body，否则当作 body 本身。
         """
         payload = response
-        if isinstance(response, dict) and 'body' in response:
+        if isinstance(response, LwpResult):
+            payload = response.body
+        elif isinstance(response, dict) and 'body' in response:
             payload = response.get('body')
         return self._conversation_cid(self._conversation_dict_from_payload(payload))
 
@@ -17276,14 +17650,37 @@ class XianyuLive:
             if remaining <= 1.0:
                 logger.info(f"【{self.cookie_id}】会话列表反查时间预算用尽（peer={toid_text}）")
                 return ''
-            body = await self._request_lwp_on_current_ws(
+            page_body = [cursor, max(1, int(page_size or 20))]
+            page_timeout = int(min(5.0, remaining))
+            result = await self._request_lwp_on_current_ws(
                 "/r/Conversation/listNewestPagination",
-                [cursor, max(1, int(page_size or 20))],
-                timeout=int(min(5.0, remaining)),
+                page_body,
+                timeout=page_timeout,
+                with_meta=True,
             )
+            body = result.payload if isinstance(result, LwpResult) else result
+            kind = classify_lwp_result(result) if isinstance(result, LwpResult) else None
+            if kind in (LWP_TOKEN_SUSPECT, LWP_TOKEN_DEAD):
+                # 惰性 token：确认失效才刷新，刷新成功后**只重放本操作一次**
+                if await self._ensure_token_fresh_lazy('会话列表反查返回空 400'):
+                    result = await self._request_lwp_on_current_ws(
+                        "/r/Conversation/listNewestPagination",
+                        page_body,
+                        timeout=page_timeout,
+                        with_meta=True,
+                    )
+                    body = result.payload if isinstance(result, LwpResult) else result
+                    kind = classify_lwp_result(result) if isinstance(result, LwpResult) else None
+                if kind in (LWP_TOKEN_SUSPECT, LWP_TOKEN_DEAD):
+                    logger.warning(
+                        f"【{self.cookie_id}】会话列表反查仍受 token/会话失效影响，"
+                        f"本轮不判定为「无会话」: peer={toid_text}, kind={kind}"
+                    )
+                    self.last_conversation_cid_status = 'token_unavailable'
+                    return ''
             if not isinstance(body, dict):
                 return ''
-            if body.get('code') == '400600001':
+            if kind == LWP_RATE_LIMIT or body.get('code') == '400600001':
                 logger.warning(f"【{self.cookie_id}】会话列表被流控（400600001），放弃列表反查")
                 return ''
             convs = body.get('userConvs')
@@ -17325,8 +17722,10 @@ class XianyuLive:
         学到后即标记为可信（`_learn_conversation_cid`），不引入"猜出来的 cid"。
         """
         toid_text = str(toid or '').strip()
+        self.last_conversation_cid_status = None
         cached = self.get_cached_conversation_cid(toid_text)
         if cached:
+            self.last_conversation_cid_status = 'cache'
             return cached
 
         # 2) 持久化缓存（之前任何一次发送/会话报文里学到的会话ID）
@@ -17340,6 +17739,7 @@ class XianyuLive:
                 logger.warning(
                     f"【{self.cookie_id}】从持久化缓存获取到会话ID: peer={toid_text}, cid={persisted_cid}"
                 )
+                self.last_conversation_cid_status = 'persisted_cache'
                 return persisted_cid
         except Exception as cache_error:
             logger.debug(f"【{self.cookie_id}】读取持久化会话ID失败: {self._safe_str(cache_error)}")
@@ -17355,6 +17755,7 @@ class XianyuLive:
                 logger.warning(
                     f"【{self.cookie_id}】从聊天记录获取到会话ID: peer={toid_text}, cid={db_chat_id}"
                 )
+                self.last_conversation_cid_status = 'chat_history'
                 return db_chat_id
         except Exception as lookup_error:
             logger.debug(f"【{self.cookie_id}】聊天记录查询会话ID失败: {self._safe_str(lookup_error)}")
@@ -17365,29 +17766,56 @@ class XianyuLive:
         #    上游参考实现正是"注册 mid → 发送 → 等响应 → 多形状解析"。
         ws = self.ws
         if not ws or getattr(ws, 'closed', False):
+            self.last_conversation_cid_status = 'no_ws'
             logger.warning(f"【{self.cookie_id}】主连接不可用，无法通过主连接获取会话ID")
             return None
         deadline = time.time() + max(3.0, float(timeout or 20.0))
 
         create_response = None
+        create_timeout = int(max(3.0, min(10.0, (deadline - time.time()) * 0.6)))
         try:
             create_response = await self._request_lwp_on_current_ws(
                 "/r/SingleChatConversation/create",
                 self._build_create_chat_body(toid_text, item_id),
-                timeout=int(max(3.0, min(10.0, (deadline - time.time()) * 0.6))),
+                timeout=create_timeout,
+                with_meta=True,
             )
         except Exception as create_error:
             logger.warning(f"【{self.cookie_id}】主连接 create_chat 失败: {self._safe_str(create_error)}")
 
+        create_kind = classify_lwp_result(create_response) if isinstance(create_response, LwpResult) else None
+        if create_kind in (LWP_TOKEN_SUSPECT, LWP_TOKEN_DEAD):
+            if await self._ensure_token_fresh_lazy('create_chat 返回空 400'):
+                try:
+                    create_response = await self._request_lwp_on_current_ws(
+                        "/r/SingleChatConversation/create",
+                        self._build_create_chat_body(toid_text, item_id),
+                        timeout=create_timeout,
+                        with_meta=True,
+                    )
+                except Exception as retry_error:
+                    logger.warning(
+                        f"【{self.cookie_id}】token 刷新后重放 create_chat 失败: {self._safe_str(retry_error)}"
+                    )
+                create_kind = classify_lwp_result(create_response) if isinstance(create_response, LwpResult) else None
+            if create_kind in (LWP_TOKEN_SUSPECT, LWP_TOKEN_DEAD):
+                self.last_conversation_cid_status = 'token_unavailable'
+
         cid_from_response = self._extract_cid_from_create_chat_response(create_response)
         if cid_from_response:
+            self.last_conversation_cid_status = 'create_chat_response'
             self._learn_conversation_cid(toid_text, cid_from_response, source="create_chat_response")
             logger.warning(
                 f"【{self.cookie_id}】从 create_chat **响应**直接拿到会话ID: "
                 f"peer={toid_text}, cid={cid_from_response}"
             )
             return cid_from_response
-        if isinstance(create_response, dict):
+        if isinstance(create_response, LwpResult):
+            logger.warning(
+                f"【{self.cookie_id}】create_chat 响应里没有 cid: code={create_response.code_text}, "
+                f"body={str(create_response.body)[:220]}"
+            )
+        elif isinstance(create_response, dict):
             logger.warning(
                 f"【{self.cookie_id}】create_chat 响应里没有 cid: code={create_response.get('code')}, "
                 f"body={str(create_response)[:220]}"
@@ -17396,6 +17824,7 @@ class XianyuLive:
         # ⑤ 会话列表反查（补"账号掉线期间丢失推送"的窟窿）
         cid_from_list = await self._find_cid_in_conversations(toid_text, deadline=deadline)
         if cid_from_list:
+            self.last_conversation_cid_status = 'conversation_list'
             self._learn_conversation_cid(toid_text, cid_from_list, source="conversation_list")
             return cid_from_list
 
@@ -17403,9 +17832,14 @@ class XianyuLive:
         while time.time() < deadline:
             cached = self.get_cached_conversation_cid(toid_text)
             if cached:
+                self.last_conversation_cid_status = 'push'
                 return cached
             await asyncio.sleep(0.5)
-        logger.warning(f"【{self.cookie_id}】等待会话ID超时（toid={toid}），主连接未回填会话缓存")
+        if self.last_conversation_cid_status != 'token_unavailable':
+            self.last_conversation_cid_status = 'timeout'
+        logger.warning(
+            f"【{self.cookie_id}】等待会话ID超时（toid={toid}），主连接未回填会话缓存"
+        )
         return None
 
     async def _await_delivery_landing(self, probe_text: str, timeout: float = None) -> bool:

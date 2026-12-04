@@ -107,7 +107,8 @@ class TestDeliveryUnitStructure(unittest.TestCase):
 
     def test_all_sites_go_through_the_service(self):
         s = seg('manual_deliver_order')
-        self.assertEqual(s.count('delivery_unit.'), 12, '实测 12 处服务调用')
+        self.assertEqual(s.count('delivery_unit.'), 14,
+                         '实测 14 处服务调用（2026-12-04 新增两处 waiting_session 结果）')
 
 
 if __name__ == '__main__':

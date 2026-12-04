@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""#5「拿不到会话 ID ⇒ 明确判定 + 通知人工」守卫（2026-10-12，用户批准）。
+"""#5「拿不到会话 ID ⇒ 进入等待态，超时才叫人工」守卫（2026-12-04 更新）。
 
 背景（只读取证）：10-10 订单 5127844501045023046 的买家与该账号**从无会话** ⇒
 `request_conversation_cid` 三级兜底全空（内存 / 持久化 / 聊天记录）⇒ `create_chat` 等回填
@@ -9,8 +9,8 @@
 F-1 单连接原则下不能额外建连 ⇒ 唯一正解就是叫人工来发。
 
 本文件钉四件事：
-  ① 该分支必须**明确判定 + 通知**（不是静默 return False）；
-  ② 通知必须带订单上下文（否则用户不知道是哪一单要补发）；
+  ① 该分支必须**进入等待态 + 返回 False**（不是静默失败，也不立即叫人工）；
+  ② 等待态必须带订单上下文；超过 2 小时仍未恢复才由 `_note_delivery_waiting` 通知人工；
   ③ 信息从唯一调用方一路传进共用函数（`send_delivery_steps_once` 的 order_id/buyer_id 形参）；
   ④ 去重与标记复用 #11 同一套机制（`has_delivery_log_marker` 唯一 SQL），
      且 #5 的标记与 #11 的标记**互不满足**（两种情形话术不同）。
@@ -57,32 +57,46 @@ class NoCidManualNoticeSourceTest(unittest.TestCase):
         return None
 
     # ① ------------------------------------------------------------------
-    def test_no_cid_branch_notifies_instead_of_silent_failure(self):
+    def test_no_cid_branch_enters_waiting_instead_of_immediate_manual_notice(self):
         branch = self._no_cid_branch()
         self.assertIsNotNone(branch, "找不到 `if not cid:` 分支（结构变了请同步本用例）")
         calls = [c for c in ast.walk(branch)
-                 if isinstance(c, ast.Call) and getattr(c.func, "attr", "") == "_notify_manual_delivery_required"]
-        self.assertTrue(calls, "拿不到会话 ID 时没有通知人工 —— 又会变成「失败无人知晓」")
-        has_error_log = any(
+                 if isinstance(c, ast.Call) and getattr(c.func, "attr", "") == "_note_delivery_waiting"]
+        self.assertTrue(calls, "拿不到会话 ID 时必须进入等待态，而不是静默失败或立即叫人工")
+        kws = {k.arg for k in calls[0].keywords}
+        for need in ("order_id", "toid", "item_id", "buyer_id"):
+            self.assertIn(need, kws, "等待态必须带 %s，否则唤醒/人工通知没有上下文" % need)
+        immediate = [c for c in ast.walk(branch)
+                     if isinstance(c, ast.Call) and getattr(c.func, "attr", "") == "_notify_manual_delivery_required"]
+        self.assertFalse(immediate, "无会话分支不应立即通知人工；等待超过 2 小时由 _note_delivery_waiting 兜底")
+        has_warning = any(
             isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
-            and c.func.attr == "error" and getattr(c.func.value, "id", "") == "logger"
+            and c.func.attr == "warning" and getattr(c.func.value, "id", "") == "logger"
             for c in ast.walk(branch)
         )
-        self.assertTrue(has_error_log, "该分支必须留下明确的 ERROR 级判定记录")
+        self.assertTrue(has_warning, "该分支必须留下明确的 WARNING 级等待记录")
+        sets_waiting = [n for n in ast.walk(branch) if isinstance(n, ast.Assign)
+                        and any(isinstance(t, ast.Attribute) and t.attr == "last_delivery_waiting" for t in n.targets)]
+        self.assertTrue(sets_waiting, "该分支必须置 last_delivery_waiting=True，供上层识别等待态")
         returns_false = [r for r in ast.walk(branch)
                          if isinstance(r, ast.Return) and isinstance(r.value, ast.Constant)
                          and r.value.value is False]
         self.assertTrue(returns_false, "该分支必须仍然返回 False（单连接原则：不发就是不发）")
 
     # ② ------------------------------------------------------------------
-    def test_notice_carries_order_context(self):
-        branch = self._no_cid_branch()
-        call = next(c for c in ast.walk(branch)
-                    if isinstance(c, ast.Call)
-                    and getattr(c.func, "attr", "") == "_notify_manual_delivery_required")
-        kws = {k.arg for k in call.keywords}
+    def test_waiting_helper_notifies_with_order_context_after_timeout(self):
+        fn = self._fn(self.tree, "_note_delivery_waiting")
+        self.assertIsNotNone(fn, "缺少 _note_delivery_waiting")
+        calls = [c for c in ast.walk(fn)
+                 if isinstance(c, ast.Call)
+                 and getattr(c.func, "attr", "") == "_notify_manual_delivery_required"]
+        self.assertTrue(calls, "等待超过 2 小时却没有人工通知出口 —— 又会变成「失败无人知晓」")
+        kws = {k.arg for k in calls[0].keywords}
         self.assertIn("order_id", kws, "通知必须带 order_id —— 否则用户不知道哪一单要人工补发")
         self.assertIn("item_id", kws, "通知必须带 item_id")
+        seg = ast.get_source_segment(self.src, fn) or ""
+        self.assertIn("_delivery_waiting_manual_notified", seg, "人工通知必须只发一次")
+        self.assertIn("7200", seg, "等待超过 2 小时才转人工")
 
     # ③ ------------------------------------------------------------------
     def test_context_is_threaded_from_the_only_call_site(self):

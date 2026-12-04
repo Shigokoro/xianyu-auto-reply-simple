@@ -12632,7 +12632,28 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
                     if not _cid:
                         _cid = await xianyu_instance.request_conversation_cid(buyer_id, item_id, timeout=20.0)
                     if not _cid:
-                        raise Exception("未能获取会话ID（主连接未回填），已取消发送以避免额外建连踢掉主会话")
+                        xianyu_instance.last_delivery_landed = False
+                        xianyu_instance.last_delivery_waiting = True
+                        xianyu_instance.last_delivery_waiting_order_id = str(order_id)
+                        xianyu_instance._note_delivery_waiting(
+                            order_id=order_id,
+                            toid=buyer_id,
+                            item_id=item_id,
+                            buyer_id=buyer_id,
+                            reason='手动发货未能获取会话ID（主连接未回填）',
+                        )
+                        log_with_user(
+                            'warning',
+                            f"手动发货: 会话ID暂不可用，已进入等待重试（不记失败、不消耗重试预算）order_id={order_id} "
+                            f"batch={group_index}/{total_send_groups}",
+                            current_user,
+                        )
+                        for waiting_unit in group_units:
+                            unit_results.append(delivery_unit.unit_waiting_session(
+                                waiting_unit.get('unit_index') or 1,
+                                '会话ID暂不可用，等待会话建立后自动补发',
+                            ))
+                        continue
                     await xianyu_instance._send_delivery_steps(
                         _main_ws,
                         _cid,
@@ -12644,6 +12665,7 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
                             f"手动发货(主连接) order_id={order_id} unit={first_unit_index}"
                         )
                     )
+                    xianyu_instance._clear_delivery_waiting(order_id=order_id, toid=buyer_id)
                     log_with_user(
                         'info',
                         f"手动发货: 已通过主连接发送（cid={_cid}）order_id={order_id} "
@@ -12655,8 +12677,23 @@ async def manual_deliver_order(order_id: str, force: bool = False, send_only: bo
                         buyer_id,
                         item_id,
                         _steps,
+                        order_id=order_id,
+                        buyer_id=buyer_id,
                     )
                     if not sent_ok:
+                        if xianyu_instance._is_delivery_waiting_for_order(order_id=order_id):
+                            log_with_user(
+                                'warning',
+                                f"手动发货: 会话ID暂不可用，已进入等待重试（不记失败、不消耗重试预算）order_id={order_id} "
+                                f"batch={group_index}/{total_send_groups}",
+                                current_user,
+                            )
+                            for waiting_unit in group_units:
+                                unit_results.append(delivery_unit.unit_waiting_session(
+                                    waiting_unit.get('unit_index') or 1,
+                                    '会话ID暂不可用，等待会话建立后自动补发',
+                                ))
+                            continue
                         raise Exception("发货步骤发送失败: 未获得平台发送确认")
                     log_with_user(
                         'warning',

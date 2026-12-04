@@ -127,6 +127,29 @@ class InvalidOrderNoInfiniteConfirmTest(unittest.TestCase):
         self.assertFalse(any("detail_verified" in kw for kw in delivered),
                          "自动发货调用不得再要求 detail_verified")
 
+    def test_watchdog_prefers_known_detail_status_over_list(self):
+        """详情已明确 shipped/completed 时不得按列表 pending_ship 补录/覆盖。
+
+        2026-12-01 恢复「列表 pending_ship 即补录」后出现的新边界：
+        详情页已解析为 shipped，列表仍是 pending_ship；若按列表补录，
+        会把已发货订单写成待发货并再次触发自动发货（重复发货）。
+        判据：详情给出已知状态时以详情为准；只有详情 unknown/None 才回退列表。
+        """
+        fn = self._fn("_recover_recent_missing_orders")
+        self.assertIsNotNone(fn, "缺少 _recover_recent_missing_orders")
+        body = ast.get_source_segment(self.src, fn) or ""
+        self.assertIn("candidate_to_save", body,
+                      "新单补录必须能按详情状态改写待保存状态")
+        self.assertIn("detail_status in self._DELIVERY_STATUS_NO_SEND", body,
+                      "详情为已发货/已完成/已取消时必须优先于列表 pending_ship")
+        self.assertIn("candidate_to_save['order_status'] = detail_status", body)
+        self.assertIn("detail_status_trusted", body,
+                      "已存在订单的合并也必须区分详情是否可信")
+        self.assertIn(
+            "effective_incoming = detail_status if detail_status_trusted else incoming_status",
+            body,
+        )
+
     def test_user_delete_is_durable_against_watchdog_backfill(self):
         """删除必须持久：用户删掉的单不得被巡检补录（否则「删了又出现」）。"""
         with io.open(os.path.join(ROOT, "db_manager.py"), encoding="utf-8") as fh:

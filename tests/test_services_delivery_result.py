@@ -80,6 +80,7 @@ class TestProgressMessages(unittest.TestCase):
             {"status": "finalized"}, {"status": "finalized"},
             {"status": "card_sent"},
             {"status": "pending_finalize"},
+            {"status": "waiting_session"},
             {"status": "failed"}, {"status": "failed"}, {"status": "failed"},
         ]
         parts = dr.unit_message_parts(4, results)
@@ -88,8 +89,15 @@ class TestProgressMessages(unittest.TestCase):
             "仅补发卡券成功 1 个单元（未调用平台确认发货）",
             "本次补发成功 2 个单元",
             "仍有 1 个单元待补确认",
+            "仍有 1 个单元等待会话建立（未计为失败）",
             "仍有 3 个单元补发失败",
         ])
+
+    def test_waiting_session_is_not_reported_as_delivered(self):
+        """等待会话不是成功：delivered=False，且文案明确不记为失败。"""
+        self.assertFalse(dr.delivered_flag([], [], 0))
+        parts = dr.unit_message_parts(0, [{"status": "waiting_session"}])
+        self.assertEqual(parts, ["仍有 1 个单元等待会话建立（未计为失败）"])
 
     def test_unit_message_parts_empty(self):
         self.assertEqual(dr.unit_message_parts(0, []), [])

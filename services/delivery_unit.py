@@ -9,7 +9,7 @@
   1) `rule_meta`（14 个键）—— 会被 `_build_delivery_send_groups`、
      `_mark_card_send_confirmed`、发货日志、以及路由末尾的进度统计共同消费；
   2) `prepared_units` 的条目（4 个键，其中 `rule_meta` 是上面那台）；
-  3) `unit_results` 的条目（4 种 status：failed / card_sent / pending_finalize / finalized）。
+  3) `unit_results` 的条目（5 种 status：failed / card_sent / pending_finalize / finalized / waiting_session）。
 
 ★ 这两台结构的**键集本身就是契约**：API 响应的 `response_keys` 里能看到它们
   （契约门禁的基线里就有 card_id / rule_meta / delivery_unit_index …）。
@@ -24,6 +24,7 @@ UNIT_FAILED = "failed"
 UNIT_CARD_SENT = "card_sent"
 UNIT_PENDING_FINALIZE = "pending_finalize"
 UNIT_FINALIZED = "finalized"
+UNIT_WAITING_SESSION = "waiting_session"
 
 STEP_BUILD_FAILED = "第 %s 个发货单元发货步骤构建失败"
 NO_RULE_MATCHED = "第 %s 个发货单元未匹配到发货规则，请检查卡券和发货规则配置"
@@ -93,6 +94,11 @@ def unit_card_sent(unit_index: Any) -> Dict[str, Any]:
 
 def unit_finalized(unit_index: Any) -> Dict[str, Any]:
     return {"unit_index": unit_index, "status": UNIT_FINALIZED}
+
+
+def unit_waiting_session(unit_index: Any, error: Optional[str] = None) -> Dict[str, Any]:
+    """会话ID暂不可用：等待重试，不是失败（不写失败日志、不消耗重试预算）。"""
+    return {"unit_index": unit_index, "status": UNIT_WAITING_SESSION, "error": error}
 
 
 _OMIT = object()          # 哨兵：区分"没传 error"与"显式传了 None"（原代码后者会带键）

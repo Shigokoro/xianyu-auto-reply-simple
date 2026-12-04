@@ -76,6 +76,7 @@ def unit_message_parts(finalize_completed_units: int,
     finalized_now = [r for r in unit_results if r.get("status") == "finalized"]
     card_sent_now = [r for r in unit_results if r.get("status") == "card_sent"]
     pending_finalize_now = [r for r in unit_results if r.get("status") == "pending_finalize"]
+    waiting_session_now = [r for r in unit_results if r.get("status") == "waiting_session"]
     failed_now = [r for r in unit_results if r.get("status") == "failed"]
 
     parts: List[str] = []
@@ -87,6 +88,8 @@ def unit_message_parts(finalize_completed_units: int,
         parts.append("本次补发成功 %d 个单元" % len(finalized_now))
     if pending_finalize_now:
         parts.append("仍有 %d 个单元待补确认" % len(pending_finalize_now))
+    if waiting_session_now:
+        parts.append("仍有 %d 个单元等待会话建立（未计为失败）" % len(waiting_session_now))
     if failed_now:
         parts.append("仍有 %d 个单元补发失败" % len(failed_now))
     return parts
